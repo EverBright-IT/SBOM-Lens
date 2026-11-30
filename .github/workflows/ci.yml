@@ -26,12 +26,14 @@ jobs:
       # Both product flavors, with the same four gates as the GitLab
       # build/build-ocm jobs: brand leak (twice), separation (no OCM code in
       # the SBOM Lens bundle), and the counter-check that a passing gate
-      # means "correctly excluded", never "silently never built".
+      # means "correctly excluded", never "silently never built". Each gate
+      # exits 1 explicitly, as on GitLab: `! grep` only fails a script as its
+      # last command, so it breaks as soon as two steps are merged into one.
       - run: npm run build
-      - run: '! grep -riq "OCM Lens" apps/web/dist/index.html apps/web/dist/assets'
-      - run: '! grep -raEq "TAR_CORRUPT|ARCHIVE_LIMIT_EXCEEDED|artifact-index\.json|componentReferences|DecompressionStream" apps/web/dist/assets'
+      - run: 'if grep -riq "OCM Lens" apps/web/dist/index.html apps/web/dist/assets; then echo "brand leak: OCM Lens in the SBOM build"; exit 1; fi'
+      - run: 'if grep -raEq "TAR_CORRUPT|ARCHIVE_LIMIT_EXCEEDED|artifact-index\.json|componentReferences|DecompressionStream" apps/web/dist/assets; then echo "separation leak: OCM delivery code in the SBOM build"; exit 1; fi'
       - run: npm run build:ocm
-      - run: '! grep -riq "SBOM Lens" apps/web/dist-ocm/index.html apps/web/dist-ocm/assets'
+      - run: 'if grep -riq "SBOM Lens" apps/web/dist-ocm/index.html apps/web/dist-ocm/assets; then echo "brand leak: SBOM Lens in the OCM build"; exit 1; fi'
       - run: 'grep -raq "artifact-index.json" apps/web/dist-ocm/assets'
       # OCM Lens 2.x (apps/ocm-lens): the web app and the webview build the
       # extension ships, with the gates of the GitLab build-ocm2 job.

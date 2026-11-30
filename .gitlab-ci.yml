@@ -96,6 +96,10 @@ renovate:
   script:
     - renovate
 
+# The brand and separation gates below fail the job with an explicit `exit 1`.
+# Never write a gate as `! grep ...`: the runner executes the job script under
+# `set -e`, which ignores a failing negated command, so such a gate only takes
+# effect as the last line of the script and silently passes anywhere else.
 build:
   stage: build
   rules:
@@ -105,12 +109,12 @@ build:
   script:
     - npm run build
     # Brand-leak gate: the SBOM flavor must not carry OCM-Lens branding.
-    - '! grep -riq "OCM Lens" apps/web/dist/index.html apps/web/dist/assets'
+    - 'if grep -riq "OCM Lens" apps/web/dist/index.html apps/web/dist/assets; then echo "brand leak: OCM Lens in the SBOM build"; exit 1; fi'
     # Separation gate: SBOM Lens is an SPDX viewer. Not one line of the
     # descriptor mapper, the tar reader, or the gzip path may reach its
     # bundle: that is what @sbomlens/core/ocm and HAS_DELIVERIES are for.
     # ("ustar" is NOT a marker: sniffContainer's magic-byte check belongs here.)
-    - '! grep -raEq "TAR_CORRUPT|ARCHIVE_LIMIT_EXCEEDED|artifact-index\.json|componentReferences|DecompressionStream" apps/web/dist/assets'
+    - 'if grep -raEq "TAR_CORRUPT|ARCHIVE_LIMIT_EXCEEDED|artifact-index\.json|componentReferences|DecompressionStream" apps/web/dist/assets; then echo "separation leak: OCM delivery code in the SBOM build"; exit 1; fi'
   artifacts:
     paths: [apps/web/dist]
     expire_in: 1 week
@@ -125,7 +129,7 @@ build-ocm:
   script:
     - npm run build:ocm
     # Brand-leak gate: the OCM flavor must not carry SBOM-Lens branding.
-    - '! grep -riq "SBOM Lens" apps/web/dist-ocm/index.html apps/web/dist-ocm/assets'
+    - 'if grep -riq "SBOM Lens" apps/web/dist-ocm/index.html apps/web/dist-ocm/assets; then echo "brand leak: SBOM Lens in the OCM build"; exit 1; fi'
     # Counter-check to the SBOM separation gate: a passing gate must mean
     # "correctly excluded", never "silently never built".
     - 'grep -raq "artifact-index.json" apps/web/dist-ocm/assets'
