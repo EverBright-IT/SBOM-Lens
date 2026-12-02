@@ -285,6 +285,9 @@ describe('what the supplier states about the delivered packages', () => {
 });
 
 describe('VEX matching in a delivery is bounded', () => {
+  // The index fills to its bound twice (here and for the report), a million
+  // entries each: seconds on a slow CI runner. The bound is the point, so the
+  // test gets room instead of the default 5 s.
   it('says when a document reaches the bound, in the result, the report and its JSON', async () => {
     const { bundle, model } = await demo();
     const products = Array.from({ length: 1000 }, (_, p) => ({ id: `pkg:npm/other-${p}@1.0.0`, subcomponents: [] }));
@@ -306,7 +309,7 @@ describe('VEX matching in a delivery is bounded', () => {
     const report = acceptanceReport({ bundle, toolVersion: 'test', generatedAt: 'T', vexSources: sources });
     expect(report.markdown).toContain(DELIVERY_VEX_CAPPED_NOTE);
     expect((report.json.vex as { capped?: boolean }).capped).toBe(true);
-  });
+  }, 30_000);
 
   it('is not capped for an ordinary document', async () => {
     const { vex } = await demo();

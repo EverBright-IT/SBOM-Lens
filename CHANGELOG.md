@@ -4,6 +4,20 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.29.18] - 2026-12-02
+
+### Fixed
+- **The test suite passes on slower CI runners.** Four tests that build
+  the largest inputs (the VEX index and CSAF group bounds, a random
+  pattern-syntax check) ran into the default test timeout of 5 s on slower
+  runners and failed the build there. They now have room, and one of them
+  checks its bound instead of a wall clock.
+- **The brand checks of the CI build fail on a leak.** A negated check in
+  the middle of a job script could never fail the job; each check now ends
+  the job when it finds the other product's name in a build.
+
+The web app and the extension are unchanged from 0.29.17.
+
 ## [0.29.17] - 2026-12-02
 
 ### Security

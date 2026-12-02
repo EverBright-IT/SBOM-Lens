@@ -396,7 +396,7 @@ describe('compilePattern: the answer RegExp gives', () => {
     expect(compared).toBeGreaterThan(100000);
     // None of the pieces is a back reference, so nothing is refused.
     expect([...refusals]).toEqual([]);
-  });
+  }, 60000);
 
   it('agrees with RegExp on every code unit, for classes that reach beyond ASCII', () => {
     for (const pattern of [
