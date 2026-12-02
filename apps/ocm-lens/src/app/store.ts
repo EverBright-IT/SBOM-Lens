@@ -98,9 +98,19 @@ interface AppState {
     selectArtifact(ref: ArtifactRef | null): void;
     /** Detail one SBOM resource in the SBOMs view. */
     selectSbom(ref: ArtifactRef | null): void;
-    setVerification(run: VerificationRun | null): void;
+    /**
+     * Record a verification run. With `forExtracted` (the delivery it ran
+     * on, see applySbomAnalyses) a run that finished after another delivery
+     * was opened records nothing.
+     */
+    setVerification(run: VerificationRun | null, forExtracted?: LoadedDelivery['extracted']): void;
     /** Fold on-demand digest verdicts back into the loaded bundle. */
-    applyDigestResults(results: DigestCheckResult[]): void;
+    /**
+     * Fold deferred digest results into the delivery they were computed for
+     * (see applySbomAnalyses). A result replaces a pending verdict only: what
+     * was judged in the meantime, a mismatch above all, stays.
+     */
+    applyDigestResults(results: DigestCheckResult[], forExtracted: LoadedDelivery['extracted']): void;
     /**
      * Fold SBOM analyses into the loaded delivery. `forExtracted` names the
      * delivery they were started for (its extracted list, replaced on every
@@ -186,19 +196,19 @@ export const useAppStore = create<AppState>((set) => ({
     selectSbom(ref) {
       set((s) => ({ selectedSbom: ref, view: ref ? 'sboms' : s.view }));
     },
-    setVerification(run) {
-      set({ verification: run });
+    setVerification(run, forExtracted) {
+      set((s) => (forExtracted === undefined || s.delivery?.extracted === forExtracted ? { verification: run } : {}));
     },
-    applyDigestResults(results) {
+    applyDigestResults(results, forExtracted) {
       set((s) => {
-        if (!s.delivery || results.length === 0) return {};
+        if (!s.delivery || s.delivery.extracted !== forExtracted || results.length === 0) return {};
         const verdicts = new Map(
           results.map((r) => [`${r.cvId}\u0000${r.role}\u0000${r.index}`, r.verdict]),
         );
         const patch = (cv: OcmCv, role: 'resource' | 'source', artifacts: OcmArtifact[]): OcmArtifact[] =>
           artifacts.map((artifact, index) => {
             const verdict = verdicts.get(`${cv.id}\u0000${role}\u0000${index}`);
-            if (!verdict || !artifact.blob) return artifact;
+            if (!verdict || artifact.blob?.digestCheck !== 'pending') return artifact;
             return { ...artifact, blob: { ...artifact.blob, digestCheck: verdict } };
           });
         const componentVersions = s.delivery.bundle.componentVersions.map((cv) => ({

@@ -4,6 +4,32 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.29.16] - 2026-12-02
+
+### Security
+- **VS Code: a reused panel shows only what was opened last.** The panel
+  that folder open, the workspace scan and a multi-selection share kept one
+  message listener per use and never removed one. From the second use on,
+  every listener answered the page: the documents of earlier opens were
+  loaded again next to the new ones, and exports and fetches ran once per
+  listener. A panel now has one listener, and a setup that was replaced
+  posts nothing into the new content.
+- **VS Code: a stored setting can no longer break the page.** Settings were
+  put into the page with a replacement string, in which `$'`, `$&` and
+  their kin are patterns. A stored value containing them broke the start
+  script: the page came up without its settings and wrote that empty state
+  back. A compliance profile in the workspace reaches the stored settings
+  without a click. Values are now inserted as they are.
+- **VS Code: a fetch for the page is limited to 256 MB.** The extension
+  host fetched a document of any size into memory, and a server that sends
+  without end took the host down, with every extension in it. Past 256 MB
+  the fetch is given up and the message says so; a larger file opens from
+  disk.
+- **VS Code: the save dialog suggests a plain file name.** The name was
+  joined to the workspace folder as the page sent it, path segments
+  included. The dialog now gets the last segment only, without leading
+  dots, in characters that are safe in a file name.
+
 ## [0.29.15] - 2026-11-26
 
 ### Security

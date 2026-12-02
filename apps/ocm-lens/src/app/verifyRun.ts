@@ -1,5 +1,5 @@
 import type { AcceptanceSignatureEntry, SignatureResult } from '@sbomlens/core/ocm';
-import { ocmCvId, referenceDigestChecker, verifyRawSignatures } from '@sbomlens/core/ocm';
+import { SIGNATURES_MAX, ocmCvId, referenceDigestChecker, signatureVerifier } from '@sbomlens/core/ocm';
 import { loadTrustedKeys } from './trustedKeys';
 import { useAppStore } from './store';
 
@@ -16,6 +16,10 @@ import { useAppStore } from './store';
  * those digests match what this delivery carries, all the way down: a
  * swapped component version below a signed one turns the verdict invalid,
  * one that cannot be compared turns it unverifiable.
+ *
+ * A component version is normalised once for all keys, and only its first
+ * SIGNATURES_MAX signatures are checked and listed; the rest is one line
+ * that says so.
  */
 export async function runVerification(manualPem?: string): Promise<void> {
   const { delivery, actions } = useAppStore.getState();
@@ -38,10 +42,11 @@ export async function runVerification(manualPem?: string): Promise<void> {
     const signatureCount = cv.signatures?.length ?? 0;
     if (signatureCount === 0) continue;
 
+    const verify = signatureVerifier(cv.raw);
     const perKey: { label: string; results: SignatureResult[] }[] = [];
     for (const key of keys) {
       try {
-        perKey.push({ label: key.label, results: await verifyRawSignatures(cv.raw, key.pem) });
+        perKey.push({ label: key.label, results: await verify(key.pem) });
       } catch {
         // An unimportable pinned key is skipped; pin-time validation catches most.
       }
@@ -49,7 +54,7 @@ export async function runVerification(manualPem?: string): Promise<void> {
     let manual: SignatureResult[] | null = null;
     if (manualPem && manualPem.trim().length > 0) {
       try {
-        manual = await verifyRawSignatures(cv.raw, manualPem);
+        manual = await verify(manualPem);
       } catch {
         manual = null;
       }
@@ -66,7 +71,8 @@ export async function runVerification(manualPem?: string): Promise<void> {
       };
     };
 
-    for (let i = 0; i < signatureCount; i++) {
+    const listed = Math.min(signatureCount, SIGNATURES_MAX);
+    for (let i = 0; i < listed; i++) {
       const name = cv.signatures![i]!.name ?? `signature ${i + 1}`;
       const pinnedValid = perKey
         .map((k) => ({ label: k.label, result: k.results[i] }))
@@ -90,7 +96,17 @@ export async function runVerification(manualPem?: string): Promise<void> {
           keys.length > 0 ? 'no pinned key matches this signature' : 'no key available — pin or paste one',
       });
     }
+    if (signatureCount > listed) {
+      entries.push({
+        cvId: cv.id,
+        name: `${signatureCount - listed} more signature(s)`,
+        verdict: 'unverifiable',
+        reason: `not checked: more than ${SIGNATURES_MAX} signatures on one component version`,
+      });
+    }
   }
 
-  actions.setVerification({ at: new Date().toISOString(), entries });
+  // Bound to the delivery it ran on: WebCrypto takes its time, and another
+  // delivery may be open by now.
+  actions.setVerification({ at: new Date().toISOString(), entries }, delivery.extracted);
 }

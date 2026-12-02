@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bundleFromDescriptors } from '@sbomlens/core/ocm';
+import { SIGNATURES_MAX, bundleFromDescriptors } from '@sbomlens/core/ocm';
 import { useAppStore } from './store';
 import { runVerification } from './verifyRun';
 
@@ -101,3 +101,31 @@ describe('runVerification over a signed root and what it references', () => {
     expect(entries[0]!.reason).toContain('not in this delivery');
   });
 });
+
+describe('a component version with more signatures than are checked', () => {
+  it('lists the checked ones and one line for the rest', async () => {
+    const signed = JSON.parse(fixture('signed-descriptor.json')) as {
+      component: Record<string, unknown>;
+      signatures: Record<string, unknown>[];
+    };
+    const extra = 500;
+    const text = JSON.stringify({
+      ...signed,
+      signatures: Array.from({ length: SIGNATURES_MAX + extra }, (_, i) => ({ ...signed.signatures[0], name: `s${i}` })),
+    });
+    const { bundle } = await bundleFromDescriptors('delivery', [{ fileName: 'signed.json', text }]);
+    useAppStore.setState({
+      delivery: { bundle: bundle!, extracted: [], sbomAnalyses: {}, sbomPackages: {}, vexSources: [], diagnostics: [] },
+      verification: null,
+    });
+    await runVerification(publicKey);
+    const entries = useAppStore.getState().verification!.entries;
+    expect(entries).toHaveLength(SIGNATURES_MAX + 1);
+    expect(entries.slice(0, SIGNATURES_MAX).every((e) => e.verdict === 'valid')).toBe(true);
+    const rest = entries[SIGNATURES_MAX]!;
+    expect(rest.verdict).toBe('unverifiable');
+    expect(rest.name).toContain(String(extra));
+    expect(rest.reason).toContain(String(SIGNATURES_MAX));
+  });
+});
+

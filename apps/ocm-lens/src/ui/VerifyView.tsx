@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { digestSummary, digestVerdict } from '@sbomlens/core/ocm';
+import { SIGNATURES_MAX, digestSummary, digestVerdict } from '@sbomlens/core/ocm';
 import { saveBytes } from '../app/download';
 import { runDigestChecks } from '../app/ingest';
 import { prepareAcceptanceReport } from '../app/report';
@@ -236,8 +236,9 @@ export function VerifyView() {
                   >
                     {cv.id}
                   </button>
-                  {cv.signatures!.map((sig, i) => {
-                    const entry = entries.find((e) => e.name === (sig.name ?? `signature ${i + 1}`));
+                  {cv.signatures!.slice(0, SIGNATURES_MAX).map((sig, i) => {
+                    // One entry per listed signature, in order (see runVerification).
+                    const entry = entries[i];
                     return (
                       <div key={i} className="mt-1 flex items-center gap-2 text-sm">
                         <span className="font-medium">{sig.name ?? `signature ${i + 1}`}</span>
@@ -263,6 +264,17 @@ export function VerifyView() {
                       </div>
                     );
                   })}
+                  {cv.signatures!.length > SIGNATURES_MAX && (
+                    <div className="mt-1 flex items-center gap-2 text-sm">
+                      <span className="font-medium">
+                        {cv.signatures!.length - SIGNATURES_MAX} more signature(s)
+                      </span>
+                      <Chip tone="warn">unverifiable</Chip>
+                      <span className="text-xs text-slate-400">
+                        not checked: more than {SIGNATURES_MAX} signatures on one component version
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}

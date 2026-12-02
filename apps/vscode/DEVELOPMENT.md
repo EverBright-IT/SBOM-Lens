@@ -31,6 +31,8 @@ Then open the repo in VS Code and press **F5** ("Run SBOM Lens extension").
       active it shows a hint instead of doing nothing.
 - [ ] Right-click a folder → "Open folder with SBOM Lens": only that
       folder's SBOMs load; re-running replaces the shared panel's content.
+      Run it three times on different folders: the panel shows the last
+      folder's documents only, each once, and an export opens one dialog.
 - [ ] "SBOM Lens: Scan workspace for SBOMs": singleton panel, progress
       notification, >50 MB files skipped with a warning.
 - [ ] From URL with a token: token survives a window reload
@@ -58,13 +60,18 @@ pre-launch task runs `npm run build:vscode -w @sbomlens/ocm-lens` and
 - [ ] "OCM Lens: Set registry credential..." stores/clears a `user:token`.
 - [ ] Deep link: `open 'vscode://everbright-it.ocmlens/open?path=...'`
       with an absolute `.ctf` path opens the delivery after the consent
-      prompt.
+      prompt. With a `.ctf` over 32 MB it opens in the editor (served from
+      disk); with a directory as the path it is refused with a message.
+- [ ] Open two deliveries from the registry one after the other: the
+      panel shows the second, under the second's title.
 - [ ] A `.ctf` over 32 MB opens without freezing the extension host
       (pushed as a resource URI, streamed from disk).
 - [ ] A key pinned in the 1.x extension verifies the ECME demo signature
       without pasting it again.
 - [ ] Export the acceptance report and download an artifact blob: both
-      open VS Code's save dialog and write the file.
+      open VS Code's save dialog and write the file. The dialog suggests a
+      plain file name in the workspace folder, also for a resource whose
+      name contains `/` or `..`.
 - [ ] Light and dark theme both render correctly.
 
 ## Packaging

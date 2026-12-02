@@ -44,3 +44,40 @@ function redirectTarget(response: Response, from: string): string | null {
     return null;
   }
 }
+
+export type BoundedRead = { ok: true; bytes: Uint8Array } | { ok: false; reason: 'too-large' };
+
+/**
+ * A response body, read up to `max` bytes. A body can be longer than the
+ * server announced, or have no end, and `arrayBuffer()` would hold all of
+ * it: in the extension host, which every extension shares. Past the limit
+ * the stream is cancelled and nothing is kept.
+ */
+export async function readBounded(response: Response, max: number): Promise<BoundedRead> {
+  const announced = Number(response.headers.get('content-length'));
+  if (Number.isFinite(announced) && announced > max) {
+    await response.body?.cancel().catch(() => undefined);
+    return { ok: false, reason: 'too-large' };
+  }
+  if (!response.body) return { ok: true, bytes: new Uint8Array(0) };
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return { ok: false, reason: 'too-large' };
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes };
+}

@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { HostToWebviewMessage, WebviewToHostMessage } from './protocol';
 import type { BridgeContext } from './bridge';
 import { buildWebviewHtml, createBridgeHandler, nodeFetchBytes, prefsSnapshot } from './bridge';
+import { saveDialogName } from './fileName';
 import { pickOpenTargets } from './openTarget';
 
 /**
@@ -63,7 +64,7 @@ function activeTabUri(): vscode.Uri | undefined {
  * disk-backed Blob — the old behavior (read fully, or skip over 50 MB) held
  * whole deliveries in extension-host memory and skipped the rest.
  */
-const INLINE_PUSH_BYTES = 32 * 1024 * 1024;
+export const INLINE_PUSH_BYTES = 32 * 1024 * 1024;
 const MAX_PROFILE_BYTES = 65536;
 
 export function activateLens(context: vscode.ExtensionContext, config: LensShellConfig): LensShellApi {
@@ -223,11 +224,63 @@ interface WebviewSource {
   compare?: boolean;
 }
 
+/**
+ * What a panel serves right now. The shared panel is set up again for every
+ * open, and one setup's page is shown at a time: when a setup replaces the
+ * page, the listener of the setup before is disposed, and whatever that one
+ * still posts is dropped. So the panel answers a `ready` once, with the
+ * files of the open it shows. Until a setup replaces the page, the page
+ * still shown keeps working, also when that setup fails or a later open
+ * overtakes it.
+ */
+interface PanelState {
+  /** The setup whose page the panel shows. */
+  serving: object | null;
+  /** The setup started last, while it still prepares its page. */
+  pending: object | null;
+  listener?: vscode.Disposable;
+  closed: boolean;
+}
+const panelStates = new WeakMap<vscode.WebviewPanel, PanelState>();
+
+function stateOf(panel: vscode.WebviewPanel): PanelState {
+  const known = panelStates.get(panel);
+  if (known) return known;
+  const state: PanelState = { serving: null, pending: null, closed: false };
+  panelStates.set(panel, state);
+  panel.onDidDispose(() => {
+    state.closed = true;
+    state.serving = null;
+    state.pending = null;
+    state.listener?.dispose();
+    state.listener = undefined;
+  });
+  return state;
+}
+
 async function setupWebview(
   context: vscode.ExtensionContext,
   config: LensShellConfig,
   panel: vscode.WebviewPanel,
   source: WebviewSource,
+): Promise<void> {
+  const state = stateOf(panel);
+  const setup = {};
+  state.pending = setup;
+  try {
+    await serveWebview(context, config, panel, source, state, setup);
+  } finally {
+    if (state.pending === setup) state.pending = null;
+  }
+}
+
+async function serveWebview(
+  context: vscode.ExtensionContext,
+  config: LensShellConfig,
+  panel: vscode.WebviewPanel,
+  source: WebviewSource,
+  state: PanelState,
+  setup: object,
 ): Promise<void> {
   const mediaRoot = vscode.Uri.joinPath(context.extensionUri, 'media');
   // Files over the inline threshold are served to the webview as resource
@@ -241,14 +294,23 @@ async function setupWebview(
   const largeParents = sourceUris
     .filter((_, i) => sizes[i]! > INLINE_PUSH_BYTES)
     .map((uri) => vscode.Uri.joinPath(uri, '..'));
+  const rawHtml = new TextDecoder().decode(
+    await vscode.workspace.fs.readFile(vscode.Uri.joinPath(mediaRoot, 'index.html')),
+  );
+  // A later open took over while this one was reading, or the panel closed.
+  if (state.pending !== setup || state.closed) return;
+
+  // From here the page is replaced, without a further wait: the listener of
+  // the setup before goes with its page, and that setup posts no more.
+  state.listener?.dispose();
+  state.listener = undefined;
+  state.serving = setup;
+  state.pending = null;
+  const current = () => state.serving === setup && !state.closed;
   panel.webview.options = {
     enableScripts: true,
     localResourceRoots: [mediaRoot, ...largeParents],
   };
-
-  const rawHtml = new TextDecoder().decode(
-    await vscode.workspace.fs.readFile(vscode.Uri.joinPath(mediaRoot, 'index.html')),
-  );
   panel.webview.html = buildWebviewHtml(rawHtml, {
     baseHref: `${panel.webview.asWebviewUri(mediaRoot).toString()}/`,
     cspSource: panel.webview.cspSource,
@@ -260,7 +322,16 @@ async function setupWebview(
     ),
   });
 
-  const post = (message: HostToWebviewMessage) => void panel.webview.postMessage(message);
+  const post = (message: HostToWebviewMessage) => {
+    if (current()) void panel.webview.postMessage(message);
+  };
+  // Where a save dialog opens: the workspace folder and a plain file name,
+  // whatever path the webview's name (a resource name, a version) spells.
+  const saveTarget = (fileName: string) =>
+    vscode.Uri.joinPath(
+      vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(process.cwd()),
+      saveDialogName(fileName, config.defaultFileName),
+    );
   const bridge: BridgeContext = {
     fetchBytes: nodeFetchBytes,
     secretGet: (key) => context.secrets.get(key),
@@ -268,21 +339,11 @@ async function setupWebview(
     secretDelete: (key) => context.secrets.delete(key),
     persistPref: (key, value) => context.globalState.update(key, value),
     saveFile: async (fileName, text) => {
-      const target = await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(
-          vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(process.cwd()),
-          fileName,
-        ),
-      });
+      const target = await vscode.window.showSaveDialog({ defaultUri: saveTarget(fileName) });
       if (target) await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(text));
     },
     saveBytes: async (fileName, bytes) => {
-      const target = await vscode.window.showSaveDialog({
-        defaultUri: vscode.Uri.joinPath(
-          vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(process.cwd()),
-          fileName,
-        ),
-      });
+      const target = await vscode.window.showSaveDialog({ defaultUri: saveTarget(fileName) });
       if (target) await vscode.workspace.fs.writeFile(target, bytes);
     },
     openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
@@ -309,9 +370,5 @@ async function setupWebview(
   };
 
   const handle = createBridgeHandler(post, bridge);
-  panel.webview.onDidReceiveMessage(
-    (message) => void handle(message),
-    undefined,
-    context.subscriptions,
-  );
+  state.listener = panel.webview.onDidReceiveMessage((message) => void handle(message));
 }

@@ -3,6 +3,61 @@
 OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.4] - pre-release
+
+### Security
+- **Registry answers are limited and checked (VS Code).** The extension
+  host held whatever a registry sent: the layer limit went by the size the
+  manifest declared and did not apply to the descriptor layer, and
+  manifests, tag lists and token answers had no limit. Every answer is now
+  read up to a limit and given up past it. A layer counts only when its
+  bytes match the digest that names it, and so does a manifest an index
+  names. An index is followed two levels deep; one that pointed at itself
+  kept the previous client asking until memory ran out. Tags and digests
+  are taken only in their OCI grammar before they reach request paths,
+  pickers and messages, and a notification no longer turns text from a
+  registry or a link into a clickable command.
+- **Unpacking has a budget for what comes out.** A compressed delivery was
+  unpacked up to 2 GiB whatever its size and then copied into one buffer:
+  about 2 MB of gzip ended the worker before any message could appear.
+  The budget now follows the delivery's size (200 times, at least 256 MiB,
+  at most 2 GiB) and the output is never one buffer. A compressed blob
+  unpacks to at most 256 MiB for its preview, all blobs of a delivery
+  together to 1 GiB; past that a blob stays packed, its digest is judged on
+  the stored bytes, and the findings say how many stayed packed. A
+  compressed SBOM unpacks to at most 512 MB.
+- **Checks of an earlier delivery stay with it.** A deferred digest check
+  or a signature run that finished after another delivery was opened wrote
+  its results onto the new one, and a digest result replaced any verdict,
+  a mismatch included. The view could read "all match" or "valid" for a
+  delivery whose own bytes or signature differ. Results now go to the
+  delivery they were computed for, and a digest result replaces only a
+  pending verdict.
+- **A reused panel shows the delivery opened last (VS Code).** The shared
+  panel kept one message listener per use, so after the second open every
+  listener answered: the earlier delivery was pushed again, and registry
+  requests and exports ran once per listener. A panel now has one
+  listener, and the app drops an answer that arrives for a delivery opened
+  earlier, so the title and the content always belong together.
+- **Signature checks have a fixed cost.** The descriptor was normalised and
+  the key imported once per signature and pinned key, and the number of
+  signatures is the descriptor's choice. Both now happen once per
+  component version and key. The first 32 signatures are checked; the rest
+  is listed as one line that says it was not checked.
+- **The save dialog suggests a plain file name (VS Code).** Resource names
+  and registry versions were joined to the workspace folder as they came,
+  so a name such as `../../.bashrc` or `.vscode/settings.json` pointed the
+  dialog there. It now gets the last path segment, without leading dots.
+- **The open link reads only a regular file (VS Code).** The file named by
+  `vscode://everbright-it.ocmlens/open?path=` was read whole into the
+  extension host, whatever it was. A file over 32 MB now opens through the
+  editor, which serves it from disk, and what is no regular file is
+  refused.
+- **A stored setting can no longer break the page (VS Code).** Settings were
+  put into the page with a replacement string, in which `$'` and `$&` are
+  patterns; a stored value containing them broke the start script. Values
+  are now inserted as they are.
+
 ## [2.3.3] - pre-release
 
 ### Security

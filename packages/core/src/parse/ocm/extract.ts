@@ -1,6 +1,6 @@
-import { GUNZIP_MAX_BYTES, gunzip, sniffContainer } from '../../util/binary';
+import { GUNZIP_MAX_BYTES, GunzipLimitError, gunzipBudget, gunzipToBlob, sniffContainer } from '../../util/binary';
 import type { ByteSource } from '../../util/bytesource';
-import { bufferSource, windowSource } from '../../util/bytesource';
+import { blobSource, windowSource } from '../../util/bytesource';
 import type { OcmBlobInfo } from '../../model/ocm';
 import { asString, isRecord } from '../../util/narrow';
 import { sha256SourceHex } from '../../util/sha256';
@@ -40,12 +40,18 @@ export type BlobExtraction =
   | { ok: true; bytes: Uint8Array }
   | { ok: false; reason: 'not-found' | 'too-large' | 'unreadable' | 'mismatch' | 'ambiguous' };
 
+/** What a compressed delivery may unpack to when it is opened again; default as in the walk. */
+export interface ReopenOptions {
+  gunzipMaxBytes?: number;
+}
+
 export async function extractDeliveryBlob(
   source: ByteSource,
   localReference: string,
   declared?: Record<string, unknown>,
+  options?: ReopenOptions,
 ): Promise<BlobExtraction> {
-  const opened = await openDelivery(source);
+  const opened = await openDelivery(source, options);
   if ('reason' in opened) return { ok: false, reason: opened.reason };
   const candidates = candidatesIn(opened.scopes, localReference);
   if (candidates.length === 0) return { ok: false, reason: 'not-found' };
@@ -78,9 +84,10 @@ export async function digestDeliveryBlob(
   source: ByteSource,
   localReference: string,
   declared: Record<string, unknown> | undefined,
+  options?: ReopenOptions,
 ): Promise<OcmBlobInfo['digestCheck']> {
   if (!isRecord(declared) || !asString(declared.value)) return undefined;
-  const opened = await openDelivery(source);
+  const opened = await openDelivery(source, options);
   if ('reason' in opened) return 'unchecked';
   const candidates = candidatesIn(opened.scopes, localReference);
   if (candidates.length === 0) return 'unchecked';
@@ -186,16 +193,16 @@ interface Candidate {
 type Opened = { scopes: Scope[] } | { reason: 'too-large' | 'unreadable' };
 
 /** The delivery's tar and one level of nested artifact-set tars, headers only. */
-async function openDelivery(source: ByteSource): Promise<Opened> {
+async function openDelivery(source: ByteSource, options?: ReopenOptions): Promise<Opened> {
   let tarSource = source;
   const head = await source.read(0, 512);
   if (sniffContainer(head) === 'gzip') {
     if (source.size > GUNZIP_MAX_BYTES) return { reason: 'too-large' };
     try {
-      const tarBytes = await gunzip(await source.read(0, source.size));
-      tarSource = bufferSource(tarBytes);
-    } catch {
-      return { reason: 'unreadable' };
+      // Same budget as the walk: what did not open there does not unpack here.
+      tarSource = blobSource(await gunzipToBlob(source, options?.gunzipMaxBytes ?? gunzipBudget(source.size)));
+    } catch (error) {
+      return { reason: error instanceof GunzipLimitError ? 'too-large' : 'unreadable' };
     }
   }
 

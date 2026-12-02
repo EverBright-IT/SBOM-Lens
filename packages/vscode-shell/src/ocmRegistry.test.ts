@@ -252,6 +252,10 @@ describe('fetchComponentVersion', () => {
   it('follows an image index to the referenced manifest', async () => {
     const registry = fakeRegistry();
     const inner = registry.fetchFn;
+    // The index names the manifest by its real digest: the client holds the
+    // answer against it.
+    const tagged = 'https://registry.example/v2/acme/component-descriptors/acme.org/fetched/manifests/1.2.3';
+    const digest = `sha256:${sha256(new Uint8Array(await (await inner(tagged)).arrayBuffer()))}`;
     let indexServed = false;
     const fetchFn = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = String(input);
@@ -260,11 +264,11 @@ describe('fetchComponentVersion', () => {
         return Response.json({
           schemaVersion: 2,
           mediaType: 'application/vnd.oci.image.index.v1+json',
-          manifests: [{ digest: 'sha256:deadbeef', mediaType: 'application/vnd.oci.image.manifest.v1+json' }],
+          manifests: [{ digest, mediaType: 'application/vnd.oci.image.manifest.v1+json' }],
         });
       }
-      if (url.includes('/manifests/sha256:deadbeef')) {
-        return inner(url.replace('sha256:deadbeef', '1.2.3'), init);
+      if (url.includes(`/manifests/${digest}`)) {
+        return inner(url.replace(digest, '1.2.3'), init);
       }
       return inner(input, init);
     }) as typeof fetch;

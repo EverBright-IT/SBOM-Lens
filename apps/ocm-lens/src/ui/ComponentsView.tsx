@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
 import type { OcmBundle, OcmCv, OcmCvId, OcmLabel } from '@sbomlens/core/ocm';
+import { SIGNATURES_MAX } from '@sbomlens/core/ocm';
 import { useAppStore } from '../app/store';
 import { BUTTON_SECONDARY, Chip, KV, Section, formatBytes } from './bits';
 
@@ -249,8 +250,9 @@ function CvDetail({ bundle, cv }: { bundle: OcmBundle; cv: OcmCv }) {
           }
         >
           <div className="space-y-1.5">
-            {cv.signatures!.map((sig, i) => {
-              const entry = cvEntries.find((e) => e.name === (sig.name ?? `signature ${i + 1}`));
+            {cv.signatures!.slice(0, SIGNATURES_MAX).map((sig, i) => {
+              // One entry per listed signature, in order (see runVerification).
+              const entry = cvEntries[i];
               return (
                 <div key={i} className="rounded border border-slate-100 px-2.5 py-1.5 dark:border-slate-800">
                   <div className="flex items-center gap-2 text-sm">
@@ -274,6 +276,12 @@ function CvDetail({ bundle, cv }: { bundle: OcmBundle; cv: OcmCv }) {
                 </div>
               );
             })}
+            {cv.signatures!.length > SIGNATURES_MAX && (
+              <p className="text-xs text-slate-400">
+                {cv.signatures!.length - SIGNATURES_MAX} more signature(s) are not listed and not checked: more
+                than {SIGNATURES_MAX} signatures on one component version.
+              </p>
+            )}
           </div>
         </Section>
       )}

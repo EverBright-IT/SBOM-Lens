@@ -1,9 +1,16 @@
 import type { Diagnostic } from '../../model/diagnostics';
 import { diag } from '../../model/diagnostics';
 import type { SbomDocument } from '../../model/document';
-import { GunzipLimitError, GUNZIP_MAX_BYTES, gunzip, sniffContainer } from '../../util/binary';
+import {
+  GunzipLimitError,
+  GUNZIP_MAX_BYTES,
+  gunzip,
+  gunzipBudget,
+  gunzipToBlob,
+  sniffContainer,
+} from '../../util/binary';
 import type { ByteSource } from '../../util/bytesource';
-import { bufferSource, windowSource } from '../../util/bytesource';
+import { blobSource, bufferSource, windowSource } from '../../util/bytesource';
 import { asRecordArray, asString, isRecord } from '../../util/narrow';
 import { sha1Hex } from '../../util/sha1';
 import { sha256SourceHex } from '../../util/sha256';
@@ -14,7 +21,7 @@ import type { Detection } from '../detect';
 import { detect } from '../detect';
 import type { SourceInput } from '../parser';
 import type { BlobInspection } from './blob';
-import { checkDeclaredDigest, checkDeclaredDigestIndexed, inspectBlob } from './blob';
+import { BLOB_GUNZIP_MAX_BYTES, checkDeclaredDigest, checkDeclaredDigestIndexed, inspectBlob } from './blob';
 import { isSbomResource, parseOcmComponentDescriptor } from './cd';
 import type { OciContent, OciPart, PartRead } from './oci';
 import {
@@ -120,7 +127,23 @@ export interface DeliveryWalkOptions extends TarStreamOptions {
    * Default: unlimited (the 1.x path keeps its eager behavior).
    */
   eagerHashBudget?: number;
+  /**
+   * What a compressed delivery may unpack to. Default: a budget from its
+   * own size (gunzipBudget); past it the walk reports GZIP_TOO_LARGE.
+   */
+  gunzipMaxBytes?: number;
+  /**
+   * What all compressed blobs of the delivery together may unpack to for
+   * inspection (each one at most BLOB_GUNZIP_MAX_BYTES). A blob past either
+   * stays packed: no preview of its content, its digest judged on the
+   * stored bytes. Default: BLOB_GUNZIP_BUDGET_DEFAULT.
+   */
+  blobGunzipBudget?: number;
+  /** What a compressed SBOM resource may unpack to. Default: SBOM_FETCH_MAX. */
+  sbomGunzipMaxBytes?: number;
 }
+
+export const BLOB_GUNZIP_BUDGET_DEFAULT = 1024 * 1024 * 1024;
 
 export interface DeliveryWalk {
   archiveName: string;
@@ -134,6 +157,12 @@ export interface DeliveryWalk {
   archiveSize: number;
   /** Internal: remaining eager-hash budget, spent as collectCd hashes. */
   hashBudgetRemaining: number;
+  /** Internal: what compressed blobs may still unpack to, spent as collectCd inspects. */
+  gunzipBudgetRemaining: number;
+  /** Internal: compressed blobs left packed because of the limits. */
+  blobsNotUnpacked: number;
+  /** Internal: unpack limit for one SBOM resource. */
+  sbomGunzipMax: number;
   /** Internal: extracted SBOMs by SHA-1, so a shared SBOM is extracted once. */
   extractedBySha1: Map<string, CollectedSbom>;
 }
@@ -225,6 +254,9 @@ export async function walkOcmDelivery(
     compressed: false,
     archiveSize: source.size,
     hashBudgetRemaining: options?.eagerHashBudget ?? Infinity,
+    gunzipBudgetRemaining: options?.blobGunzipBudget ?? BLOB_GUNZIP_BUDGET_DEFAULT,
+    blobsNotUnpacked: 0,
+    sbomGunzipMax: options?.sbomGunzipMaxBytes ?? SBOM_FETCH_MAX,
     extractedBySha1: new Map(),
   };
 
@@ -241,9 +273,12 @@ export async function walkOcmDelivery(
       );
       return walk;
     }
-    let tarBytes: Uint8Array;
+    // The output budget follows the input (see gunzipBudget), and the
+    // unpacked archive is a Blob read in slices: never one buffer, never
+    // copied together.
+    let unpacked: Blob;
     try {
-      tarBytes = await gunzip(await source.read(0, source.size));
+      unpacked = await gunzipToBlob(source, options?.gunzipMaxBytes ?? gunzipBudget(source.size));
     } catch (error) {
       walk.diagnostics.push(
         error instanceof GunzipLimitError
@@ -252,11 +287,11 @@ export async function walkOcmDelivery(
       );
       return walk;
     }
-    if (sniffContainer(tarBytes) !== 'tar') {
+    tarSource = blobSource(unpacked);
+    if (sniffContainer(await tarSource.read(0, 512)) !== 'tar') {
       walk.diagnostics.push(diag('error', 'GZIP_NOT_TAR', 'The gzip stream does not contain a tar archive.'));
       return walk;
     }
-    tarSource = bufferSource(tarBytes);
   }
 
   const index = await indexTar(tarSource, walk.diagnostics, options);
@@ -269,6 +304,16 @@ export async function walkOcmDelivery(
   } else if (index.byName.has('component-descriptor.yaml')) {
     walk.layout = 'component-archive';
     await walkComponentArchive(index, walk);
+  }
+
+  if (walk.blobsNotUnpacked > 0) {
+    walk.diagnostics.push(
+      diag(
+        'info',
+        'OCM_BLOBS_NOT_UNPACKED',
+        `${walk.blobsNotUnpacked} compressed blob(s) were not unpacked for inspection (at most ${megabytes(BLOB_GUNZIP_MAX_BYTES)} MB per blob and ${megabytes(options?.blobGunzipBudget ?? BLOB_GUNZIP_BUDGET_DEFAULT)} MB per delivery): they show without a preview, and their digest is judged on the stored bytes.`,
+      ),
+    );
   }
 
   if (walk.cds.length === 0) {
@@ -667,8 +712,12 @@ async function collectCd(
       if (bytes) {
         let inspection = inspections.get(localReference);
         if (!inspection) {
-          inspection = await inspectBlob(bytes, asString(access.mediaType));
+          inspection = await inspectBlob(bytes, asString(access.mediaType), {
+            gunzipMaxBytes: Math.min(BLOB_GUNZIP_MAX_BYTES, walk.gunzipBudgetRemaining),
+          });
           inspections.set(localReference, inspection);
+          walk.gunzipBudgetRemaining -= inspection.subjects.uncompressed?.byteLength ?? 0;
+          if (inspection.unpackLimited) walk.blobsNotUnpacked++;
         }
         let digestCheck = await checkDeclaredDigest(
           stored ? { ...inspection.subjects, manifest: bytes } : inspection.subjects,
@@ -742,6 +791,17 @@ async function collectCd(
   // the content, never from the declared media type, and an SBOM shipped
   // under several component versions is extracted once.
   const sbomByRef = new Map<string, CollectedSbom>();
+  // Only an SBOM's unpacked bytes are needed from here on; the rest goes now
+  // rather than when the last SBOM of this component version is read.
+  const sbomRefs = new Set(
+    resources
+      .filter((resource) => isSbomResource(resource, isRecord(resource.access) ? resource.access : {}))
+      .map((resource) => (isRecord(resource.access) ? resource.access : {}))
+      .map((access) => asString(access.localReference) ?? asString(access.filename)),
+  );
+  for (const reference of [...inspections.keys()]) {
+    if (!sbomRefs.has(reference)) inspections.delete(reference);
+  }
   const cvLabel = `${(asString(named.name) ?? 'component').split('/').pop()}-${asString(named.version) ?? ''}`;
   for (const resource of resources) {
     const access = isRecord(resource.access) ? resource.access : {};
@@ -770,7 +830,7 @@ async function collectCd(
       blob = await blobs.source.read(stored.offset, stored.size);
     }
     try {
-      if (sniffContainer(blob) === 'gzip') blob = await gunzip(blob);
+      if (sniffContainer(blob) === 'gzip') blob = await gunzip(blob, walk.sbomGunzipMax);
       if (sniffContainer(blob) === 'tar') {
         const first = readTar(blob).entries[0];
         if (!first?.bytes) {
@@ -779,8 +839,12 @@ async function collectCd(
         }
         blob = first.bytes;
       }
-    } catch {
-      unreadable('could not be unpacked');
+    } catch (error) {
+      unreadable(
+        error instanceof GunzipLimitError
+          ? `unpacks to more than ${megabytes(walk.sbomGunzipMax)} MB`
+          : 'could not be unpacked',
+      );
       continue;
     }
     let kind: SbomFileKind | undefined;
@@ -1009,4 +1073,8 @@ async function sweep(index: TarIndex, walk: DeliveryWalk): Promise<void> {
 
 function decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
+}
+
+function megabytes(bytes: number): number {
+  return Math.round(bytes / (1024 * 1024));
 }

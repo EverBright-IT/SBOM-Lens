@@ -1,5 +1,5 @@
 import type { OcmBlobInfo, OcmBlobPreview, OcmOciLayerInfo } from '../../model/ocm';
-import { gunzip, sniffContainer } from '../../util/binary';
+import { GunzipLimitError, gunzip, sniffContainer } from '../../util/binary';
 import { asRecordArray, asString, isRecord } from '../../util/narrow';
 import { hashHex } from '../../util/sha1';
 import type { TarEntry } from '../../util/tar';
@@ -50,9 +50,27 @@ export interface BlobInspection {
   /** Content summary without a digest verdict (that is per resource). */
   info: OcmBlobInfo;
   subjects: BlobDigestSubjects;
+  /** True when the blob is gzip and was left packed because it unpacks past the limit. */
+  unpackLimited?: true;
 }
 
-export async function inspectBlob(stored: Uint8Array, mediaType: string | undefined): Promise<BlobInspection> {
+/**
+ * What one compressed blob may unpack to for inspection. A blob the walker
+ * loads is at most 64 MiB, and a few kilobytes of gzip unpack to gigabytes:
+ * past this the blob stays packed and shows as the bytes it is stored as.
+ */
+export const BLOB_GUNZIP_MAX_BYTES = 256 * 1024 * 1024;
+
+export interface InspectOptions {
+  /** Unpack limit for this blob; the walk passes what its budget still allows. */
+  gunzipMaxBytes?: number;
+}
+
+export async function inspectBlob(
+  stored: Uint8Array,
+  mediaType: string | undefined,
+  options?: InspectOptions,
+): Promise<BlobInspection> {
   const info: OcmBlobInfo = { size: stored.byteLength, mediaType, kind: 'binary' };
   const subjects: BlobDigestSubjects = { stored };
 
@@ -60,11 +78,11 @@ export async function inspectBlob(stored: Uint8Array, mediaType: string | undefi
   if (sniffContainer(stored) === 'gzip') {
     info.compressed = true;
     try {
-      bytes = await gunzip(stored);
+      bytes = await gunzip(stored, options?.gunzipMaxBytes ?? BLOB_GUNZIP_MAX_BYTES);
       subjects.uncompressed = bytes;
-    } catch {
+    } catch (error) {
       info.previews = [hexPreview(stored)];
-      return { info, subjects };
+      return error instanceof GunzipLimitError ? { info, subjects, unpackLimited: true } : { info, subjects };
     }
   }
 

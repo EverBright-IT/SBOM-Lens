@@ -304,7 +304,15 @@ app talks to it through a small host layer (`apps/ocm-lens/src/host/`):
   storage into the page and persists writes, so pinned keys carry over
   from the 1.x extension.
 - **Saves:** webviews cannot download; reports, SBOMs, and artifact blobs
-  go to the host as `exportBytes` and through VS Code's save dialog.
+  go to the host as `exportBytes` and through VS Code's save dialog. The
+  dialog suggests a plain file name in the workspace folder: a resource
+  name or a registry version is reduced to its last path segment and to
+  characters safe in a file name.
+- **One delivery per panel:** the shared panel is set up again for every
+  open. The setup before loses its message listener, and whatever it still
+  posts is dropped, so a `ready` is answered once, with the files of the
+  open the panel shows; the app drops an answer that arrives for a
+  delivery opened earlier.
 
 ## Release procedure (2.x version line)
 
@@ -352,9 +360,19 @@ the last pre-release.
 - **SBOM analysis is budgeted too.** Up to **64 MB** of SBOM text is
   parsed while the delivery opens; the rest is marked deferred, and
   "Analyse now" in the SBOMs view parses it with progress.
-- **`.tgz` is capped at 2 GiB decompressed** (`DecompressionStream` has no
-  random access); the app answers with a repack hint. Air-gap bundles
-  should be plain tar anyway.
+- **`.tgz` unpacks within a budget set by its size**: 200 times the
+  compressed size, at least **256 MiB**, at most **2 GiB**
+  (`DecompressionStream` has no random access, so a compressed delivery is
+  unpacked whole). Past the budget the app answers `GZIP_TOO_LARGE` with a
+  repack hint; a download or a deferred check on the same delivery keeps to
+  the same budget. Air-gap bundles should be plain tar anyway.
+- **Compressed blobs unpack within a budget too.** For kind detection and
+  previews a gzip blob unpacks to at most **256 MiB**, all blobs of a
+  delivery together to **1 GiB**. A blob past either stays packed: it shows
+  as its stored bytes, its digest is judged on the stored bytes (what the
+  ocm CLI hashes), and the findings say how many stayed packed
+  (`OCM_BLOBS_NOT_UNPACKED`). A compressed SBOM unpacks to at most
+  **512 MB**.
 - Dev/QA hook: `?open=<same-origin path>` loads a delivery on start;
   `&budget=<bytes>`, `&mat=<bytes>` and `&sbombudget=<bytes>` override the
   eager-hash budget, the materialization cap and the SBOM analysis budget
@@ -371,10 +389,17 @@ the last pre-release.
   registry's own host or be one of the known token hosts (Docker Hub,
   gitlab.com); a self-managed GitLab with a separate registry domain does
   not authenticate. Redirects are followed only to https and never carry
-  the credential or the token.
+  the credential or the token. Every answer is read up to a limit
+  (manifests 4 MB, tag lists 16 MB, the descriptor layer 64 MB, other
+  layers 50 MB each and 256 MB in total; a layer past its limit is
+  skipped), a layer counts only when its bytes match the digest that names
+  it, an index is followed two levels deep, and tags and digests are taken
+  only in their OCI grammar.
 - Signature verification: RSASSA-PSS and PKCS#1 v1.5 over
   `jsonNormalisation/v2|v3|v4alpha1`; certificate chains and trust policies
-  are not validated (key pinning is the honest alternative).
+  are not validated (key pinning is the honest alternative). The first 32
+  signatures of a component version are checked; the rest is listed as
+  not checked.
 - SBOMs are graded as evidence (binding, coverage, fact sheet), and their
   packages are listed with where they ship. Vulnerability statements come
   only from VEX and CSAF files (in the delivery or added), never from an

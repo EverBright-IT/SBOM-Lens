@@ -40,6 +40,32 @@ export interface SignatureNode {
 }
 
 /**
+ * Signatures checked on one descriptor. The number is the descriptor's
+ * choice and each costs an RSA check where the user is waiting; a real
+ * descriptor carries a handful. The rest is reported as not checked.
+ */
+export const SIGNATURES_MAX = 32;
+
+/**
+ * What one descriptor's signatures share: the normalised bytes per
+ * normalisation and their digest per hash. Normalising walks the whole
+ * descriptor, so it happens once here, not once per signature and key.
+ */
+interface DescriptorWork {
+  normalized: Map<string, Uint8Array | NormalizationError>;
+  digests: Map<string, Promise<string>>;
+}
+
+/** The key of one verification, imported once per algorithm and hash. */
+type KeyWork = Map<string, Promise<CryptoKey | KeyFailure>>;
+
+interface KeyFailure {
+  reason: string;
+}
+
+const newDescriptorWork = (): DescriptorWork => ({ normalized: new Map(), digests: new Map() });
+
+/**
  * Verify one signature of a descriptor against a public key.
  * `rootDescriptor` is the full `{ meta?, component }` node as parsed.
  */
@@ -47,6 +73,16 @@ export async function verifySignature(
   rootDescriptor: Record<string, unknown>,
   signature: SignatureNode,
   publicKeyPem: string,
+): Promise<SignatureResult> {
+  return verifyOne(rootDescriptor, signature, publicKeyPem, newDescriptorWork(), new Map());
+}
+
+async function verifyOne(
+  rootDescriptor: Record<string, unknown>,
+  signature: SignatureNode,
+  publicKeyPem: string,
+  work: DescriptorWork,
+  keys: KeyWork,
 ): Promise<SignatureResult> {
   const name = signature.name ?? 'signature';
   const digest = signature.digest ?? {};
@@ -65,36 +101,40 @@ export async function verifySignature(
 
   // 1) Recompute the normalised digest — proves the recorded digest matches
   //    the descriptor we are actually looking at.
-  let normalized: Uint8Array;
-  try {
-    normalized = normalizeDescriptor(rootDescriptor, normalisation);
-  } catch (error) {
-    if (error instanceof NormalizationError) return unverifiable(name, error.message);
-    throw error;
+  let normalized = work.normalized.get(normalisation);
+  if (normalized === undefined) {
+    try {
+      normalized = normalizeDescriptor(rootDescriptor, normalisation);
+    } catch (error) {
+      if (!(error instanceof NormalizationError)) throw error;
+      normalized = error;
+    }
+    work.normalized.set(normalisation, normalized);
   }
-  const actualDigest = await hashHex(hash, normalized);
-  const digestMatch = actualDigest === stripPrefix(recordedDigest);
+  if (normalized instanceof NormalizationError) return unverifiable(name, normalized.message);
+  const bytes = normalized;
+  const digestKey = `${normalisation} ${hash}`;
+  let digest$ = work.digests.get(digestKey);
+  if (!digest$) {
+    digest$ = hashHex(hash, bytes);
+    work.digests.set(digestKey, digest$);
+  }
+  const digestMatch = (await digest$) === stripPrefix(recordedDigest);
 
   // 2) Import the key and check the RSA signature over the normalised bytes.
-  let key: CryptoKey;
-  try {
-    const spki = spkiFromPem(publicKeyPem);
-    key = await crypto.subtle.importKey(
-      'spki',
-      spki as unknown as ArrayBuffer,
-      algorithm === 'RSASSA-PSS' ? { name: 'RSA-PSS', hash } : { name: 'RSASSA-PKCS1-v1_5', hash },
-      false,
-      ['verify'],
-    );
-  } catch (error) {
-    const reason = error instanceof KeyImportError ? error.message : 'could not import public key';
-    return unverifiable(name, reason);
+  const keyKey = `${algorithm} ${hash}`;
+  let key$ = keys.get(keyKey);
+  if (!key$) {
+    key$ = importVerifyKey(publicKeyPem, algorithm, hash);
+    keys.set(keyKey, key$);
   }
+  const key = await key$;
+  if ('reason' in key) return unverifiable(name, key.reason);
 
   const sig = hexToBytes(sigHex);
   if (!sig) return unverifiable(name, 'signature value is not valid hex');
 
-  const ok = await verifyRsa(algorithm, key, sig, normalized, hash);
+  const ok = await verifyRsa(algorithm, key, sig, bytes, hash);
   if (ok) return { name, verdict: 'valid', digestMatch };
   // A cryptographically failing signature is `invalid`; but if the digest
   // itself did not match, the more precise story is "descriptor changed".
@@ -104,6 +144,25 @@ export async function verifySignature(
     digestMatch,
     reason: digestMatch ? 'signature does not verify against this key' : 'descriptor does not match the signed digest',
   };
+}
+
+async function importVerifyKey(
+  publicKeyPem: string,
+  algorithm: 'RSASSA-PSS' | 'RSASSA-PKCS1-v1_5',
+  hash: HashName,
+): Promise<CryptoKey | KeyFailure> {
+  try {
+    const spki = spkiFromPem(publicKeyPem);
+    return await crypto.subtle.importKey(
+      'spki',
+      spki as unknown as ArrayBuffer,
+      algorithm === 'RSASSA-PSS' ? { name: 'RSA-PSS', hash } : { name: 'RSASSA-PKCS1-v1_5', hash },
+      false,
+      ['verify'],
+    );
+  } catch (error) {
+    return { reason: error instanceof KeyImportError ? error.message : 'could not import public key' };
+  }
 }
 
 async function verifyRsa(
@@ -189,23 +248,47 @@ export async function verifyRawSignatures(
   rootDescriptor: Record<string, unknown>,
   publicKeyPem: string,
 ): Promise<SignatureResult[]> {
-  const nodes = Array.isArray(rootDescriptor.signatures)
-    ? rootDescriptor.signatures.filter(isRecord)
-    : [];
-  return Promise.all(
-    nodes.map((node) =>
-      verifySignature(
-        rootDescriptor,
-        {
-          name: typeof node.name === 'string' ? node.name : undefined,
-          digest: isRecord(node.digest) ? (node.digest as SignatureNode['digest']) : undefined,
-          signature: isRecord(node.signature) ? (node.signature as SignatureNode['signature']) : undefined,
-        },
-        publicKeyPem,
-      ),
-    ),
-  );
+  return signatureVerifier(rootDescriptor)(publicKeyPem);
 }
+
+/**
+ * The same check for several keys in turn (pinned keys, then a pasted one):
+ * the returned function verifies every signature of the descriptor against
+ * one key, and all calls share the normalised descriptor. One result per
+ * signature, in order; past SIGNATURES_MAX the rest is `unverifiable`.
+ */
+export function signatureVerifier(
+  rootDescriptor: Record<string, unknown>,
+): (publicKeyPem: string) => Promise<SignatureResult[]> {
+  const nodes = Array.isArray(rootDescriptor.signatures) ? rootDescriptor.signatures.filter(isRecord) : [];
+  const signatures: SignatureNode[] = nodes.map((node) => ({
+    name: typeof node.name === 'string' ? node.name : undefined,
+    digest: isRecord(node.digest) ? (node.digest as SignatureNode['digest']) : undefined,
+    signature: isRecord(node.signature) ? (node.signature as SignatureNode['signature']) : undefined,
+  }));
+  const work = newDescriptorWork();
+  return (publicKeyPem) => verifyAll(rootDescriptor, signatures, publicKeyPem, work);
+}
+
+async function verifyAll(
+  rootDescriptor: Record<string, unknown>,
+  signatures: SignatureNode[],
+  publicKeyPem: string,
+  work: DescriptorWork,
+): Promise<SignatureResult[]> {
+  const keys: KeyWork = new Map();
+  const checked = await Promise.all(
+    signatures
+      .slice(0, SIGNATURES_MAX)
+      .map((signature) => verifyOne(rootDescriptor, signature, publicKeyPem, work, keys)),
+  );
+  const rest = signatures
+    .slice(SIGNATURES_MAX)
+    .map((signature) => unverifiable(signature.name ?? 'signature', SIGNATURES_SKIPPED));
+  return [...checked, ...rest];
+}
+
+const SIGNATURES_SKIPPED = `not checked: more than ${SIGNATURES_MAX} signatures on one descriptor`;
 
 export async function verifyDocumentSignatures(
   doc: SbomDocument,
@@ -222,18 +305,15 @@ export async function verifyDocumentSignatures(
   }
   const root = { component };
 
-  return Promise.all(
-    signatures.map((sig) =>
-      verifySignature(
-        root,
-        {
-          name: sig.name,
-          digest: sig.digest,
-          signature: { algorithm: sig.algorithm, value: sig.value, mediaType: sig.mediaType },
-        },
-        publicKeyPem,
-      ),
-    ),
+  return verifyAll(
+    root,
+    signatures.map((sig) => ({
+      name: sig.name,
+      digest: sig.digest,
+      signature: { algorithm: sig.algorithm, value: sig.value, mediaType: sig.mediaType },
+    })),
+    publicKeyPem,
+    newDescriptorWork(),
   );
 }
 

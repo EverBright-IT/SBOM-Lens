@@ -60,7 +60,18 @@ Two structural changes, no user-visible features:
 - **Data flow:** the extension host reads file bytes via `workspace.fs`
   (transparently correct over Remote-SSH/WSL/Dev Containers) and pushes them
   through the ingest channel. Reference fetching and tokens live in the
-  extension host (Node fetch + `SecretStorage`).
+  extension host (Node fetch + `SecretStorage`). The host is shared by
+  every extension, so an answer is read up to 256 MB and given up past it.
+- **One listener per panel:** the shared panel (folder, workspace scan,
+  multi-select) is reused, and each reuse sets it up again. The shell keeps
+  one session per panel: the listener of the setup before is disposed, a
+  setup that is no longer current neither touches the panel nor posts into
+  it, and the listener goes with the panel when it closes
+  (`packages/vscode-shell/src/shell.ts`).
+- **What leaves the webview:** the save dialog suggests a plain file name
+  in the workspace folder whatever name the webview sent, and stored
+  settings are put into the page with replacement functions, so no value
+  is read as a pattern.
 - **Release:** `vsce package` in the existing tag pipeline; publish to the
   VS Marketplace and Open VSX with the root package version.
 

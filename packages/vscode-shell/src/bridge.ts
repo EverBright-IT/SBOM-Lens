@@ -3,7 +3,7 @@ import type {
   WebviewToHostMessage,
 } from './protocol';
 import { PREFS_GLOBAL } from './protocol';
-import { fetchFollowing } from './redirects';
+import { fetchFollowing, readBounded } from './redirects';
 
 /**
  * The extension-host side of the webview bridge, dependency-injected so the
@@ -72,24 +72,38 @@ export function createBridgeHandler(
   };
 }
 
+/** The largest answer the extension host loads for the webview. */
+export const FETCH_MAX_BYTES = 256 * 1024 * 1024;
+
 /**
  * Node-side fetch: no CORS in the extension host — the webview's escape hatch.
  * Redirects are followed by hand (see fetchFollowing): only to https, and the
  * caller's headers, a stored token among them, stay with the origin of `url`.
  * A download a server hands on to its object store still arrives; the token
- * does not travel along.
+ * does not travel along. The answer is read up to `maxBytes` and given up
+ * past it: the host is shared by every extension, and a server decides how
+ * much it sends.
  */
 export async function nodeFetchBytes(
   url: string,
   headers: Record<string, string>,
   fetchFn: typeof fetch = fetch,
+  maxBytes = FETCH_MAX_BYTES,
 ): Promise<{ ok: boolean; status?: number; statusText?: string; bytes?: Uint8Array }> {
   try {
     const { response } = await fetchFollowing(fetchFn, url, headers);
     if (!response.ok) {
       return { ok: false, status: response.status, statusText: response.statusText };
     }
-    return { ok: true, bytes: new Uint8Array(await response.arrayBuffer()) };
+    const body = await readBounded(response, maxBytes);
+    if (!body.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        statusText: `with more than ${Math.round(maxBytes / (1024 * 1024))} MB, which is not loaded; download the file and open it from disk`,
+      };
+    }
+    return { ok: true, bytes: body.bytes };
   } catch {
     return { ok: false };
   }
@@ -120,9 +134,11 @@ export function buildWebviewHtml(
     `<base href="${opts.baseHref}">` +
     `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
     `<script nonce="${opts.nonce}">window.${PREFS_GLOBAL}=${prefsJson}</script>`;
+  // Replacement functions, not strings: a string would read `$'`, `$&` and
+  // their kin in a stored pref value as patterns and break the script.
   return raw
-    .replace(/<script /g, `<script nonce="${opts.nonce}" `)
-    .replace('<head>', `<head>${inject}`);
+    .replace(/<script /g, () => `<script nonce="${opts.nonce}" `)
+    .replace('<head>', () => `<head>${inject}`);
 }
 
 /** Snapshot of all persisted prefs under the flavor's namespace. */

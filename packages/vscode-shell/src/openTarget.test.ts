@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickOpenTargets } from './openTarget';
+import { localPathRoute, pickOpenTargets } from './openTarget';
 
 /**
  * What "Open with ..." acts on. The explorer hands over its selection; the
@@ -25,3 +25,18 @@ describe('pickOpenTargets', () => {
     expect(pickOpenTargets(undefined, undefined, {})).toEqual([]);
   });
 });
+
+describe('localPathRoute', () => {
+  const LIMIT = 32 * 1024 * 1024;
+
+  it('pushes a small file, hands a large one to the editor, and refuses what is no file', () => {
+    expect(localPathRoute({ isFile: true, size: 0 }, LIMIT)).toBe('push');
+    expect(localPathRoute({ isFile: true, size: LIMIT }, LIMIT)).toBe('push');
+    expect(localPathRoute({ isFile: true, size: LIMIT + 1 }, LIMIT)).toBe('editor');
+    expect(localPathRoute({ isFile: true, size: 40 * 1024 * 1024 * 1024 }, LIMIT)).toBe('editor');
+    // A directory, or a device such as /dev/zero: no size says how much a read returns.
+    expect(localPathRoute({ isFile: false, size: 0 }, LIMIT)).toBe('refuse');
+    expect(localPathRoute({ isFile: true, size: Number.NaN }, LIMIT)).toBe('refuse');
+  });
+});
+

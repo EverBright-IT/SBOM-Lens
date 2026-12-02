@@ -289,8 +289,9 @@ Known boundaries, stated plainly so nothing surprises you:
 - **Size.** No hard cap on a single SPDX document: multi-megabyte files with
   thousands of packages parse in a Web Worker. In the **VS Code** extension,
   the workspace scan skips individual files over **50 MB** (open those by
-  hand). Expanding an entire subtree stops at **2,000 nodes** with a notice,
-  and the tree walks to a depth of 64.
+  hand), and a document fetched from a URL is loaded up to **256 MB**.
+  Expanding an entire subtree stops at **2,000 nodes** with a notice, and
+  the tree walks to a depth of 64.
 - **Compliance profiles.** A profile file is capped at **64 KB** and **200
   checks**; up to **16** imported profiles persist (**256 KB** total), beyond
   which they stay for the session only.

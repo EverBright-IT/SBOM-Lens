@@ -48,7 +48,7 @@ export type {
 export { acceptanceReport, digestSummary, digestVerdict } from './ocm/report';
 export type { DigestSummary, DigestVerdict } from './ocm/report';
 export type { ReferenceCheck, ReferenceResolver } from './ocm/verify';
-export { referenceDigestChecker, verifyRawSignatures } from './ocm/verify';
+export { SIGNATURES_MAX, referenceDigestChecker, signatureVerifier, verifyRawSignatures } from './ocm/verify';
 export type {
   ArtifactIdentity,
   NtiaSummary,

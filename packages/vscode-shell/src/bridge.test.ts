@@ -223,6 +223,22 @@ describe('buildWebviewHtml', () => {
     });
     expect(html).not.toContain('</script><script>alert(1)');
   });
+
+  it('carries a stored value with replacement patterns through unchanged', () => {
+    // String.replace reads $', $`, $&, $$ and $1 in a replacement string;
+    // a stored value must never be read that way.
+    const value = "$' $` $& $$ $1 $<head>";
+    const html = buildWebviewHtml(raw, {
+      baseHref: 'b/',
+      cspSource: 'c:',
+      nonce: 'n',
+      prefs: { 'sbomlens.profile': value },
+    });
+    expect(html.match(/<head>/g)).toHaveLength(1);
+    expect(html.match(/<title>x<\/title>/g)).toHaveLength(1);
+    const snapshot = /window\.__SBOMLENS_PREFS__=(.*?)<\/script>/.exec(html)![1]!;
+    expect(JSON.parse(snapshot)).toEqual({ 'sbomlens.profile': value });
+  });
 });
 
 describe('prefsSnapshot', () => {
