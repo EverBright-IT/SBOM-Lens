@@ -119,4 +119,23 @@ describe('VEX through the ingest funnel', () => {
     expect(useAppStore.getState().vex.documents).toHaveLength(0);
     expect(useAppStore.getState().vex.findings.size).toBe(0);
   });
+
+  it('says in its summary when the overlay was capped', async () => {
+    const lines = SBOM.split('\n').slice(0, 4);
+    for (let i = 0; i < 600; i++) {
+      lines.push('PackageName: wide', `SPDXID: SPDXRef-W${i}`, `PackageVersion: 1.0.${i}`, 'PackageDownloadLocation: NOASSERTION', `ExternalRef: PACKAGE-MANAGER purl pkg:npm/wide@1.0.${i}`);
+    }
+    const statements = Array.from({ length: 500 }, (_, i) => ({ vulnerability: `CVE-2026-${i}`, products: ['pkg:npm/wide'], status: 'affected' }));
+    const wide = JSON.stringify({ '@context': 'https://openvex.dev/ns/v0.2.0', '@id': 'vex-wide', timestamp: '2026-03-01T00:00:00Z', statements });
+
+    await ingestBuffers([{ fileName: 'wide.spdx', buffer: buf(lines.join('\n')) }]);
+    await ingestBuffers([{ fileName: 'wide.openvex.json', buffer: buf(wide) }]);
+    const { vex, toasts } = useAppStore.getState();
+    // 600 packages times 500 statements is 300,000 matches: 500 packages fit.
+    expect(vex.capped).toBe(true);
+    expect(vex.findings.size).toBe(500);
+    const summary = toasts.at(-1)!;
+    expect(summary.message).toContain('500 packages matched. Matching stopped at its bound (250,000 statement matches');
+    expect(summary.kind).toBe('info');
+  });
 });

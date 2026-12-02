@@ -11,10 +11,13 @@ import type {
   WorkspaceState,
 } from '@sbomlens/core';
 import {
+  VEX_INDEX_MAX,
+  VEX_MATCH_MAX,
   addDocuments,
   bindRef,
   emptyWorkspace,
-  matchVex,
+  forgetTreeKeys,
+  matchVexWithin,
   pruneExpandedPaths,
   removalPlan,
   removeDocuments,
@@ -99,7 +102,7 @@ interface AppState {
   /** Manage-documents dialog visibility. */
   manageOpen: boolean;
   /** OpenVEX overlay: supplier vulnerability communication, matched by purl. */
-  vex: { documents: VexDocument[]; findings: ReadonlyMap<ElementId, VexFinding[]> };
+  vex: VexOverlay;
   /** Delivery-acceptance overlay: the last check of delivered files vs the SBOM. */
   acceptance: { report: AcceptanceReport | null };
 
@@ -170,12 +173,62 @@ interface AppState {
   };
 }
 
-/** Recompute the overlay; the empty case skips the walk entirely. */
-function vexFindingsFor(
-  ws: WorkspaceState,
-  docs: readonly VexDocument[],
-): ReadonlyMap<ElementId, VexFinding[]> {
-  return docs.length === 0 ? new Map() : matchVex(ws, docs);
+/**
+ * The VEX overlay: the loaded documents and what they say about the packages
+ * of the workspace. Matching runs on the UI thread and is bounded by
+ * VEX_MATCH_MAX matches (one statement applying to one package); `capped`
+ * says the bound was reached, and then packages later in the workspace carry
+ * no findings although statements may apply to them.
+ */
+export interface VexOverlay {
+  documents: VexDocument[];
+  findings: ReadonlyMap<ElementId, VexFinding[]>;
+  capped: boolean;
+  /** Matches spent per SBOM document, so adding one only matches what is new. */
+  spent: ReadonlyMap<DocumentId, number>;
+}
+
+const NO_VEX: VexOverlay = { documents: [], findings: new Map(), capped: false, spent: new Map() };
+
+/** What a capped overlay means for the reader, in one sentence for every place that shows it. */
+export const VEX_CAPPED_NOTE = `Matching stopped at its bound (${VEX_MATCH_MAX.toLocaleString('en-US')} statement matches or ${VEX_INDEX_MAX.toLocaleString('en-US')} index entries): some packages show no statement although one may apply`;
+
+/** The whole overlay anew: the VEX documents changed, or a capped overlay may reach further. */
+function vexOverlay(ws: WorkspaceState, documents: VexDocument[]): VexOverlay {
+  if (documents.length === 0) return NO_VEX;
+  return { documents, ...matchVexWithin(ws, documents, { budget: VEX_MATCH_MAX }) };
+}
+
+/**
+ * SBOM documents were added: what is matched stays, only the new documents
+ * are matched, with what is left of the bound. The result is the one a full
+ * match gives, because new documents come last in workspace order.
+ */
+function vexOverlayAfterAdding(ws: WorkspaceState, vex: VexOverlay, added: readonly DocumentId[]): VexOverlay {
+  if (vex.documents.length === 0 || vex.capped) return vex;
+  let used = 0;
+  for (const matches of vex.spent.values()) used += matches;
+  const more = matchVexWithin(ws, vex.documents, { documents: new Set(added), budget: VEX_MATCH_MAX - used });
+  if (more.findings.size === 0 && !more.capped) return vex;
+  return {
+    documents: vex.documents,
+    findings: new Map([...vex.findings, ...more.findings]),
+    capped: more.capped,
+    spent: new Map([...vex.spent, ...more.spent]),
+  };
+}
+
+/** SBOM documents were removed: their findings go; a capped overlay is matched again and may reach further. */
+function vexOverlayAfterRemoving(ws: WorkspaceState, vex: VexOverlay, removed: ReadonlySet<DocumentId>): VexOverlay {
+  if (vex.documents.length === 0) return vex;
+  if (vex.capped) return vexOverlay(ws, vex.documents);
+  const findings = new Map<ElementId, VexFinding[]>();
+  for (const [elementId, list] of vex.findings) {
+    if (!removed.has(splitElementId(elementId).documentId)) findings.set(elementId, list);
+  }
+  const spent = new Map(vex.spent);
+  for (const docId of removed) spent.delete(docId);
+  return { ...vex, findings, spent };
 }
 
 let toastCounter = 0;
@@ -216,7 +269,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   activeProfileId: null,
   removalPrompt: null,
   manageOpen: false,
-  vex: { documents: [], findings: new Map() },
+  vex: NO_VEX,
   acceptance: { report: null },
 
   actions: {
@@ -231,7 +284,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set((s) => ({
         ws: result.workspace,
         wsVersion: s.wsVersion + 1,
-        vex: { ...s.vex, findings: vexFindingsFor(result.workspace, s.vex.documents) },
+        vex: vexOverlayAfterAdding(result.workspace, s.vex, result.added),
       }));
       const gained = resolvedAfter - resolvedBefore;
       if (gained > 0) {
@@ -273,9 +326,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
           inventoryScope,
           diffA: s.diffA && removedSet.has(s.diffA) ? null : s.diffA,
           diffB: s.diffB && removedSet.has(s.diffB) ? null : s.diffB,
-          vex: { ...s.vex, findings: vexFindingsFor(ws, s.vex.documents) },
+          vex: vexOverlayAfterRemoving(ws, s.vex, removedSet),
         };
       });
+      // Their paths are pruned above; the tree keys of the removed documents
+      // can go with them (a document that comes back gets new ones).
+      forgetTreeKeys([...removedSet].filter((id) => !get().ws.documents.has(id)));
     },
     requestRemoval(docIds) {
       const plan = removalPlan(get().ws, new Set(docIds));
@@ -307,6 +363,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set({ manageOpen: open });
     },
     clearAll() {
+      forgetTreeKeys(get().ws.documents.keys());
       set((s) => ({
         ws: emptyWorkspace,
         wsVersion: s.wsVersion + 1,
@@ -322,7 +379,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         inventoryScope: null,
         diffA: null,
         diffB: null,
-        vex: { documents: [], findings: new Map() },
+        vex: NO_VEX,
         acceptance: { report: null },
       }));
     },
@@ -469,14 +526,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
       // advisory ends up with the one listed last.
       const incoming = new Map(docs.map((d) => [d.id, d]));
       const documents = [...vex.documents.filter((d) => !incoming.has(d.id)), ...incoming.values()];
-      const findings = vexFindingsFor(ws, documents);
-      set({ vex: { documents, findings } });
-      return { matched: findings.size, committed: incoming.size };
+      const overlay = vexOverlay(ws, documents);
+      set({ vex: overlay });
+      return { matched: overlay.findings.size, committed: incoming.size };
     },
     removeVexDocument(id) {
       const { ws, vex } = get();
-      const documents = vex.documents.filter((d) => d.id !== id);
-      set({ vex: { documents, findings: vexFindingsFor(ws, documents) } });
+      set({ vex: vexOverlay(ws, vex.documents.filter((d) => d.id !== id)) });
     },
 
     setAcceptanceReport(report) {

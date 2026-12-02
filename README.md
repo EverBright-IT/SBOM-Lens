@@ -290,8 +290,16 @@ Known boundaries, stated plainly so nothing surprises you:
   thousands of packages parse in a Web Worker. In the **VS Code** extension,
   the workspace scan skips individual files over **50 MB** (open those by
   hand), and a document fetched from a URL is loaded up to **256 MB**.
-  Expanding an entire subtree stops at **2,000 nodes** with a notice, and
-  the tree walks to a depth of 64.
+  Expanding an entire subtree stops at **2,000 nodes** or **20,000 rows**,
+  whichever comes first, with a notice, and the tree walks to a depth of
+  64.
+- **VEX overlay.** Matching VEX and CSAF statements to packages stops at
+  **250,000** matches (one statement applying to one package) or
+  **1,000,000** index entries. The overlay then says so where it shows, and
+  some packages carry no statement although one may apply. A CSAF document
+  spends at most **2,000,000** product-group lookups and assignments and
+  keeps at most **64** file hashes per product, and says so when it hits
+  either.
 - **Compliance profiles.** A profile file is capped at **64 KB** and **200
   checks**; up to **16** imported profiles persist (**256 KB** total), beyond
   which they stay for the session only.

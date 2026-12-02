@@ -3,7 +3,7 @@ import type { SbomDocument } from '../model/document';
 import { diag } from '../model/diagnostics';
 import type { DocumentId } from '../model/ids';
 import { makeElementId } from '../model/ids';
-import type { RefResolution } from './resolve';
+import type { RefResolution, ResolutionMethod } from './resolve';
 import { computeResolutions, splitRefKey } from './resolve';
 
 export interface DocumentSource {
@@ -162,13 +162,64 @@ export function bindRef(
 
 /** Documents that no resolved ref of another document points to — the tree roots. */
 export function workspaceRoots(ws: WorkspaceState): DocumentId[] {
-  const children = new Set<DocumentId>();
-  for (const [key, resolution] of ws.resolutions) {
-    if (resolution.status !== 'resolved') continue;
-    if (splitRefKey(key).docId === resolution.targetDocId) continue;
-    children.add(resolution.targetDocId);
-  }
+  const children = childDocumentIds(ws);
   return ws.order.filter((id) => !children.has(id));
+}
+
+/** One resolved ref: the document that holds it, its name there, and where it points. */
+export interface DocumentLink {
+  ownerId: DocumentId;
+  docRef: string;
+  targetDocId: DocumentId;
+  method: ResolutionMethod;
+}
+
+/** Who references whom, read off the resolutions of one snapshot. */
+export interface WorkspaceLinks {
+  /** Resolved refs by the document that holds them, in resolution order. */
+  byOwner: ReadonlyMap<DocumentId, readonly DocumentLink[]>;
+  /** Resolved refs by the document they point to, in resolution order. */
+  byTarget: ReadonlyMap<DocumentId, readonly DocumentLink[]>;
+  /** Documents a resolved ref of another document points to. */
+  children: ReadonlySet<DocumentId>;
+}
+
+const linksBySnapshot = new WeakMap<WorkspaceState, WorkspaceLinks>();
+
+/**
+ * The resolved refs of a snapshot from both ends. A snapshot never changes,
+ * so its resolutions are walked once for this: the tree asks for it with
+ * every row it derives, and the map, the reachable set and the removal plan
+ * follow references through it instead of walking every resolution for
+ * every document they visit.
+ */
+export function workspaceLinks(ws: WorkspaceState): WorkspaceLinks {
+  let links = linksBySnapshot.get(ws);
+  if (!links) {
+    const byOwner = new Map<DocumentId, DocumentLink[]>();
+    const byTarget = new Map<DocumentId, DocumentLink[]>();
+    const children = new Set<DocumentId>();
+    for (const [key, resolution] of ws.resolutions) {
+      if (resolution.status !== 'resolved') continue;
+      const { docId: ownerId, docRef } = splitRefKey(key);
+      const link: DocumentLink = { ownerId, docRef, targetDocId: resolution.targetDocId, method: resolution.method };
+      const held = byOwner.get(ownerId);
+      if (held) held.push(link);
+      else byOwner.set(ownerId, [link]);
+      const pointing = byTarget.get(link.targetDocId);
+      if (pointing) pointing.push(link);
+      else byTarget.set(link.targetDocId, [link]);
+      if (ownerId !== link.targetDocId) children.add(link.targetDocId);
+    }
+    links = { byOwner, byTarget, children };
+    linksBySnapshot.set(ws, links);
+  }
+  return links;
+}
+
+/** Documents a resolved ref of another document points to. */
+export function childDocumentIds(ws: WorkspaceState): ReadonlySet<DocumentId> {
+  return workspaceLinks(ws).children;
 }
 
 function withResolutions(ws: WorkspaceState): WorkspaceState {

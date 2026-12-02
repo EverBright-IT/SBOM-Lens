@@ -270,7 +270,9 @@ export function licenseExpressionError(raw: string, options: LicenseExpressionOp
 export function licenseIdsInExpression(raw: string, options: LicenseExpressionOptions = {}): string[] {
   const expr = raw.trim();
   if (expr === '' || LICENSE_LITERALS.has(expr) || licenseExpressionError(expr, options) !== undefined) return [];
-  const out: string[] = [];
+  // A Set keeps the order of first mention; a list searched for every id
+  // made an expression with n ids cost n squared comparisons.
+  const out = new Set<string>();
   let afterWith = false;
   for (const token of expr.replace(/\(/g, ' ( ').replace(/\)/g, ' ) ').split(/\s+/)) {
     if (token === '' || token === '(' || token === ')') continue;
@@ -284,8 +286,7 @@ export function licenseIdsInExpression(raw: string, options: LicenseExpressionOp
       afterWith = false; // the exception identifier, not a licence
       continue;
     }
-    const id = token.endsWith('+') ? token.slice(0, -1) : token;
-    if (!out.includes(id)) out.push(id);
+    out.add(token.endsWith('+') ? token.slice(0, -1) : token);
   }
-  return out;
+  return [...out];
 }

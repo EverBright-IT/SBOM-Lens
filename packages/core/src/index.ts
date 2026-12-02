@@ -70,6 +70,7 @@ export {
   collectSubtreePaths,
   docRootSpdxIds,
   flattenVisible,
+  forgetTreeKeys,
   getChildren,
   informationalRefs,
   isChildDocument,
@@ -77,6 +78,7 @@ export {
   pruneExpandedPaths,
   rootNodes,
   targetDocId,
+  targetFromNodeKey,
 } from './tree/derive';
 export type { RevealTarget } from './tree/reveal';
 export { revealPath } from './tree/reveal';
@@ -102,6 +104,8 @@ export type {
   VexCoverage,
   VexDocument,
   VexFinding,
+  VexMatchOptions,
+  VexMatchResult,
   VexProductHash,
   VexProductRef,
   VexRemediation,
@@ -110,8 +114,11 @@ export type {
 } from './analysis/vex';
 export {
   MAX_VEX_BYTES,
+  VEX_INDEX_MAX,
+  VEX_MATCH_MAX,
   VEX_STATUS_ORDER,
   matchVex,
+  matchVexWithin,
   parseOpenVex,
   purlMatchKey,
   sniffVex,

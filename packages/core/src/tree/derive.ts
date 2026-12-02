@@ -1,9 +1,9 @@
-import type { ElementRef } from '../model/document';
+import type { ElementRef, ExternalDocumentRef } from '../model/document';
 import type { DocumentId, ElementId } from '../model/ids';
 import { makeElementId, splitElementId } from '../model/ids';
-import { refKey, splitRefKey } from '../workspace/resolve';
+import { refKey } from '../workspace/resolve';
 import type { LoadedDocument, WorkspaceState } from '../workspace/workspace';
-import { workspaceRoots } from '../workspace/workspace';
+import { childDocumentIds, workspaceRoots } from '../workspace/workspace';
 
 /**
  * Lazy tree derivation over the cross-document graph. Nothing is materialized:
@@ -47,18 +47,131 @@ export const CHILD_EDGE_RULES: ReadonlyArray<{
 
 const MAX_DEPTH = 64;
 
+/**
+ * Node keys. A path names every node from the root and every row holds its
+ * path, so with the ids spelled out a row at depth d cost d ids, and an id is
+ * as long as the author of a document makes it. Each node therefore gets a
+ * short token: one per (document, element or ref), handed out on first use
+ * and kept until the document leaves the workspace (forgetTreeKeys). A token
+ * is never handed out twice, so a path that outlives its document matches
+ * nothing instead of something else.
+ */
+interface DocumentKeys {
+  self?: string;
+  /** spdxId -> token, shared by the element node and its cycle marker. */
+  elements: Map<string, string>;
+  /** docRef -> token of the placeholder for it. */
+  refs: Map<string, string>;
+}
+
+interface KeyMeaning {
+  docId: DocumentId;
+  kind: 'self' | 'element' | 'ref';
+  /** The spdxId or docRef; empty for the document itself. */
+  name: string;
+}
+
+const keysByDocument = new Map<DocumentId, DocumentKeys>();
+const meaningByToken = new Map<string, KeyMeaning>();
+let tokensIssued = 0;
+
+function issue(meaning: KeyMeaning): string {
+  const token = (tokensIssued++).toString(36);
+  meaningByToken.set(token, meaning);
+  return token;
+}
+
+function documentKeys(docId: DocumentId): DocumentKeys {
+  let keys = keysByDocument.get(docId);
+  if (!keys) {
+    keys = { elements: new Map(), refs: new Map() };
+    keysByDocument.set(docId, keys);
+  }
+  return keys;
+}
+
+function selfToken(docId: DocumentId): string {
+  const keys = documentKeys(docId);
+  return (keys.self ??= issue({ docId, kind: 'self', name: '' }));
+}
+
+function elementToken(docId: DocumentId, spdxId: string): string {
+  const { elements } = documentKeys(docId);
+  let token = elements.get(spdxId);
+  if (token === undefined) {
+    token = issue({ docId, kind: 'element', name: spdxId });
+    elements.set(spdxId, token);
+  }
+  return token;
+}
+
+function refToken(docId: DocumentId, docRef: string): string {
+  const { refs } = documentKeys(docId);
+  let token = refs.get(docRef);
+  if (token === undefined) {
+    token = issue({ docId, kind: 'ref', name: docRef });
+    refs.set(docRef, token);
+  }
+  return token;
+}
+
+/** The key of a node within its parent: a kind letter and a short token, never the id itself. */
 export function nodeKey(target: NodeTarget): string {
   switch (target.kind) {
     case 'document':
-      return `d:${target.docId}`;
-    case 'element':
-      return `e:${target.elementId}`;
+      return `d${selfToken(target.docId)}`;
+    case 'element': {
+      const { documentId, spdxId } = splitElementId(target.elementId);
+      return `e${elementToken(documentId, spdxId)}`;
+    }
     case 'placeholder':
-      return `p:${refKey(target.owningDocId, target.docRef)}`;
+      return `p${refToken(target.owningDocId, target.docRef)}`;
     case 'extraRefs':
-      return `x:${target.docId}`;
-    case 'cycle':
-      return `c:${target.elementId}`;
+      return `x${selfToken(target.docId)}`;
+    case 'cycle': {
+      const { documentId, spdxId } = splitElementId(target.elementId);
+      return `c${elementToken(documentId, spdxId)}`;
+    }
+  }
+}
+
+/**
+ * The target a node key stands for, or null for a key whose document has
+ * left (breadcrumbs rebuild their steps from a path this way). A placeholder
+ * comes back without the element it pointed at: the key never held it.
+ */
+export function targetFromNodeKey(key: string): NodeTarget | null {
+  const meaning = meaningByToken.get(key.slice(1));
+  if (!meaning) return null;
+  const { docId, kind, name } = meaning;
+  switch (key[0]) {
+    case 'd':
+      return kind === 'self' ? { kind: 'document', docId } : null;
+    case 'x':
+      return kind === 'self' ? { kind: 'extraRefs', docId } : null;
+    case 'e':
+      return kind === 'element' ? { kind: 'element', elementId: makeElementId(docId, name) } : null;
+    case 'c':
+      return kind === 'element' ? { kind: 'cycle', elementId: makeElementId(docId, name) } : null;
+    case 'p':
+      return kind === 'ref' ? { kind: 'placeholder', owningDocId: docId, docRef: name, spdxId: null } : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Drops the keys of documents that left the workspace. Call it after their
+ * paths are pruned: the keys of a document that comes back are new ones.
+ */
+export function forgetTreeKeys(docIds: Iterable<DocumentId>): void {
+  for (const docId of docIds) {
+    const keys = keysByDocument.get(docId);
+    if (!keys) continue;
+    if (keys.self !== undefined) meaningByToken.delete(keys.self);
+    for (const token of keys.elements.values()) meaningByToken.delete(token);
+    for (const token of keys.refs.values()) meaningByToken.delete(token);
+    keysByDocument.delete(docId);
   }
 }
 
@@ -115,12 +228,12 @@ function documentChildren(
 ): TreeNode[] {
   const loaded = ws.documents.get(docId);
   if (!loaded) return [];
-  const children: TreeNode[] = [];
+  const children = childList(parent);
   for (const spdxId of docRootSpdxIds(loaded)) {
-    appendElementNode(ws, children, ancestors, parent, docId, spdxId, 'DESCRIBES');
+    appendElementNode(ws, children, ancestors, docId, spdxId, 'DESCRIBES');
   }
-  appendExtraRefsGroup(ws, children, parent, docId);
-  return dedupe(children);
+  appendExtraRefsGroup(ws, children, docId);
+  return children.nodes;
 }
 
 function elementChildren(
@@ -133,7 +246,10 @@ function elementChildren(
   const loaded = ws.documents.get(documentId);
   if (!loaded) return [];
 
-  const children: TreeNode[] = [];
+  const children = childList(parent);
+  // A document is spliced in once: a second reference to it, whatever its
+  // type, names the same nodes again, and the first one keeps its place.
+  const spliced = new Set<DocumentId>();
   for (const rule of CHILD_EDGE_RULES) {
     const edges =
       rule.direction === 'forward'
@@ -148,7 +264,7 @@ function elementChildren(
 
       if (end.kind === 'local') {
         if (loaded.indexes.elementBySpdxId.has(end.spdxId) && end.spdxId !== spdxId) {
-          appendElementNode(ws, children, ancestors, parent, documentId, end.spdxId, edge.type);
+          appendElementNode(ws, children, ancestors, documentId, end.spdxId, edge.type);
         }
         continue;
       }
@@ -156,13 +272,11 @@ function elementChildren(
       // Cross-document hop.
       const resolution = ws.resolutions.get(refKey(documentId, end.docRef));
       if (!resolution || resolution.status === 'unresolved') {
-        children.push(
-          makeNode(parent, {
-            kind: 'placeholder',
-            owningDocId: documentId,
-            docRef: end.docRef,
-            spdxId: end.spdxId,
-          }, edge.type, false),
+        appendNode(
+          children,
+          { kind: 'placeholder', owningDocId: documentId, docRef: end.docRef, spdxId: end.spdxId },
+          edge.type,
+          () => false,
         );
         continue;
       }
@@ -175,13 +289,14 @@ function elementChildren(
         target.indexes.elementBySpdxId.has(end.spdxId)
       ) {
         // Direct element reference into the other document.
-        appendElementNode(ws, children, ancestors, parent, targetDocId, end.spdxId, edge.type);
-      } else {
+        appendElementNode(ws, children, ancestors, targetDocId, end.spdxId, edge.type);
+      } else if (!spliced.has(targetDocId)) {
         // DocumentRef-X:SPDXRef-DOCUMENT (or dangling element): collapse the
         // document boundary — splice its roots so the cascade reads
         // release → component → leaf without artificial document rows.
+        spliced.add(targetDocId);
         for (const rootId of docRootSpdxIds(target)) {
-          appendElementNode(ws, children, ancestors, parent, targetDocId, rootId, edge.type);
+          appendElementNode(ws, children, ancestors, targetDocId, rootId, edge.type);
         }
       }
     }
@@ -190,10 +305,10 @@ function elementChildren(
   // A describes-root of a child document represents that document in the
   // tree; its document-level informational refs surface here.
   if (isChildDocument(ws, documentId) && docRootSpdxIds(loaded)[0] === spdxId) {
-    appendExtraRefsGroup(ws, children, parent, documentId);
+    appendExtraRefsGroup(ws, children, documentId);
   }
 
-  return dedupe(children);
+  return children.nodes;
 }
 
 function extraRefsChildren(
@@ -204,92 +319,107 @@ function extraRefsChildren(
 ): TreeNode[] {
   const loaded = ws.documents.get(docId);
   if (!loaded) return [];
-  const children: TreeNode[] = [];
+  const children = childList(parent);
   for (const ref of informationalRefs(loaded)) {
     const resolution = ws.resolutions.get(refKey(docId, ref.docRef));
     if (resolution?.status === 'resolved' && ws.documents.has(resolution.targetDocId)) {
-      const target: NodeTarget = { kind: 'document', docId: resolution.targetDocId };
+      const targetDocId = resolution.targetDocId;
+      const target: NodeTarget = { kind: 'document', docId: targetDocId };
       if (ancestors.has(nodeKey(target))) continue;
-      children.push(
-        makeNode(parent, target, 'EXTERNAL_DOCUMENT', documentHasChildren(ws, resolution.targetDocId)),
-      );
+      appendNode(children, target, 'EXTERNAL_DOCUMENT', () => documentHasChildren(ws, targetDocId));
     } else {
-      children.push(
-        makeNode(parent, {
-          kind: 'placeholder',
-          owningDocId: docId,
-          docRef: ref.docRef,
-          spdxId: null,
-        }, 'EXTERNAL_DOCUMENT', false),
+      appendNode(
+        children,
+        { kind: 'placeholder', owningDocId: docId, docRef: ref.docRef, spdxId: null },
+        'EXTERNAL_DOCUMENT',
+        () => false,
       );
     }
   }
-  return dedupe(children);
+  return children.nodes;
 }
 
 // -- shared helpers -------------------------------------------------------------
 
-function makeNode(
-  parent: TreeNode,
+/** The children of one node, in order, each key once. */
+interface ChildList {
+  parent: TreeNode;
+  nodes: TreeNode[];
+  keys: Set<string>;
+}
+
+function childList(parent: TreeNode): ChildList {
+  return { parent, nodes: [], keys: new Set() };
+}
+
+/**
+ * Appends a child unless one with the same key is there already: the first
+ * one keeps its place and its edge type, and a repeated one costs a lookup,
+ * not the work of finding out whether it has children.
+ */
+function appendNode(
+  list: ChildList,
   target: NodeTarget,
   edgeType: string | undefined,
-  hasChildren: boolean,
-): TreeNode {
-  return {
-    path: `${parent.path}${PATH_SEP}${nodeKey(target)}`,
-    depth: parent.depth + 1,
+  hasChildren: () => boolean,
+  key = nodeKey(target),
+): void {
+  if (list.keys.has(key)) return;
+  list.keys.add(key);
+  list.nodes.push({
+    path: `${list.parent.path}${PATH_SEP}${key}`,
+    depth: list.parent.depth + 1,
     target,
     edgeType,
-    hasChildren,
-  };
+    hasChildren: hasChildren(),
+  });
 }
 
 function appendElementNode(
   ws: WorkspaceState,
-  out: TreeNode[],
+  list: ChildList,
   ancestors: Set<string>,
-  parent: TreeNode,
   docId: DocumentId,
   spdxId: string,
   edgeType: string,
 ): void {
+  const token = elementToken(docId, spdxId);
+  const key = `e${token}`;
+  if (list.keys.has(key)) return;
   const elementId = makeElementId(docId, spdxId);
-  const target: NodeTarget = { kind: 'element', elementId };
-  if (ancestors.has(nodeKey(target))) {
-    out.push(makeNode(parent, { kind: 'cycle', elementId }, edgeType, false));
+  if (ancestors.has(key)) {
+    appendNode(list, { kind: 'cycle', elementId }, edgeType, () => false, `c${token}`);
     return;
   }
-  out.push(makeNode(parent, target, edgeType, elementHasChildren(ws, docId, spdxId)));
+  appendNode(list, { kind: 'element', elementId }, edgeType, () => elementHasChildren(ws, docId, spdxId), key);
 }
 
-function appendExtraRefsGroup(
-  ws: WorkspaceState,
-  out: TreeNode[],
-  parent: TreeNode,
-  docId: DocumentId,
-): void {
+function appendExtraRefsGroup(ws: WorkspaceState, list: ChildList, docId: DocumentId): void {
   const loaded = ws.documents.get(docId);
   if (loaded && informationalRefs(loaded).length > 0) {
-    out.push(makeNode(parent, { kind: 'extraRefs', docId }, undefined, true));
+    appendNode(list, { kind: 'extraRefs', docId }, undefined, () => true);
   }
 }
 
-function dedupe(nodes: TreeNode[]): TreeNode[] {
-  const seen = new Set<string>();
-  return nodes.filter((n) => {
-    if (seen.has(n.path)) return false;
-    seen.add(n.path);
-    return true;
-  });
-}
+const fallbackRoots = new WeakMap<LoadedDocument, readonly string[]>();
 
 /**
  * Root elements of one document: DESCRIBES targets, falling back to packages
- * nothing points at, falling back to the first package.
+ * nothing points at, falling back to the first package. The fallback scans
+ * every element, so it is worked out once per loaded document: the tree asks
+ * for the roots with every row it derives.
  */
-export function docRootSpdxIds(loaded: LoadedDocument): string[] {
+export function docRootSpdxIds(loaded: LoadedDocument): readonly string[] {
   if (loaded.document.describes.length > 0) return loaded.document.describes;
+  let roots = fallbackRoots.get(loaded);
+  if (!roots) {
+    roots = rootsWithoutDescribes(loaded);
+    fallbackRoots.set(loaded, roots);
+  }
+  return roots;
+}
 
+function rootsWithoutDescribes(loaded: LoadedDocument): string[] {
   const candidates = loaded.document.elements.filter((el) => {
     if (el.kind !== 'package') return false;
     const incoming = loaded.indexes.incoming.get(el.spdxId) ?? [];
@@ -304,35 +434,51 @@ export function docRootSpdxIds(loaded: LoadedDocument): string[] {
   return firstPackage ? [firstPackage.spdxId] : [];
 }
 
-/** Refs no relationship consumes — scan reports, license attestations, etc. */
-export function informationalRefs(loaded: LoadedDocument) {
-  return loaded.document.externalDocumentRefs.filter(
-    (ref) => !loaded.indexes.structuralDocRefs.has(ref.docRef),
-  );
+const informationalByDocument = new WeakMap<LoadedDocument, readonly ExternalDocumentRef[]>();
+
+/** Refs no relationship consumes — scan reports, license attestations, etc. Worked out once per loaded document. */
+export function informationalRefs(loaded: LoadedDocument): readonly ExternalDocumentRef[] {
+  let refs = informationalByDocument.get(loaded);
+  if (!refs) {
+    refs = loaded.document.externalDocumentRefs.filter(
+      (ref) => !loaded.indexes.structuralDocRefs.has(ref.docRef),
+    );
+    informationalByDocument.set(loaded, refs);
+  }
+  return refs;
 }
+
+/** Rows "expand all" may add before it stops: what the expansion shows, not how many parents it opens. */
+export const SUBTREE_ROW_CAP = 20_000;
 
 /**
  * Recursively collects the expansion paths of a node's entire subtree —
  * "show me everything under CMP", across document boundaries. Capped so a
- * 50k-package cascade cannot freeze the UI.
+ * 50k-package cascade cannot freeze the UI: by the parents it opens and by
+ * the rows they add, because a few thousand parents that each reach into one
+ * large document would otherwise add millions of rows.
  */
 export function collectSubtreePaths(
   ws: WorkspaceState,
   root: TreeNode,
   cap = 2000,
+  rowCap = SUBTREE_ROW_CAP,
 ): { paths: string[]; capped: boolean } {
   const paths: string[] = [];
   const stack: TreeNode[] = [root];
+  let rows = 0;
   let capped = false;
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (!node.hasChildren) continue;
-    if (paths.length >= cap) {
+    if (paths.length >= cap || rows >= rowCap) {
       capped = true;
       break;
     }
     paths.push(node.path);
-    for (const child of getChildren(ws, node)) stack.push(child);
+    const children = getChildren(ws, node);
+    rows += children.length;
+    for (const child of children) stack.push(child);
   }
   return { paths, capped };
 }
@@ -342,24 +488,31 @@ export function collectSubtreePaths(
  * component transitively contains/depends on, across resolved document
  * boundaries (sub-SBOM roots are spliced in exactly like the tree renders
  * them). Unresolved references contribute nothing. The start element is
- * included. Capped so a pathological graph cannot freeze the UI.
+ * included. Capped so a pathological graph cannot freeze the UI: an element
+ * is counted when it is found and queued once, and a document is spliced in
+ * once, so neither the queue nor the work can outgrow the cap.
  */
 export function collectElementSubtree(
   ws: WorkspaceState,
   start: ElementId,
   cap = 50000,
 ): { ids: Set<ElementId>; capped: boolean } {
-  const ids = new Set<ElementId>();
+  const ids = new Set<ElementId>([start]);
   const stack: ElementId[] = [start];
+  // Documents whose roots are all in `ids` already: a second splice adds nothing.
+  const spliced = new Set<DocumentId>();
   let capped = false;
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (ids.has(id)) continue;
+  const found = (id: ElementId): void => {
+    if (ids.has(id)) return;
     if (ids.size >= cap) {
       capped = true;
-      break;
+      return;
     }
     ids.add(id);
+    stack.push(id);
+  };
+  while (stack.length > 0 && !capped) {
+    const id = stack.pop()!;
     const { documentId, spdxId } = splitElementId(id);
     const loaded = ws.documents.get(documentId);
     if (!loaded) continue;
@@ -370,6 +523,7 @@ export function collectElementSubtree(
           : loaded.indexes.incoming.get(spdxId);
       if (!edges) continue;
       for (const edge of edges) {
+        if (capped) break;
         if (edge.type !== rule.type) continue;
         const end: ElementRef = rule.direction === 'forward' ? edge.to : edge.from;
         if (end.kind === 'special') continue;
@@ -377,7 +531,7 @@ export function collectElementSubtree(
 
         if (end.kind === 'local') {
           if (loaded.indexes.elementBySpdxId.has(end.spdxId) && end.spdxId !== spdxId) {
-            stack.push(makeElementId(documentId, end.spdxId));
+            found(makeElementId(documentId, end.spdxId));
           }
           continue;
         }
@@ -391,10 +545,12 @@ export function collectElementSubtree(
           end.spdxId !== target.document.spdxId &&
           target.indexes.elementBySpdxId.has(end.spdxId)
         ) {
-          stack.push(makeElementId(target.document.id, end.spdxId));
-        } else {
+          found(makeElementId(target.document.id, end.spdxId));
+        } else if (!spliced.has(target.document.id)) {
+          spliced.add(target.document.id);
           for (const rootId of docRootSpdxIds(target)) {
-            stack.push(makeElementId(target.document.id, rootId));
+            if (capped) break;
+            found(makeElementId(target.document.id, rootId));
           }
         }
       }
@@ -418,9 +574,10 @@ export function targetDocId(target: NodeTarget): DocumentId {
 }
 
 /**
- * Drops expansion paths that touch a removed document. Stale entries would
- * silently re-expand if the same (namespace-keyed) document is re-added.
- * Returns the same Set instance when nothing changed.
+ * Drops expansion paths that touch a removed document, and paths with a key
+ * nothing stands behind any more. Stale entries would silently re-expand if
+ * the same (namespace-keyed) document is re-added. Returns the same Set
+ * instance when nothing changed.
  */
 export function pruneExpandedPaths(
   expanded: ReadonlySet<string>,
@@ -430,21 +587,9 @@ export function pruneExpandedPaths(
   const keep = new Set<string>();
   let changed = false;
   for (const path of expanded) {
-    const touchesRemoved = path.split(PATH_SEP).some((segment) => {
-      const kind = segment.slice(0, 2);
-      const rest = segment.slice(2);
-      switch (kind) {
-        case 'd:':
-        case 'x:':
-          return removedDocs.has(rest as DocumentId);
-        case 'e:':
-        case 'c:':
-          return removedDocs.has(splitElementId(rest as ElementId).documentId);
-        case 'p:':
-          return removedDocs.has(splitRefKey(rest).docId);
-        default:
-          return false;
-      }
+    const touchesRemoved = path.split(PATH_SEP).some((key) => {
+      const meaning = meaningByToken.get(key.slice(1));
+      return meaning === undefined || removedDocs.has(meaning.docId);
     });
     if (touchesRemoved) changed = true;
     else keep.add(path);
@@ -452,17 +597,9 @@ export function pruneExpandedPaths(
   return changed ? keep : expanded;
 }
 
+/** Whether a resolved ref of another document points to this one. */
 export function isChildDocument(ws: WorkspaceState, docId: DocumentId): boolean {
-  for (const [key, resolution] of ws.resolutions) {
-    if (
-      resolution.status === 'resolved' &&
-      resolution.targetDocId === docId &&
-      splitRefKey(key).docId !== docId
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return childDocumentIds(ws).has(docId);
 }
 
 function documentHasChildren(ws: WorkspaceState, docId: DocumentId): boolean {

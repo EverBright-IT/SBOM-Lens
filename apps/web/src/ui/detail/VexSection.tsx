@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import type { ElementId, VexDocument, VexStatus } from '@sbomlens/core';
-import { useAppStore } from '../../app/store';
+import { VEX_CAPPED_NOTE, useAppStore } from '../../app/store';
 import { Section } from './FieldRow';
 
 /**
@@ -156,6 +156,9 @@ export function VexDocumentsSection() {
         {vex.findings.size} package{vex.findings.size === 1 ? '' : 's'} in the workspace matched.
         Conflicting statements resolve by timestamp (newest wins).
       </p>
+      {vex.capped && (
+        <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">{VEX_CAPPED_NOTE}.</p>
+      )}
     </Section>
   );
 }

@@ -1,4 +1,4 @@
-import { reachableDocs } from '../analysis/diff';
+import { reachableFrom } from '../analysis/diff';
 import type { DocumentId } from '../model/ids';
 import type { WorkspaceState } from './workspace';
 import { workspaceRoots } from './workspace';
@@ -21,21 +21,20 @@ export function removalPlan(ws: WorkspaceState, docIds: ReadonlySet<DocumentId>)
   const requestedSet = new Set(requested);
   if (requested.length === 0) return { requested, orphaned: [] };
 
-  // Everything still anchored after removal: BFS from every surviving root,
-  // never entering a requested doc. Removal never creates resolution edges
-  // among survivors, so the post-removal graph is the current one minus the
-  // requested docs.
-  const kept = new Set<DocumentId>();
-  for (const root of workspaceRoots(ws)) {
-    if (requestedSet.has(root)) continue;
-    for (const id of reachableDocs(ws, root, requestedSet)) kept.add(id);
-  }
+  // Everything still anchored after removal: one search from all surviving
+  // roots, never entering a requested doc. Removal never creates resolution
+  // edges among survivors, so the post-removal graph is the current one
+  // minus the requested docs.
+  const kept = new Set(
+    reachableFrom(
+      ws,
+      workspaceRoots(ws).filter((root) => !requestedSet.has(root)),
+      requestedSet,
+    ),
+  );
 
   // Everything the requested set drags along.
-  const dragged = new Set<DocumentId>();
-  for (const id of requested) {
-    for (const d of reachableDocs(ws, id)) dragged.add(d);
-  }
+  const dragged = new Set(reachableFrom(ws, requested));
 
   const orphaned = ws.order.filter(
     (id) => dragged.has(id) && !requestedSet.has(id) && !kept.has(id),

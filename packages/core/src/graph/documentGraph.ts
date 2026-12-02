@@ -1,8 +1,8 @@
 import type { DocumentId } from '../model/ids';
 import type { ResolutionMethod } from '../workspace/resolve';
-import { refKey, splitRefKey } from '../workspace/resolve';
+import { refKey } from '../workspace/resolve';
 import type { WorkspaceState } from '../workspace/workspace';
-import { workspaceRoots } from '../workspace/workspace';
+import { workspaceLinks, workspaceRoots } from '../workspace/workspace';
 
 /**
  * Document-level topology for the map views: documents as nodes, resolved
@@ -60,22 +60,22 @@ export function documentGraph(ws: WorkspaceState): DocumentGraph {
   }
 
   const edges: DocGraphEdge[] = [];
-  const seenEdges = new Set<string>();
-  while (queue.length > 0) {
-    const docId = queue.shift()!;
+  const { byOwner } = workspaceLinks(ws);
+  // A queue read by index: shift() moves every remaining entry.
+  for (let head = 0; head < queue.length; head++) {
+    const docId = queue[head]!;
     const currentLevel = level.get(docId)!;
-    for (const [key, resolution] of ws.resolutions) {
-      if (resolution.status !== 'resolved') continue;
-      const { docId: owner } = splitRefKey(key);
-      if (owner !== docId || resolution.targetDocId === docId) continue;
-      const edgeKey = `${docId}->${resolution.targetDocId}`;
-      if (!seenEdges.has(edgeKey)) {
-        seenEdges.add(edgeKey);
-        edges.push({ from: docId, to: resolution.targetDocId, method: resolution.method });
+    // One edge per target, the first ref deciding its method.
+    const seenTargets = new Set<DocumentId>();
+    for (const link of byOwner.get(docId) ?? []) {
+      if (link.targetDocId === docId) continue;
+      if (!seenTargets.has(link.targetDocId)) {
+        seenTargets.add(link.targetDocId);
+        edges.push({ from: docId, to: link.targetDocId, method: link.method });
       }
-      if (!level.has(resolution.targetDocId)) {
-        level.set(resolution.targetDocId, currentLevel + 1);
-        queue.push(resolution.targetDocId);
+      if (!level.has(link.targetDocId)) {
+        level.set(link.targetDocId, currentLevel + 1);
+        queue.push(link.targetDocId);
       }
     }
   }

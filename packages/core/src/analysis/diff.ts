@@ -1,6 +1,6 @@
 import type { DocumentId } from '../model/ids';
-import { splitRefKey } from '../workspace/resolve';
 import type { WorkspaceState } from '../workspace/workspace';
+import { workspaceLinks } from '../workspace/workspace';
 import type { VersionOccurrence } from './conflicts';
 import { NO_VERSION, packageKey } from './conflicts';
 
@@ -58,16 +58,29 @@ export function reachableDocs(
   root: DocumentId,
   exclude?: ReadonlySet<DocumentId>,
 ): DocumentId[] {
+  return reachableFrom(ws, [root], exclude);
+}
+
+/**
+ * Every document reachable from any of the starting documents, each once, in
+ * the order one search from all of them finds it. Asking for many starts
+ * costs one walk of the documents and their references, not one per start.
+ */
+export function reachableFrom(
+  ws: WorkspaceState,
+  starts: Iterable<DocumentId>,
+  exclude?: ReadonlySet<DocumentId>,
+): DocumentId[] {
+  const { byOwner } = workspaceLinks(ws);
   const visited = new Set<DocumentId>();
-  const queue: DocumentId[] = [root];
-  while (queue.length > 0) {
-    const docId = queue.shift()!;
+  const queue: DocumentId[] = [...starts];
+  // A queue read by index: shift() moves every remaining entry.
+  for (let head = 0; head < queue.length; head++) {
+    const docId = queue[head]!;
     if (visited.has(docId) || !ws.documents.has(docId) || exclude?.has(docId)) continue;
     visited.add(docId);
-    for (const [key, resolution] of ws.resolutions) {
-      if (resolution.status !== 'resolved') continue;
-      if (splitRefKey(key).docId !== docId) continue;
-      if (!visited.has(resolution.targetDocId)) queue.push(resolution.targetDocId);
+    for (const link of byOwner.get(docId) ?? []) {
+      if (!visited.has(link.targetDocId)) queue.push(link.targetDocId);
     }
   }
   return [...visited];

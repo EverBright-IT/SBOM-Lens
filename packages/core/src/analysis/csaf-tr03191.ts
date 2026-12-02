@@ -125,10 +125,22 @@ export function lintCsafTr03191(raw: unknown, resolved?: ReadonlyMap<string, Csa
     if (bucketIds(v, FIXED_BUCKETS).length > 0) return true;
     // A no-fix remediation counts only when it addresses an affected product.
     const affected = new Set(bucketIds(v, AFFECTED_BUCKETS));
+    // Whether a group holds an affected product is asked once per group,
+    // from the smaller side: remediations may all name one large group.
+    const groupAddresses = new Map<string, boolean>();
+    const addresses = (groupId: string): boolean => {
+      let hit = groupAddresses.get(groupId);
+      if (hit === undefined) {
+        const members = groups.get(groupId);
+        hit = members !== undefined && sharesProduct(members, affected);
+        groupAddresses.set(groupId, hit);
+      }
+      return hit;
+    };
     return asRecordArray(v.remediations).some(
       (r) =>
         NO_FIX_CATEGORIES.has(asString(r.category) ?? '') &&
-        remediationTargets(r, groups).some((pid) => affected.has(pid)),
+        (asStringArray(r.product_ids).some((pid) => affected.has(pid)) || asStringArray(r.group_ids).some(addresses)),
     );
   }).length;
   findings.push({
@@ -213,22 +225,29 @@ function hasCvss(vuln: Record<string, unknown>): boolean {
   return asRecordArray(vuln.metrics).some((m) => isRecord(m.content) && carries(m.content));
 }
 
-/** product_groups: group_id -> member product ids. */
-function productGroups(tree: Record<string, unknown>): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
+/** product_groups: group_id -> its members, as a list and as a set. */
+interface GroupMembers {
+  list: string[];
+  set: Set<string>;
+}
+
+function productGroups(tree: Record<string, unknown>): Map<string, GroupMembers> {
+  const groups = new Map<string, GroupMembers>();
   for (const group of asRecordArray(tree.product_groups)) {
     const id = asString(group.group_id);
-    if (id) groups.set(id, asStringArray(group.product_ids));
+    if (!id) continue;
+    // Distinct members: a group may list a product many times over.
+    const set = new Set(asStringArray(group.product_ids));
+    groups.set(id, { list: [...set], set });
   }
   return groups;
 }
 
-/** The products a remediation addresses, group members included. */
-function remediationTargets(remediation: Record<string, unknown>, groups: ReadonlyMap<string, string[]>): string[] {
-  return [
-    ...asStringArray(remediation.product_ids),
-    ...asStringArray(remediation.group_ids).flatMap((g) => groups.get(g) ?? []),
-  ];
+/** Whether a group and a set of products share a product, walking the smaller of the two. */
+function sharesProduct(members: GroupMembers, products: ReadonlySet<string>): boolean {
+  if (members.list.length <= products.size) return members.list.some((pid) => products.has(pid));
+  for (const pid of products) if (members.set.has(pid)) return true;
+  return false;
 }
 
 function bucketIds(vuln: Record<string, unknown>, buckets: readonly string[]): string[] {

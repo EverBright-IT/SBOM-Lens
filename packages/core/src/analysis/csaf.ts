@@ -41,6 +41,26 @@ import type { VexDocument, VexProductHash, VexProductRef, VexRemediation, VexSta
 export const MAX_CSAF_BYTES = 8 * 1024 * 1024;
 
 /**
+ * Flags, remediations and threats may name product groups instead of
+ * products, every vulnerability anew. A group is resolved once per document
+ * (its distinct members), and once per vulnerability to the products that
+ * vulnerability lists; remediations then assign each listed member to every
+ * remediation that names the group. All of this work, lookups and
+ * assignments, is counted against one bound per document; past it, group
+ * targets are not applied any more (product_ids still are), and the
+ * document says so (CSAF_GROUP_EXPANSION_CAPPED).
+ */
+export const CSAF_GROUP_EXPANSION_MAX = 2_000_000;
+
+/**
+ * File hashes kept per product. A product names the files it consists of,
+ * and every hash is a key a statement is filed under for matching, so the
+ * number is bounded; the hashes past it are not used, and the document says
+ * so (CSAF_PRODUCT_HASHES_CAPPED).
+ */
+export const CSAF_PRODUCT_HASHES_MAX = 64;
+
+/**
  * product_status bucket → the VexStatus it means. The affected and fixed
  * groups are the sets mandatory test 6.1.6 treats as one (first_affected,
  * known_affected, last_affected; first_fixed, fixed, recommended), the same
@@ -116,9 +136,25 @@ export function parseCsaf(fileName: string, raw: unknown): VexDocument {
   const docNode = isRecord(root.document) ? root.document : {};
   const tracking = isRecord(docNode.tracking) ? docNode.tracking : {};
 
-  const products = resolveProductTree(root.product_tree);
+  const treeStats: TreeStats = { hashesCapped: 0 };
+  const products = resolveProductTree(root.product_tree, treeStats);
   const groupMembers = resolveProductGroups(root.product_tree);
   const statements: VexStatement[] = [];
+  const groupBudget: GroupBudget = { left: CSAF_GROUP_EXPANSION_MAX, capped: false };
+  // Annotation texts and remediations as small numbers: the key that groups
+  // products is built per product, and must not cost the length of a text
+  // or of a remediation list each time.
+  const textIds = new Map<string, number>();
+  const textId = (text: string | undefined): number => {
+    const value = text ?? '';
+    let id = textIds.get(value);
+    if (id === undefined) {
+      id = textIds.size;
+      textIds.set(value, id);
+    }
+    return id;
+  };
+  const remediationIds: RemediationIds = { byContent: new Map(), byRemediation: new Map() };
 
   asRecordArray(root.vulnerabilities).forEach((vuln, index) => {
     const vulnerability = vulnName(vuln);
@@ -142,13 +178,19 @@ export function parseCsaf(fileName: string, raw: unknown): VexDocument {
     // so an entry without either applies to nobody and is reported as a
     // schema finding below. A threat may omit both, and then describes the
     // vulnerability for every product.
-    const flags = annotationsByProduct(vuln.flags, 'label', groupMembers, false);
-    const remediationTexts = annotationsByProduct(vuln.remediations, 'details', groupMembers, false);
-    const remediationLists = remediationsByProduct(vuln.remediations, groupMembers);
-    const impacts = annotationsByProduct(asRecordArray(vuln.threats).filter((t) => asString(t.category) === 'impact'), 'details', groupMembers, true);
+    // Annotations are read for the products of the status buckets only, and
+    // a group is reduced to those products once for all four readers.
+    const listed = new Set<string>();
+    for (const [bucket] of STATUS_BUCKETS) for (const pid of asStringArray(productStatus[bucket])) listed.add(pid);
+    const groups = new ListedGroups(groupMembers, listed, groupBudget);
+    const flags = annotationsByProduct(vuln.flags, 'label', groups, false);
+    const remediationTexts = annotationsByProduct(vuln.remediations, 'details', groups, false);
+    const remediationLists = remediationsByProduct(vuln.remediations, groups, groupBudget, remediationIds);
+    const impacts = annotationsByProduct(asRecordArray(vuln.threats).filter((t) => asString(t.category) === 'impact'), 'details', groups, true);
 
     for (const [bucket, status] of STATUS_BUCKETS) {
-      const productIds = asStringArray(productStatus[bucket]);
+      // A product named twice in one bucket is one product of the statement.
+      const productIds = [...new Set(asStringArray(productStatus[bucket]))];
       if (productIds.length === 0) continue;
 
       // Group by the (justification, action, impact, remediations) tuple so
@@ -180,7 +222,9 @@ export function parseCsaf(fileName: string, raw: unknown): VexDocument {
         const actionStatement = remediationTexts.get(pid);
         const impactStatement = impacts.get(pid);
         const remediations = remediationLists.get(pid);
-        const key = `${justification ?? ''} ${actionStatement ?? ''} ${impactStatement ?? ''} ${JSON.stringify(remediations ?? [])}`;
+        const key = `${textId(justification)}|${textId(actionStatement)}|${textId(impactStatement)}|${(remediations ?? [])
+          .map((remediation) => remediationIds.byRemediation.get(remediation))
+          .join(',')}`;
         const list = groups.get(key) ?? [];
         list.push({ id: idRef, subcomponents: [], ...(ident?.hashes ? { hashes: ident.hashes } : {}) });
         groups.set(key, list);
@@ -228,6 +272,25 @@ export function parseCsaf(fileName: string, raw: unknown): VexDocument {
       );
     }
   });
+
+  if (groupBudget.capped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CSAF_GROUP_EXPANSION_CAPPED',
+        `Flags, remediations and threats name product groups for more than ${CSAF_GROUP_EXPANSION_MAX.toLocaleString('en-US')} member lookups and assignments; the group targets past that point are not applied, product_ids are.`,
+      ),
+    );
+  }
+  if (treeStats.hashesCapped > 0) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CSAF_PRODUCT_HASHES_CAPPED',
+        `${treeStats.hashesCapped} product(s) list more than ${CSAF_PRODUCT_HASHES_MAX} distinct file hashes; the hashes past that point are not used for matching.`,
+      ),
+    );
+  }
 
   // Beyond the depth cap the tree is not read; saying so beats reporting the
   // unread products as undefined.
@@ -415,42 +478,135 @@ function forEachProductNode(tree: unknown, visit: (node: Record<string, unknown>
   }
 }
 
-/** product_groups: group_id -> member product ids (CSAF 2.0 section 3.2.2.6). */
-function resolveProductGroups(tree: unknown): Map<string, string[]> {
-  const groups = new Map<string, string[]>();
+/** A product group: its distinct members, as a list in document order and as a set. */
+interface ProductGroup {
+  members: readonly string[];
+  set: ReadonlySet<string>;
+}
+
+/** product_groups: group_id -> its distinct members (CSAF 2.0 section 3.2.2.6), resolved once per document. */
+function resolveProductGroups(tree: unknown): Map<string, ProductGroup> {
+  const groups = new Map<string, ProductGroup>();
   if (!isRecord(tree)) return groups;
   for (const group of asRecordArray(tree.product_groups)) {
     const id = asString(group.group_id);
-    if (id) groups.set(id, asStringArray(group.product_ids));
+    if (!id) continue;
+    const set = new Set(asStringArray(group.product_ids));
+    groups.set(id, { members: [...set], set });
   }
   return groups;
 }
 
-/** product_ids plus every member of the referenced product_groups. */
-function targetProducts(entry: Record<string, unknown>, groups: Map<string, string[]>): string[] {
-  const ids = [...asStringArray(entry.product_ids)];
-  for (const groupId of asStringArray(entry.group_ids)) ids.push(...(groups.get(groupId) ?? []));
-  return ids;
+/**
+ * The product groups of a document as one vulnerability sees them: each
+ * group reduced, once, to the members the vulnerability lists, walking the
+ * smaller of the two. Flags, remediation texts, remediation lists and
+ * threats share the reduction, and its cost counts against the document's
+ * bound; past the bound a group reduces to nothing.
+ */
+class ListedGroups {
+  readonly #reduced = new Map<string, readonly string[]>();
+
+  constructor(
+    private readonly groups: ReadonlyMap<string, ProductGroup>,
+    private readonly listed: ReadonlySet<string>,
+    private readonly budget: GroupBudget,
+  ) {}
+
+  /** The products of the status buckets of this vulnerability. */
+  get listedProducts(): ReadonlySet<string> {
+    return this.listed;
+  }
+
+  /** The listed members of a group, or undefined for a group the document does not define. */
+  members(groupId: string): readonly string[] | undefined {
+    const known = this.#reduced.get(groupId);
+    if (known) return known;
+    const group = this.groups.get(groupId);
+    if (!group) return undefined;
+    const cost = Math.min(group.members.length, this.listed.size);
+    let reduced: readonly string[];
+    if (cost > this.budget.left) {
+      // Spent: nothing later fits either, whatever its size.
+      this.budget.left = 0;
+      this.budget.capped = true;
+      reduced = [];
+    } else {
+      this.budget.left -= cost;
+      reduced =
+        group.members.length <= this.listed.size
+          ? group.members.filter((pid) => this.listed.has(pid))
+          : [...this.listed].filter((pid) => group.set.has(pid));
+    }
+    this.#reduced.set(groupId, reduced);
+    return reduced;
+  }
 }
 
-/** Every remediation per product, structured, in document order; an untargeted remediation reaches nobody. */
-function remediationsByProduct(node: unknown, groups: Map<string, string[]>): Map<string, VexRemediation[]> {
+/** What is left of CSAF_GROUP_EXPANSION_MAX for one document. */
+interface GroupBudget {
+  left: number;
+  capped: boolean;
+}
+
+/** Remediations by content: two entries with the same content are one remediation with one number. */
+interface RemediationIds {
+  byContent: Map<string, VexRemediation>;
+  byRemediation: Map<VexRemediation, number>;
+}
+
+/**
+ * Every remediation per product, structured, in document order; an
+ * untargeted remediation reaches nobody. Only listed products get a list:
+ * nobody reads the others. Groups come reduced to their listed members (see
+ * ListedGroups), so a group that lists none costs nothing however often it
+ * is named; the listed members are assigned within the budget of the
+ * document, and once it is spent, group targets are not applied any more.
+ */
+function remediationsByProduct(
+  node: unknown,
+  groups: ListedGroups,
+  budget: GroupBudget,
+  ids: RemediationIds,
+): Map<string, VexRemediation[]> {
   const byProduct = new Map<string, VexRemediation[]>();
+  const listed = groups.listedProducts;
+  const assign = (pid: string, remediation: VexRemediation): void => {
+    if (!listed.has(pid)) return;
+    const list = byProduct.get(pid);
+    if (list) list.push(remediation);
+    else byProduct.set(pid, [remediation]);
+  };
   for (const entry of asRecordArray(node)) {
     const category = asString(entry.category);
     if (category === undefined) continue;
     const restart = isRecord(entry.restart_required) ? asString(entry.restart_required.category) : undefined;
-    const remediation: VexRemediation = {
+    const read: VexRemediation = {
       category,
       ...(asString(entry.details) !== undefined ? { details: asString(entry.details)! } : {}),
       ...(asString(entry.url) !== undefined ? { url: asString(entry.url)! } : {}),
       ...(asString(entry.date) !== undefined ? { date: asString(entry.date)! } : {}),
       ...(restart !== undefined ? { restartRequired: restart } : {}),
     };
-    for (const pid of targetProducts(entry, groups)) {
-      const list = byProduct.get(pid) ?? [];
-      list.push(remediation);
-      byProduct.set(pid, list);
+    const content = JSON.stringify(read);
+    let remediation = ids.byContent.get(content);
+    if (!remediation) {
+      remediation = read;
+      ids.byContent.set(content, remediation);
+      ids.byRemediation.set(remediation, ids.byRemediation.size);
+    }
+    for (const pid of asStringArray(entry.product_ids)) assign(pid, remediation);
+    for (const groupId of asStringArray(entry.group_ids)) {
+      const members = groups.members(groupId) ?? [];
+      if (members.length === 0) continue;
+      if (members.length > budget.left) {
+        // Spent: nothing later fits either, whatever its size.
+        budget.left = 0;
+        budget.capped = true;
+        continue;
+      }
+      budget.left -= members.length;
+      for (const pid of members) assign(pid, remediation);
     }
   }
   return byProduct;
@@ -463,19 +619,24 @@ function remediationsByProduct(node: unknown, groups: Map<string, string[]>): Ma
  * appears in an SBOM inventory — unless the relationship carries its own
  * identifier.
  */
-function resolveProductTree(tree: unknown): Map<string, ProductIdent> {
+/** What reading the product tree left out, for the document's diagnostics. */
+interface TreeStats {
+  hashesCapped: number;
+}
+
+function resolveProductTree(tree: unknown, stats: TreeStats): Map<string, ProductIdent> {
   const ids = new Map<string, ProductIdent>();
   if (!isRecord(tree)) return ids;
 
-  for (const fpn of asRecordArray(tree.full_product_names)) register(ids, fpn);
-  walkBranches(asRecordArray(tree.branches), ids);
+  for (const fpn of asRecordArray(tree.full_product_names)) register(ids, fpn, stats);
+  walkBranches(asRecordArray(tree.branches), ids, stats);
 
   // Relationships reference products registered above, so resolve them last.
   for (const rel of asRecordArray(tree.relationships)) {
     const fpn = isRecord(rel.full_product_name) ? rel.full_product_name : undefined;
     const pid = fpn ? asString(fpn.product_id) : undefined;
     if (!pid) continue;
-    const own = fpn ? identFrom(fpn) : {};
+    const own = fpn ? identFrom(fpn, stats) : {};
     if (own.purl || own.cpe || own.hashes) {
       ids.set(pid, own);
       continue;
@@ -506,37 +667,54 @@ function treeCapped(tree: unknown): boolean {
   return false;
 }
 
-function walkBranches(branches: readonly Record<string, unknown>[], ids: Map<string, ProductIdent>): void {
+function walkBranches(
+  branches: readonly Record<string, unknown>[],
+  ids: Map<string, ProductIdent>,
+  stats: TreeStats,
+): void {
   const stack = branches.map((branch) => ({ branch, depth: 0 }));
   while (stack.length > 0) {
     const { branch, depth } = stack.pop()!;
-    if (isRecord(branch.product)) register(ids, branch.product);
+    if (isRecord(branch.product)) register(ids, branch.product, stats);
     if (depth >= MAX_BRANCH_DEPTH) continue;
     for (const child of asRecordArray(branch.branches)) stack.push({ branch: child, depth: depth + 1 });
   }
 }
 
-function register(ids: Map<string, ProductIdent>, node: Record<string, unknown>): void {
+function register(ids: Map<string, ProductIdent>, node: Record<string, unknown>, stats: TreeStats): void {
   const pid = asString(node.product_id);
   if (!pid) return;
-  const ident = identFrom(node);
+  const ident = identFrom(node, stats);
   // A later, richer registration wins; a bare id is kept only if unseen.
   if (ident.purl || ident.cpe || ident.hashes || !ids.has(pid)) ids.set(pid, ident);
 }
 
-function identFrom(node: Record<string, unknown>): ProductIdent {
+/** purl, CPE and the distinct file hashes of a product, at most CSAF_PRODUCT_HASHES_MAX of them. */
+function identFrom(node: Record<string, unknown>, stats: TreeStats): ProductIdent {
   const helper = isRecord(node.product_identification_helper) ? node.product_identification_helper : undefined;
   if (!helper) return {};
   const purl = asString(helper.purl);
   const cpe = asString(helper.cpe);
   const hashes: VexProductHash[] = [];
+  const seen = new Set<string>();
+  let capped = false;
   for (const entry of asRecordArray(helper.hashes)) {
     for (const hash of asRecordArray(entry.file_hashes)) {
       const algorithm = asString(hash.algorithm);
       const value = asString(hash.value);
-      if (algorithm && value) hashes.push({ algorithm, value });
+      if (!algorithm || !value) continue;
+      const key = `${algorithm.toLowerCase()}:${value.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      if (hashes.length >= CSAF_PRODUCT_HASHES_MAX) {
+        capped = true;
+        break;
+      }
+      seen.add(key);
+      hashes.push({ algorithm, value });
     }
+    if (capped) break;
   }
+  if (capped) stats.hashesCapped++;
   return { ...(purl ? { purl } : {}), ...(cpe ? { cpe } : {}), ...(hashes.length > 0 ? { hashes } : {}) };
 }
 
@@ -576,20 +754,29 @@ function vulnAliases(vuln: Record<string, unknown>, chosen: string): string[] {
 function annotationsByProduct(
   node: unknown,
   field: 'label' | 'details',
-  groups: Map<string, string[]>,
+  groups: ListedGroups,
   documentWide: boolean,
 ): Map<string, string> {
   const byProduct = new Map<string, string>();
+  // First writer wins, so once a group was applied every member has a value
+  // and a later entry that names the group again changes nothing: a group
+  // is walked once, however many entries name it. Groups come reduced to
+  // the products the vulnerability lists, the only ones anybody asks for.
+  const applied = new Set<string>();
   let fallback: string | undefined;
   for (const entry of asRecordArray(node)) {
     const value = asString(entry[field]);
     if (value === undefined) continue;
-    const targets = targetProducts(entry, groups);
-    if (targets.length === 0) {
-      if (documentWide && asStringArray(entry.group_ids).length === 0 && fallback === undefined) fallback = value;
-      continue;
+    const productIds = asStringArray(entry.product_ids);
+    const groupIds = asStringArray(entry.group_ids);
+    for (const pid of productIds) if (!byProduct.has(pid)) byProduct.set(pid, value);
+    for (const groupId of groupIds) {
+      if (applied.has(groupId)) continue;
+      applied.add(groupId);
+      for (const pid of groups.members(groupId) ?? []) if (!byProduct.has(pid)) byProduct.set(pid, value);
     }
-    for (const pid of targets) if (!byProduct.has(pid)) byProduct.set(pid, value);
+    // An entry with group_ids is never document-wide, known groups or not.
+    if (productIds.length === 0 && groupIds.length === 0 && documentWide && fallback === undefined) fallback = value;
   }
   return new ProductMap(byProduct, fallback);
 }

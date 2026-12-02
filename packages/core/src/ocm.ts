@@ -127,6 +127,7 @@ export type {
   VexVulnerability,
 } from './ocm/sbom-vex';
 export {
+  DELIVERY_VEX_CAPPED_NOTE,
   deliveryVex,
   findVulnerabilities,
   tr03191Summary,

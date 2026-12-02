@@ -4,6 +4,45 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.29.17] - 2026-12-02
+
+### Security
+- **Large workspaces no longer freeze the page.** The tree, the document
+  map, the removal dialog and reveal ran on the page and repeated work per
+  row, per reference and per document: children of a node cost their
+  number times the references into their document, a filter that revealed
+  its hits climbed through every resolution for each step, and the removal
+  dialog started one search per root on every tick. In the measured cases
+  a child list took 48 s, a filter 45 s and one tick 42 s; each now takes
+  milliseconds, with the same result.
+- **"Expand all" stops by the rows it adds.** It stopped after 2,000
+  parents, however many rows they showed: parents that each reach into one
+  large document added millions. It now also stops at 20,000 rows, with the
+  same notice.
+- **A tree row costs a short key per node.** A tree path spelled out every
+  id from the root, and ids are as long as a document makes them: deep
+  chains of long ids held hundreds of megabytes. Each node now has a short
+  key that lives as long as its document is loaded.
+- **The VEX overlay is bounded and says so.** Matching ran in full on the
+  page whenever a document came or went, and its size was the documents'
+  choice: 2,000 packages with 2,000 statements each made four million
+  findings, and the statement index grew with every key of every product
+  a statement names before any match. Matching now stops at 250,000
+  statement matches and the index at 1,000,000 entries, a statement is
+  filed under each key once, and the overlay says when it stopped, in the
+  summary, the inventory filter and the list of VEX documents. Adding an
+  SBOM matches only the new one.
+- **CSAF documents and long licence expressions cost their size.** A
+  product group was expanded anew by every flag, remediation and threat of
+  every vulnerability, a product could be listed in a status bucket
+  thousands of times, and a product could carry thousands of file hashes.
+  A group is now resolved once per document and once per vulnerability to
+  the products it lists, all of this work counts against 2,000,000 lookups
+  and assignments per document (past that the document says so), a status
+  bucket names each product once, and a product keeps at most 64 file
+  hashes (the document says when it listed more). Collecting the ids of a
+  licence expression no longer compares each id with all before it.
+
 ## [0.29.16] - 2026-12-02
 
 ### Security

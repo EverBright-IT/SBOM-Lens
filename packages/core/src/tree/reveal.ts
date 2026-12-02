@@ -1,7 +1,7 @@
 import type { DocumentId, ElementId } from '../model/ids';
 import { makeElementId, splitElementId } from '../model/ids';
-import { splitRefKey } from '../workspace/resolve';
-import type { WorkspaceState } from '../workspace/workspace';
+import type { LoadedDocument, WorkspaceState } from '../workspace/workspace';
+import { childDocumentIds, workspaceLinks } from '../workspace/workspace';
 import {
   CHILD_EDGE_RULES,
   PATH_SEP,
@@ -9,6 +9,72 @@ import {
   informationalRefs,
   nodeKey,
 } from './derive';
+
+/**
+ * Reveal runs on the UI thread, and the tree filter reveals up to 500 hits
+ * per search. Each step of the climb is therefore a lookup: who points at a
+ * document comes from the links of the snapshot, and what a document says
+ * about its own roots, its informational refs and the relationships that
+ * leave it is worked out once per loaded document.
+ */
+
+const rootSets = new WeakMap<LoadedDocument, ReadonlySet<string>>();
+
+function isRootOf(loaded: LoadedDocument, spdxId: string): boolean {
+  let roots = rootSets.get(loaded);
+  if (!roots) {
+    roots = new Set(docRootSpdxIds(loaded));
+    rootSets.set(loaded, roots);
+  }
+  return roots.has(spdxId);
+}
+
+const informationalDocRefs = new WeakMap<LoadedDocument, ReadonlySet<string>>();
+
+function hasInformationalRef(loaded: LoadedDocument, docRef: string): boolean {
+  let refs = informationalDocRefs.get(loaded);
+  if (!refs) {
+    refs = new Set(informationalRefs(loaded).map((ref) => ref.docRef));
+    informationalDocRefs.set(loaded, refs);
+  }
+  return refs.has(docRef);
+}
+
+/** A relationship of a document that crosses into another one from a local element. */
+interface Crossing {
+  /** Position of its rule in CHILD_EDGE_RULES: the order the climb tries them in. */
+  rule: number;
+  localSpdxId: string;
+  /** The element named on the far side; null for a bare document reference. */
+  endSpdxId: string | null;
+}
+
+const crossingsByDocument = new WeakMap<LoadedDocument, ReadonlyMap<string, readonly Crossing[]>>();
+const RULE_BY_TYPE = new Map(CHILD_EDGE_RULES.map((rule, index) => [rule.type, { rule, index }]));
+
+/** docRef -> the crossings through it, by rule and then in relationship order. */
+function crossingsOf(owner: LoadedDocument): ReadonlyMap<string, readonly Crossing[]> {
+  let byDocRef = crossingsByDocument.get(owner);
+  if (!byDocRef) {
+    const built = new Map<string, Crossing[]>();
+    for (const edge of owner.indexes.externalEdges) {
+      const found = RULE_BY_TYPE.get(edge.type);
+      if (!found) continue;
+      const end = found.rule.direction === 'forward' ? edge.to : edge.from;
+      const localEnd = found.rule.direction === 'forward' ? edge.from : edge.to;
+      if (end.kind !== 'external' || localEnd.kind !== 'local') continue;
+      const crossing: Crossing = { rule: found.index, localSpdxId: localEnd.spdxId, endSpdxId: end.spdxId };
+      const list = built.get(end.docRef);
+      if (list) list.push(crossing);
+      else built.set(end.docRef, [crossing]);
+    }
+    // Stable: within one rule the relationships keep their order.
+    for (const list of built.values()) list.sort((a, b) => a.rule - b.rule);
+    byDocRef = built;
+    crossingsByDocument.set(owner, built);
+  }
+  return byDocRef;
+}
 
 export interface RevealTarget {
   /** Full tree path of the element. */
@@ -64,7 +130,7 @@ function climbElement(
   }
 
   // Root element of its document → continue at the document boundary.
-  if (docRootSpdxIds(loaded).includes(spdxId)) {
+  if (isRootOf(loaded, spdxId)) {
     const container = climbDocument(ws, documentId, spdxId, visited);
     if (container) return [...container, key];
   }
@@ -82,38 +148,30 @@ function climbDocument(
   rootSpdxId: string,
   visited: Set<string>,
 ): string[] | null {
-  for (const [key, resolution] of ws.resolutions) {
-    if (resolution.status !== 'resolved' || resolution.targetDocId !== docId) continue;
-    const { docId: ownerId, docRef } = splitRefKey(key);
+  const target = ws.documents.get(docId);
+  for (const { ownerId, docRef } of workspaceLinks(ws).byTarget.get(docId) ?? []) {
     if (ownerId === docId) continue;
     const owner = ws.documents.get(ownerId);
     if (!owner) continue;
 
-    // Structural ref: find the local element whose relationship crosses into us.
-    for (const rule of CHILD_EDGE_RULES) {
-      for (const edge of owner.indexes.externalEdges) {
-        if (edge.type !== rule.type) continue;
-        const end = rule.direction === 'forward' ? edge.to : edge.from;
-        const localEnd = rule.direction === 'forward' ? edge.from : edge.to;
-        if (end.kind !== 'external' || end.docRef !== docRef) continue;
-        if (localEnd.kind !== 'local') continue;
-        // Direct element hops only reveal the referenced element's subtree.
-        const isCollapse =
-          end.spdxId === null ||
-          end.spdxId === ws.documents.get(docId)?.document.spdxId ||
-          !ws.documents.get(docId)?.indexes.elementBySpdxId.has(end.spdxId);
-        if (!isCollapse && end.spdxId !== rootSpdxId) continue;
-        const parentPath = climbElement(ws, makeElementId(ownerId, localEnd.spdxId), visited);
-        if (parentPath) return parentPath;
-      }
+    // Structural ref: the local elements whose relationship crosses into us.
+    for (const crossing of crossingsOf(owner).get(docRef) ?? []) {
+      // Direct element hops only reveal the referenced element's subtree.
+      const isCollapse =
+        crossing.endSpdxId === null ||
+        crossing.endSpdxId === target?.document.spdxId ||
+        !target?.indexes.elementBySpdxId.has(crossing.endSpdxId);
+      if (!isCollapse && crossing.endSpdxId !== rootSpdxId) continue;
+      const parentPath = climbElement(ws, makeElementId(ownerId, crossing.localSpdxId), visited);
+      if (parentPath) return parentPath;
     }
 
     // Informational ref: document node under the owner's "external documents" group.
-    if (informationalRefs(owner).some((r) => r.docRef === docRef)) {
+    if (hasInformationalRef(owner, docRef)) {
       const ownerRoot = docRootSpdxIds(owner)[0];
       const groupKey = nodeKey({ kind: 'extraRefs', docId: ownerId });
       const docKey = nodeKey({ kind: 'document', docId });
-      const ownerIsRoot = climbDocumentNodePath(ws, ownerId, visited);
+      const ownerIsRoot = climbDocumentNodePath(ws, ownerId);
       if (ownerIsRoot) return [...ownerIsRoot, groupKey, docKey];
       if (ownerRoot) {
         const viaRoot = climbElement(ws, makeElementId(ownerId, ownerRoot), visited);
@@ -122,24 +180,12 @@ function climbDocument(
     }
   }
 
-  return climbDocumentNodePath(ws, docId, visited);
+  return climbDocumentNodePath(ws, docId);
 }
 
 /** Path of a document rendered as its own node (workspace root), else null. */
-function climbDocumentNodePath(
-  ws: WorkspaceState,
-  docId: DocumentId,
-  visited: Set<string>,
-): string[] | null {
-  void visited;
-  for (const [key, resolution] of ws.resolutions) {
-    if (
-      resolution.status === 'resolved' &&
-      resolution.targetDocId === docId &&
-      splitRefKey(key).docId !== docId
-    ) {
-      return null; // child document — has no root-level node
-    }
-  }
+function climbDocumentNodePath(ws: WorkspaceState, docId: DocumentId): string[] | null {
+  // A child document has no root-level node.
+  if (childDocumentIds(ws).has(docId)) return null;
   return ws.documents.has(docId) ? [nodeKey({ kind: 'document', docId })] : null;
 }

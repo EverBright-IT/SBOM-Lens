@@ -6,7 +6,7 @@ import type {
   SbomElement,
   WorkspaceState,
 } from '@sbomlens/core';
-import { splitElementId, splitRefKey } from '@sbomlens/core';
+import { splitElementId, targetFromNodeKey } from '@sbomlens/core';
 
 export function lookupDoc(ws: WorkspaceState, docId: DocumentId): LoadedDocument | null {
   return ws.documents.get(docId) ?? null;
@@ -69,24 +69,7 @@ export function describeTarget(ws: WorkspaceState, target: NodeTarget): TargetIn
 
 /** Rebuilds a selectable target from a tree-path node key (for breadcrumbs). */
 export function targetFromKey(key: string): NodeTarget | null {
-  const kind = key.slice(0, 2);
-  const rest = key.slice(2);
-  switch (kind) {
-    case 'd:':
-      return { kind: 'document', docId: rest as DocumentId };
-    case 'e:':
-      return { kind: 'element', elementId: rest as ElementId };
-    case 'p:': {
-      const { docId, docRef } = splitRefKey(rest);
-      return { kind: 'placeholder', owningDocId: docId, docRef, spdxId: null };
-    }
-    case 'x:':
-      return { kind: 'extraRefs', docId: rest as DocumentId };
-    case 'c:':
-      return { kind: 'cycle', elementId: rest as ElementId };
-    default:
-      return null;
-  }
+  return targetFromNodeKey(key);
 }
 
 export function formatBytes(bytes: number): string {

@@ -1,7 +1,7 @@
 import type { Diagnostic } from '../model/diagnostics';
 import { diag } from '../model/diagnostics';
 import type { SbomElement } from '../model/document';
-import type { ElementId } from '../model/ids';
+import type { DocumentId, ElementId } from '../model/ids';
 import type { WorkspaceState } from '../workspace/workspace';
 import { cpeMatchKey, elementCpeKeys } from './cpe';
 import { splitPurl } from './purl';
@@ -385,11 +385,78 @@ export function matchVex(
   vexDocs: readonly VexDocument[],
   reached?: Set<VexStatement>,
 ): Map<ElementId, VexFinding[]> {
-  // match key -> index rows (both exact-version and versionless).
+  return matchVexWithin(ws, vexDocs, reached ? { reached } : {}).findings;
+}
+
+/**
+ * Matches one overlay computes at most on the UI thread, a match being one
+ * statement that applies to one element. The work of matching is elements
+ * times the statements about them, and both numbers are the author's: 2000
+ * packages with 2000 statements each are four million findings.
+ */
+export const VEX_MATCH_MAX = 250_000;
+
+/**
+ * Keys one list of VEX documents may file statements under. Every product a
+ * statement names files it under the product's id, its aliases and each of
+ * its hashes, so the size of the index is the documents' choice, and it is
+ * built before a single match. Past this bound the remaining statements are
+ * not indexed, and matching says it is capped.
+ */
+export const VEX_INDEX_MAX = 1_000_000;
+
+export interface VexMatchOptions {
+  /** Match only the elements of these documents (the caller keeps the overlay of the others). */
+  documents?: ReadonlySet<DocumentId>;
+  /** Matches to spend; unlimited when absent. */
+  budget?: number;
+  /** See matchVex. */
+  reached?: Set<VexStatement>;
+}
+
+export interface VexMatchResult {
+  findings: Map<ElementId, VexFinding[]>;
+  /** Matches spent per document that has any. */
+  spent: Map<DocumentId, number>;
+  /**
+   * True when the budget ran out. Elements are taken in workspace order, and
+   * an element carries all its findings or none: from the first one that did
+   * not fit, no element has findings, though statements may apply to it.
+   */
+  capped: boolean;
+}
+
+interface StatementIndex {
+  index: Map<string, IndexEntry[]>;
+  /** True when VEX_INDEX_MAX was reached and later statements were not filed. */
+  capped: boolean;
+}
+
+const indexByDocuments = new WeakMap<
+  readonly VexDocument[],
+  { documents: readonly VexDocument[]; built: StatementIndex }
+>();
+
+/**
+ * match key -> index rows (both exact-version and versionless). Built once
+ * per list of documents: the app matches the same list again whenever an
+ * SBOM comes or goes. A list that was changed in place is indexed anew.
+ */
+function statementIndex(vexDocs: readonly VexDocument[]): StatementIndex {
+  const cached = indexByDocuments.get(vexDocs);
+  if (
+    cached &&
+    cached.documents.length === vexDocs.length &&
+    cached.documents.every((doc, i) => doc === vexDocs[i])
+  ) {
+    return cached.built;
+  }
   const index = new Map<string, IndexEntry[]>();
+  const rows = { left: VEX_INDEX_MAX, capped: false };
   let order = 0;
-  for (const doc of vexDocs) {
+  documents: for (const doc of vexDocs) {
     for (const statement of doc.statements) {
+      if (rows.capped) break documents;
       const timestamp = statement.timestamp ?? doc.timestamp;
       // ONE candidate per statement, filed under every key of every product
       // it names: a component installed on two hosts is two products of one
@@ -404,24 +471,64 @@ export function matchVex(
         viaSubcomponent: false,
       };
       let viaSub: IndexedStatement | undefined;
+      // A statement is filed under one key once: products that repeat a key
+      // (the same product listed twice, two hashes that are one) add nothing.
+      const filed = new Set<string>();
+      const file = (target: IndexedStatement, id: string, version?: string): void => {
+        const key = `${target.viaSubcomponent ? 's' : 'd'}\u0000${id}\u0000${version ?? ''}`;
+        if (filed.has(key) || rows.capped) return;
+        if (rows.left === 0) {
+          rows.capped = true;
+          return;
+        }
+        filed.add(key);
+        rows.left--;
+        fileUnder(index, id, target, version);
+      };
+      const fileRef = (target: IndexedStatement, ref: string): void => {
+        const key = refMatchKey(ref);
+        if (key) file(target, key.id, key.version);
+      };
       for (const product of statement.products) {
+        if (rows.capped) break;
         // A product known only by its hashes carries a hash: pseudo-id; the
         // hashes list below files it, so the id must not file it again.
-        if (!product.id.startsWith('hash:')) fileUnderRef(index, product.id, candidate);
-        for (const alias of product.aliases ?? []) fileUnderRef(index, alias, candidate);
+        if (!product.id.startsWith('hash:')) fileRef(candidate, product.id);
+        for (const alias of product.aliases ?? []) fileRef(candidate, alias);
         // A file hash names exact bytes: no version dimension, no wildcard.
-        for (const hash of product.hashes ?? []) fileUnder(index, hashKey(hash.algorithm, hash.value), candidate);
+        for (const hash of product.hashes ?? []) file(candidate, hashKey(hash.algorithm, hash.value));
         for (const sub of product.subcomponents) {
           viaSub ??= { ...candidate, order: order++, viaSubcomponent: true };
-          fileUnderRef(index, sub, viaSub);
+          fileRef(viaSub, sub);
         }
       }
     }
   }
-  if (index.size === 0) return new Map();
+  const built: StatementIndex = { index, capped: rows.capped };
+  indexByDocuments.set(vexDocs, { documents: [...vexDocs], built });
+  return built;
+}
 
+/**
+ * matchVex with a bound and a scope: the elements of some documents only,
+ * and at most `budget` matches. The app matches this way; matchVex is the
+ * unbounded whole.
+ */
+export function matchVexWithin(
+  ws: WorkspaceState,
+  vexDocs: readonly VexDocument[],
+  options: VexMatchOptions = {},
+): VexMatchResult {
   const findings = new Map<ElementId, VexFinding[]>();
-  for (const loaded of ws.documents.values()) {
+  const spent = new Map<DocumentId, number>();
+  const { index, capped: indexCapped } = statementIndex(vexDocs);
+  if (index.size === 0) return { findings, spent, capped: indexCapped };
+
+  const { reached } = options;
+  let left = options.budget ?? Infinity;
+  for (const [docId, loaded] of ws.documents) {
+    if (options.documents && !options.documents.has(docId)) continue;
+    let spentHere = 0;
     for (const element of loaded.document.elements) {
       const keys = elementMatchKeys(element);
       if (keys.length === 0) continue;
@@ -439,6 +546,13 @@ export function matchVex(
         }
       }
       if (applicable.size === 0) continue;
+      if (applicable.size > left) {
+        if (spentHere > 0) spent.set(docId, spentHere);
+        return { findings, spent, capped: true };
+      }
+
+      left -= applicable.size;
+      spentHere += applicable.size;
       if (reached) for (const candidate of applicable.keys()) reached.add(candidate.statement);
 
       // A statement reachable both directly and through a subcomponent is
@@ -482,17 +596,12 @@ export function matchVex(
         );
       findings.set(element.id, list);
     }
+    if (spentHere > 0) spent.set(docId, spentHere);
   }
-  return findings;
+  return { findings, spent, capped: indexCapped };
 }
 
-/** Files a candidate under the match key of a purl, CPE or hash pseudo-id (ignored when it is none). */
-function fileUnderRef(index: Map<string, IndexEntry[]>, ref: string, candidate: IndexedStatement): void {
-  const key = refMatchKey(ref);
-  if (!key) return;
-  fileUnder(index, key.id, candidate, key.version);
-}
-
+/** Files a candidate under one key of the index (see statementIndex for the bound). */
 function fileUnder(index: Map<string, IndexEntry[]>, id: string, candidate: IndexedStatement, version?: string): void {
   const list = index.get(id) ?? [];
   list.push(version !== undefined ? { candidate, version } : { candidate });

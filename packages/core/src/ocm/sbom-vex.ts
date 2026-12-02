@@ -1,5 +1,5 @@
 import type { VexDocument, VexFinding, VexStatement, VexStatus } from '../analysis/vex';
-import { matchVex, VEX_STATUS_ORDER, worstVexStatus } from '../analysis/vex';
+import { VEX_INDEX_MAX, VEX_MATCH_MAX, VEX_STATUS_ORDER, matchVexWithin, worstVexStatus } from '../analysis/vex';
 import type { OcmBundle } from '../model/ocm-bundle';
 import type { ResourceRef } from './sbom-evidence';
 import type { DeliveryPackage, DeliveryPackages, PackagePlace } from './sbom-packages';
@@ -144,7 +144,16 @@ export interface DeliveryVex {
   counts: VexStatusCounts & { without: number; unmatchable: number };
   /** Per place: its packages by worst status. */
   places: { place: PackagePlace; counts: VexStatusCounts }[];
+  /**
+   * True when matching reached its bound (VEX_MATCH_MAX statement matches or
+   * VEX_INDEX_MAX index entries): some packages then show no statement
+   * although one may apply.
+   */
+  capped: boolean;
 }
+
+/** What a capped match means, in one sentence for every place that shows it. */
+export const DELIVERY_VEX_CAPPED_NOTE = `Matching stopped at its bound (${VEX_MATCH_MAX.toLocaleString('en-US')} statement matches or ${VEX_INDEX_MAX.toLocaleString('en-US')} index entries): some packages show no statement although one may apply`;
 
 const rank = (status: VexStatus) => VEX_STATUS_ORDER.indexOf(status);
 const emptyCounts = (): VexStatusCounts => ({
@@ -164,10 +173,12 @@ export function deliveryVex(model: DeliveryPackages, sources: readonly VexSource
     s.state === 'loaded' ? [{ origin: s.origin, name: s.name, document: s.document }] : [],
   );
   const reached = new Set<VexStatement>();
-  const findings = matchVex(
+  // Bounded like the overlay of SBOM Lens: both numbers below are the
+  // documents' choice, and this runs where the user waits.
+  const { findings, capped } = matchVexWithin(
     model.ws,
     documents.map((d) => d.document),
-    reached,
+    { reached, budget: VEX_MATCH_MAX },
   );
 
   const byPackage = new Map<DeliveryPackage, VexFinding[]>();
@@ -278,6 +289,7 @@ export function deliveryVex(model: DeliveryPackages, sources: readonly VexSource
     unmatched,
     counts,
     places: [...placeCounts.values()].sort((a, b) => byPlaceOrder(a.place, b.place)),
+    capped,
   };
 }
 

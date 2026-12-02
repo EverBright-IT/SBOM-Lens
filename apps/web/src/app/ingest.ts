@@ -14,7 +14,7 @@ import {
 import { host } from '../host/adapter';
 import type { ParseJobRequest, ParseJobResponse } from '../worker/protocol';
 import { HAS_DELIVERIES } from './brand';
-import { useAppStore } from './store';
+import { VEX_CAPPED_NOTE, useAppStore } from './store';
 import { importProfileText, withinProfileSizeCap } from './profiles';
 import { authHeaders, tokenForUrl } from './tokens';
 
@@ -274,9 +274,12 @@ function commitOverlays(docs: readonly VexDocument[]): void {
   // displace each other; the toast says so instead of counting both.
   const displaced = docs.length - committed;
   const note = displaced > 0 ? `, ${displaced} replaced by a later file with the same id` : '';
+  // A capped overlay leaves packages without findings that statements may
+  // apply to; the summary must not read as the whole picture.
+  const capped = useAppStore.getState().vex.capped ? `. ${VEX_CAPPED_NOTE}` : '';
   actions.toast(
-    `${label}: ${statements} statement${statements === 1 ? '' : 's'}, ${matched} package${matched === 1 ? '' : 's'} matched${note}`,
-    matched > 0 ? 'success' : 'info',
+    `${label}: ${statements} statement${statements === 1 ? '' : 's'}, ${matched} package${matched === 1 ? '' : 's'} matched${note}${capped}`,
+    matched > 0 && capped === '' ? 'success' : 'info',
   );
 }
 

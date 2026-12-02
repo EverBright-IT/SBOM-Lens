@@ -4,7 +4,7 @@ import { ntiaLabel, ntiaSummary, sbomEvidence } from './sbom-evidence';
 import type { DeliveryConflict, DeliveryLicenses, DeliveryPackages, SbomPackageList } from './sbom-packages';
 import { deliveryConflicts, deliveryLicenses, deliveryPackages, NOT_LISTED_LABEL, placeLabel } from './sbom-packages';
 import type { DeliveryVex, VexOrigin, VexSource } from './sbom-vex';
-import { deliveryVex, tr03191Summary, VEX_STATUS_LABEL } from './sbom-vex';
+import { DELIVERY_VEX_CAPPED_NOTE, deliveryVex, tr03191Summary, VEX_STATUS_LABEL } from './sbom-vex';
 import type { SignatureVerdict } from './verify';
 
 /**
@@ -538,6 +538,7 @@ function vexSection(bundle: OcmBundle, vex: DeliveryVex, sources: readonly VexSo
       `- Statements that name no package in the list: ${vex.unmatched.length} (${ids.slice(0, 10).join(', ')}${ids.length > 10 ? ', ...' : ''}). Their products may still ship in an artifact the package list does not cover${c.unmatchable > 0 ? `, or as one of the ${c.unmatchable} package(s) without a purl or CPE, which no statement can name` : ''}.`,
     );
   }
+  if (vex.capped) out.push(`- ${DELIVERY_VEX_CAPPED_NOTE}.`);
   const actionable = vex.vulnerabilities.filter((v) => v.status === 'affected' || v.status === 'under_investigation');
   if (actionable.length > 0) {
     out.push('', '| Vulnerability | Status | Packages | Supplier\'s note |', '| --- | --- | --- | --- |');
@@ -588,6 +589,7 @@ function vexJson(bundle: OcmBundle, vex: DeliveryVex, sources: readonly VexSourc
     ),
     statements: vex.statements,
     counts: vex.counts,
+    ...(vex.capped ? { capped: true } : {}),
     vulnerabilities: vex.vulnerabilities.map((v) => ({
       id: v.id,
       aliases: v.aliases,

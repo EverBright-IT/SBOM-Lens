@@ -13,7 +13,7 @@ import {
 } from '@sbomlens/core';
 import { useSearchFacets } from '../../app/selectors';
 import { docAccent } from '../docColors';
-import { useAppStore } from '../../app/store';
+import { VEX_CAPPED_NOTE, useAppStore } from '../../app/store';
 import { host } from '../../host/adapter';
 import { FacetChips } from '../FacetChips';
 import { revealElement } from '../navigate';
@@ -166,6 +166,11 @@ export function InventoryView() {
                 {value === NO_STATEMENT ? 'no statement' : VEX_STATUS_LABEL[value as VexStatus]}
               </button>
             ))}
+            {vex.capped && (
+              <span className="text-[10px] whitespace-nowrap text-amber-600 dark:text-amber-400" title={`${VEX_CAPPED_NOTE}.`}>
+                · matching capped
+              </span>
+            )}
           </span>
         )}
         <span className="flex-1" />

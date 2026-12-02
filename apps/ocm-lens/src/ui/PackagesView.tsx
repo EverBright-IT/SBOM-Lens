@@ -15,6 +15,7 @@ import type {
   VexSource,
 } from '@sbomlens/core/ocm';
 import {
+  DELIVERY_VEX_CAPPED_NOTE,
   deliveryConflicts,
   deliveryLicenses,
   findVulnerabilities,
@@ -1113,6 +1114,11 @@ function VulnerabilitiesTab({
             <Chip title="Packages no statement names, with or without a purl or CPE">
               {vex.counts.without + vex.counts.unmatchable} without a statement
             </Chip>
+            {vex.capped && (
+              <span className="text-xs text-amber-700 dark:text-amber-400" title={`${DELIVERY_VEX_CAPPED_NOTE}.`}>
+                matching capped
+              </span>
+            )}
           </>
         ) : (
           <span className="text-sm text-slate-500 dark:text-slate-400">

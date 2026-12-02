@@ -17,7 +17,8 @@ import {
   searchPackages,
 } from './sbom-packages';
 import type { VexSource } from './sbom-vex';
-import { deliveryVex, findVulnerabilities, vexResources } from './sbom-vex';
+import { DELIVERY_VEX_CAPPED_NOTE, deliveryVex, findVulnerabilities, vexResources } from './sbom-vex';
+import { VEX_INDEX_MAX } from '../analysis/vex';
 import type { TestCv } from './test-sbom-delivery';
 import { sbomDeliveryCtf, spdxProductSbom } from './test-sbom-delivery';
 
@@ -280,6 +281,36 @@ describe('what the supplier states about the delivered packages', () => {
     const zlib = model.packages.find((p) => p.name === 'zlib')!;
     expect(zlib.occurrences).toHaveLength(2);
     expect(vex.byPackage.get(zlib)!.map((f) => f.status)).toEqual(['affected']);
+  });
+});
+
+describe('VEX matching in a delivery is bounded', () => {
+  it('says when a document reaches the bound, in the result, the report and its JSON', async () => {
+    const { bundle, model } = await demo();
+    const products = Array.from({ length: 1000 }, (_, p) => ({ id: `pkg:npm/other-${p}@1.0.0`, subcomponents: [] }));
+    const flood = {
+      id: 'urn:flood',
+      fileName: 'flood.json',
+      format: 'openvex' as const,
+      timestamp: '2026-01-01T00:00:00Z',
+      diagnostics: [],
+      statements: Array.from({ length: VEX_INDEX_MAX / 1000 + 1 }, (_, s) => ({
+        vulnerability: `CVE-2026-${s}`,
+        status: 'affected' as const,
+        products,
+      })),
+    };
+    const sources: VexSource[] = [{ origin: { kind: 'file', fileName: 'flood.json' }, name: 'flood.json', state: 'loaded', document: flood }];
+    const vex = deliveryVex(model, sources);
+    expect(vex.capped).toBe(true);
+    const report = acceptanceReport({ bundle, toolVersion: 'test', generatedAt: 'T', vexSources: sources });
+    expect(report.markdown).toContain(DELIVERY_VEX_CAPPED_NOTE);
+    expect((report.json.vex as { capped?: boolean }).capped).toBe(true);
+  });
+
+  it('is not capped for an ordinary document', async () => {
+    const { vex } = await demo();
+    expect(vex.capped).toBe(false);
   });
 });
 

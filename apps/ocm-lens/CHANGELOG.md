@@ -3,6 +3,20 @@
 OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.5] - pre-release
+
+### Security
+- **Inherited from the shared core (SBOM Lens 0.29.17).** A CSAF document
+  among a delivery's resources resolves a product group once per document
+  and per vulnerability, names each product of a status bucket once and
+  keeps at most 64 file hashes per product, all within a bound per
+  document; licence expressions in SBOM resources are read in one pass.
+  Long documents of either kind no longer hold the page.
+- **VEX matching in a delivery is bounded.** Matching the statements of a
+  delivery's VEX and CSAF documents to its packages had no bound: it now
+  stops at 250,000 statement matches and 1,000,000 index entries, and the
+  vulnerabilities tab, the report and its JSON (`vex.capped`) say so.
+
 ## [2.3.4] - pre-release
 
 ### Security

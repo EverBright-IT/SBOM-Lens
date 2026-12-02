@@ -214,10 +214,13 @@ describe('removal helpers', () => {
   });
 
   it('pruneExpandedPaths drops paths touching removed docs, keeps identity otherwise', async () => {
-    const { pruneExpandedPaths, PATH_SEP } = await import('./derive');
+    const { pruneExpandedPaths, PATH_SEP, nodeKey } = await import('./derive');
     const rootId = byName(ws, 'root.spdx').id;
-    const keepPath = `d:${rootId}`;
-    const dropPath = [`d:${rootId}`, `e:${makeElementId(leafId, 'SPDXRef-Package-openssl')}`].join(PATH_SEP);
+    const keepPath = nodeKey({ kind: 'document', docId: rootId });
+    const dropPath = [
+      keepPath,
+      nodeKey({ kind: 'element', elementId: makeElementId(leafId, 'SPDXRef-Package-openssl') }),
+    ].join(PATH_SEP);
     const expanded = new Set([keepPath, dropPath]);
 
     const pruned = pruneExpandedPaths(expanded, new Set([leafId]));
