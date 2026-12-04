@@ -1,6 +1,6 @@
 import type { OcmArtifact, OcmBundle, OcmCv } from '../model/ocm-bundle';
 import type { ResourceRef, SbomAnalysis, SbomBinding, SbomCoverageRow, SbomEvidence } from './sbom-evidence';
-import { ntiaLabel, ntiaSummary, sbomEvidence } from './sbom-evidence';
+import { bsiLabel, ntiaLabel, ntiaSummary, sbomEvidence } from './sbom-evidence';
 import type { DeliveryConflict, DeliveryLicenses, DeliveryPackages, SbomPackageList } from './sbom-packages';
 import { deliveryConflicts, deliveryLicenses, deliveryPackages, NOT_LISTED_LABEL, placeLabel } from './sbom-packages';
 import type { DeliveryVex, VexOrigin, VexSource } from './sbom-vex';
@@ -660,11 +660,6 @@ function resourceAt(bundle: OcmBundle, ref: ResourceRef): OcmArtifact | undefine
   return bundle.componentVersions.find((cv) => cv.id === ref.cvId)?.resources[ref.index];
 }
 
-/** "4 of 4" over the profile's gated checks. */
-function gated(report: { gatedPassed: number; gatedFailed: number }): string {
-  return `${report.gatedPassed} of ${report.gatedPassed + report.gatedFailed}`;
-}
-
 function formatGateFailed(results: { id: string; pass: boolean }[]): boolean {
   return results.some((r) => r.id === 'format-baseline' && !r.pass);
 }
@@ -718,7 +713,7 @@ function evidenceSection(
     }
     const s = analysis.summary;
     const subject = [s.subject.name, s.subject.version && shortDigest(s.subject.version)].filter(Boolean).join(' ') || '-';
-    const bsi = formatGateFailed(s.profiles.bsi.results) ? 'format not accepted' : gated(s.profiles.bsi);
+    const bsi = bsiLabel(s.profiles.bsi);
     out.push(
       `| ${inline(occurrence.at.cvId)} | ${inline(occurrence.name)} | ${inline(s.spec)} | ${inline(generators(s.creators))} | ${s.packages} | ${inline(subject)} | ${bindingLabel(occurrence.binding)} | ${ntiaLabel(ntiaSummary(s.profiles.ntia))} | ${bsi} |`,
     );

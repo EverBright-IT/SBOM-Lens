@@ -57,9 +57,11 @@ export function profileReportToMarkdown(
       const c = result.coverage!;
       const threshold = c.threshold === undefined ? '-' : `≥ ${c.threshold}%`;
       const verdict = c.threshold === undefined ? 'info' : result.pass ? 'pass' : '**fail**';
-      // A meter whose pattern was not evaluated says so next to its verdict.
-      const note = result.actual ? ` (${result.actual})` : '';
-      const percent = c.total === 0 ? 'none in scope' : `${c.percent}%`;
+      // A meter whose pattern was not evaluated, or a primary component that
+      // is missing or smaller than described, says so next to its verdict.
+      const notes = [result.actual, result.subjectNote].filter((n): n is string => n !== undefined);
+      const note = notes.length > 0 ? ` (${notes.join('; ')})` : '';
+      const percent = c.total === 0 ? (result.subject === 'described' ? 'no primary' : 'none in scope') : `${c.percent}%`;
       lines.push(`| ${result.label} | ${c.satisfied}/${c.total} | ${percent} | ${threshold} | ${verdict}${note} |`);
     }
     lines.push('');
@@ -73,7 +75,8 @@ export function profileReportToMarkdown(
     report.cryptoAssetsTotal > 0
       ? `${report.packagesTotal} packages, ${report.cryptoAssetsTotal} of them cryptographic assets`
       : `${report.packagesTotal} packages`;
-  coverageTable(`## Package coverage (${packagesLabel})`, coverages.filter((r) => r.subject !== 'crypto'));
+  coverageTable('## Primary component (what the document describes)', coverages.filter((r) => r.subject === 'described'));
+  coverageTable(`## Package coverage (${packagesLabel})`, coverages.filter((r) => r.subject === undefined));
   coverageTable(
     `## Cryptographic asset coverage (${report.cryptoAssetsTotal} assets)`,
     coverages.filter((r) => r.subject === 'crypto'),

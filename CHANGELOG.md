@@ -4,6 +4,115 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.30.0] - 2026-12-04
+
+### Added
+- **The BSI preset follows TR-03183-2 on the primary component.** The TR
+  asks every SBOM to describe its primary component in full (8.3): its
+  dependencies, how complete their enumeration is, and its distribution
+  licence now gate on the component the document describes, and stay
+  meters over all components, because the TR does not require them of
+  identified and referenced components. Further checks read what the
+  preset could not read before: no vulnerability information in the SBOM
+  (3.1, gated), the completeness of a dependency enumeration (5.2.2), the
+  SHA-512 hash of the deployable form (also on the distribution artifact or
+  reference), the executable, archive and structured properties in SPDX 3
+  as well as CycloneDX, the source code URI and the URI of the deployable
+  form (5.2.4), and the security.txt (5.2.5). The licence preset gates the
+  distribution licence on the primary component the same way. The
+  description of both presets names what they do not read.
+- **Profile schema v6.** `subject: "described"` runs a package coverage
+  check on the primary component only and fails a gate when the document
+  declares none, with a note that says why. `absent: true` with the new
+  document field `vulnerabilityData` passes only when a document read in
+  full carries no vulnerability information. Nine package fields:
+  `dependencies`, `dependencyCompleteness`, `deployableChecksum` (with
+  `algorithms`), `executableProperty`, `archiveProperty`,
+  `structuredProperty`, `sourceUri`, `deployableUri` and `securityTxt`.
+  SBOM Lens before 0.30.0 rejects a v6 profile outright.
+- **CycloneDX compositions are read**, in JSON and XML, resolved through
+  the BOM's own bom-refs, and shown in a Compositions section of the
+  document. Two spec findings name a composition without an aggregate from
+  the vocabulary and a reference to a bom-ref that nothing carries.
+- **SPDX 3 relationships carry their completeness**, shown as a badge next
+  to the relationship; a value outside the vocabulary is a spec finding.
+- **Whether a document carries vulnerability data**: none, how many
+  entries, or present in a form that could not be read, for SPDX 3 and
+  CycloneDX, shown in the document detail.
+- **Distribution and source artifacts per component**: the artifacts an
+  SPDX 3 package names (`hasDistributionArtifact`, the source artifact it
+  is generated from) and CycloneDX `distribution` and
+  `source-distribution` references, with name, locations, hashes and the
+  purposes TR-03183-2 puts on them, shown in the component detail. They
+  stay apart from the component's own checksums, so version comparison,
+  the checksum meters and the delivery check read what they read before.
+- **Per component, whether its dependencies are enumerated** and how
+  complete the document says that is, shown in the component detail.
+- **Spellings from the mapping tables of the TR are read and named.**
+  Appendix 8.2 of TR-03183-2 prints some SPDX 3 terms and CycloneDX shapes
+  differently from the formats. SBOM Lens reads them where the meaning is
+  unambiguous, so a document written from the tables keeps its creator
+  contacts, identifiers and licences, and reports each one as a spec
+  finding, because a tool that follows the format may not find them.
+- **A VEX product hash also matches the hash of a package's distribution
+  artifact**, the form the package is delivered in; the first 16 such
+  hashes of a package are match keys. A source archive does not match.
+
+### Changed
+- **Two BSI gates move to the primary component.** The dependency check
+  was a gate on the document (any dependency relationship passed it) and
+  the distribution licence a gate on every component. Both now gate on the
+  primary component and are measured over all components, and a document
+  that declares no primary component fails the three primary gates. The
+  BSI preset no longer has the document-level `relationships` check; the
+  other presets keep it unchanged.
+- **The format baseline takes released version numbers only.** A
+  pre-release or other suffix (`1.7-beta`, `3.1-rc1`), a padded or
+  malformed number, or a version the parser could not read no longer
+  satisfies the baseline of any profile with `requires`. The version read
+  from an SPDX 3 `@context` used to drop such a suffix.
+- **osv-scanner no longer ignores the deepmerge advisory.**
+  GHSA-gcqx-w48m-w2h4 was withdrawn on 2026-11-16, the scan passes without
+  the ignore, and `osv-scanner.toml` is gone. Nothing shipped changes.
+
+### Fixed
+- **The primary component of an SPDX 3 document comes from the document's
+  own Sbom.** A document shaped as the TR prints it (several
+  `software_Sbom` elements, `rootElement` as a single string) yielded the
+  component a referenced SBOM describes. The root element of the
+  document's own Sbom is now the primary component, and a choice that is
+  not clear is named.
+- **CycloneDX `swid.tagId` counts as a unique identifier**, as the label
+  of the BSI check has always said.
+- **A creator written as the TR prints it keeps its contact.** A CycloneDX
+  `manufacturer` given as a list, an entity `url` given as a string and a
+  repeated `manufacturer` in XML lost the contact.
+- **A CycloneDX `dependsOn` that is no list of bom-refs states nothing.**
+  It counted as the explicit "no dependencies" and passed the dependency
+  checks. Only a missing or empty `dependsOn` states none now; a parser
+  note names the others.
+- **A CycloneDX XML section given twice keeps every entry.** Of two
+  `components`, `dependencies` or other top-level lists only the last was
+  read, without a note.
+- **A primary component named by an id the document never defines no
+  longer passes.** The automotive "Primary component declared" and the G7
+  "System name" checks passed as soon as a document named any id as
+  described. Only described ids that are elements of the document count
+  now, and the check says how many did not resolve.
+
+### Security
+- **A deeply nested CycloneDX BOM loads.** The spec check walked nested
+  components without a bound, while the reader stops at 64 levels: a BOM
+  nested a few thousand levels deep overflowed the stack in the check and
+  did not load at all. The check now walks without recursion and stops
+  where the reader stops.
+- **CycloneDX XML keeps element names as data.** Keys taken from element
+  and attribute names were stored by plain assignment, so an element named
+  `__proto__` changed how the reader stored the element around it: what it
+  contained was read as if the document had stated it, and a repeated one
+  stopped the document from loading. Every name from the document is now
+  stored as a key of its own.
+
 ## [0.29.18] - 2026-12-02
 
 ### Fixed

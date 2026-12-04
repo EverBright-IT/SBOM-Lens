@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hasUniqueIdentifier } from '../../model/document';
 import { parseDocument } from '../parser';
 import { loadedFromText } from '../../test-fixtures';
 import { addDocuments, emptyWorkspace } from '../../workspace/workspace';
@@ -268,7 +269,7 @@ describe('CycloneDX reading gaps', () => {
       to: { kind: 'special', value: 'NONE' },
     });
     expect((await evaluateWith(text, 'ntia')).results.find((r) => r.id === 'relationships')?.pass).toBe(true);
-    expect((await evaluateWith(text, 'bsi')).results.find((r) => r.id === 'relationships')?.pass).toBe(true);
+    expect((await evaluateWith(text, 'bsi')).results.find((r) => r.id === 'primary-dependencies')?.pass).toBe(true);
   });
 
   it('adds no NONE edge when the targets only fail to resolve', () => {
@@ -278,17 +279,28 @@ describe('CycloneDX reading gaps', () => {
     expect(result.diagnostics.map((d) => d.code)).toContain('CDX_DEPENDENCIES_UNMAPPED');
   });
 
-  it('says when vulnerabilities and compositions are present but not read', () => {
+  it('reads a dependsOn that is no list of bom-refs as no statement, not as "no dependencies"', async () => {
+    for (const dependsOn of ['lib', { ref: 'lib' }, [1, null], [{ ref: 'lib' }]]) {
+      const text = bom({ metadata: { component: subject }, dependencies: [{ ref: 'app', dependsOn }] });
+      const result = parseDocument(input('bad-deps.cdx.json', text));
+      expect(result.document!.relationships.filter((r) => r.type === 'DEPENDS_ON'), JSON.stringify(dependsOn)).toEqual([]);
+      expect(result.diagnostics.map((d) => d.code), JSON.stringify(dependsOn)).toContain('CDX_DEPENDENCY_UNREADABLE');
+      expect((await evaluateWith(text, 'bsi')).results.find((r) => r.id === 'primary-dependencies')?.pass).toBe(false);
+    }
+  });
+
+  it('says when vulnerabilities are present but not read, and reads the compositions', () => {
     const text = bom({
       metadata: { component: subject },
       components: [{ type: 'library', 'bom-ref': 'lib', name: 'lib' }],
       vulnerabilities: [{ id: 'CVE-2026-0001' }, { id: 'CVE-2026-0002' }],
       compositions: [{ aggregate: 'complete', assemblies: ['app'] }],
     });
-    const { diagnostics } = parseDocument(input('vulns.cdx.json', text));
+    const { document, diagnostics } = parseDocument(input('vulns.cdx.json', text));
     expect(diagnostics.find((d) => d.code === 'CDX_VULNERABILITIES_NOT_READ')).toMatchObject({ severity: 'info' });
     expect(diagnostics.find((d) => d.code === 'CDX_VULNERABILITIES_NOT_READ')?.message).toContain('2 vulnerabilit');
-    expect(diagnostics.find((d) => d.code === 'CDX_COMPOSITIONS_NOT_READ')).toMatchObject({ severity: 'info' });
+    expect(diagnostics.map((d) => d.code)).not.toContain('CDX_COMPOSITIONS_NOT_READ');
+    expect(document!.compositions).toHaveLength(1);
   });
 
   it('reads a component type that exists only on the prototype chain as plain text', () => {
@@ -350,5 +362,56 @@ describe('CycloneDX reading gaps', () => {
     expect(ids).toContain(`dup-${count}`);
     expect(ids).toContain(`SPDXRef-same-name-${count}`);
     expect(elapsed).toBeLessThan(1500);
+  });
+});
+
+describe('CycloneDX shapes as TR-03183-2 appendix 8.2 prints them (read and named)', () => {
+  const parse = (extra: Record<string, unknown>) => {
+    const result = parseDocument(input('tr.cdx.json', bom(extra)));
+    expect(result.document).not.toBeNull();
+    return result;
+  };
+  const shapes = (diagnostics: { code: string; message: string }[]) =>
+    diagnostics.find((d) => d.code === 'CDX_SCHEMA_NONSTANDARD_SHAPE')?.message;
+
+  it('reads a manufacturer list and a url given as a string, for the BOM and for a component', () => {
+    const { document, diagnostics } = parse({
+      metadata: {
+        timestamp: '2026-12-01T00:00:00Z',
+        manufacturer: [{ name: 'ACME Corp', url: 'https://acme.example' }],
+        component: {
+          type: 'application',
+          'bom-ref': 'app',
+          name: 'app',
+          version: '1.0.0',
+          manufacturer: [{ name: 'ACME Engineering', contact: [{ email: 'dev@acme.example' }] }, { name: 'ACME Labs', url: 'https://labs.acme.example' }],
+        },
+      },
+    });
+    expect(document!.creators).toEqual(['Organization: ACME Corp (https://acme.example)']);
+    expect(document!.elements[0]!.originator).toBe('ACME Engineering (dev@acme.example), ACME Labs (https://labs.acme.example)');
+    const message = shapes(diagnostics);
+    expect(message).toMatch(/^4 value\(s\)/);
+    expect(message).toContain('metadata.manufacturer: a list');
+  });
+
+  it('names nothing when the manufacturer is one object with a url list', () => {
+    const { document, diagnostics } = parse({
+      metadata: {
+        manufacturer: { name: 'ACME Corp', url: ['https://acme.example'], contact: [{ email: 'sbom@acme.example' }] },
+        component: { type: 'application', 'bom-ref': 'app', name: 'app', version: '1.0.0' },
+      },
+    });
+    expect(document!.creators).toEqual(['Organization: ACME Corp (sbom@acme.example)']);
+    expect(shapes(diagnostics)).toBeUndefined();
+  });
+
+  it('reads swid.tagId as an identifier of the component (table 11)', () => {
+    const { document } = parse({
+      metadata: { component: { type: 'application', 'bom-ref': 'app', name: 'app', version: '1.0.0', swid: { tagId: 'example.acme.app-1.0.0', name: 'app' } } },
+    });
+    const app = document!.elements[0]!;
+    expect(app.externalRefs).toContainEqual({ category: 'SECURITY', type: 'swid', locator: 'example.acme.app-1.0.0' });
+    expect(hasUniqueIdentifier(app)).toBe(true);
   });
 });

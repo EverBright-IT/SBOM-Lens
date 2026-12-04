@@ -68,6 +68,7 @@ export type {
 } from './ocm/sbom-evidence';
 export {
   artifactIdentity,
+  bsiLabel,
   ntiaLabel,
   ntiaSummary,
   parseImageReference,

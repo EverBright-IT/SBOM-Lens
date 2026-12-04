@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { parseCsaf } from './analysis/csaf';
+import type { VexDocument } from './analysis/vex';
 import { buildIndexes } from './graph/indexes';
 import type { SourceInput } from './parse/parser';
 import { parseDocument } from './parse/parser';
@@ -37,4 +39,35 @@ export function loadedFromText(fileName: string, text: string): LoadedDocument {
     indexes: buildIndexes(document),
     source: { fileName, byteSize, sha1, text },
   };
+}
+
+/**
+ * A CSAF VEX advisory that names one product by a file hash only, the way
+ * TR-03191 4.4 allows: the product is known_affected by CVE-2026-0001.
+ */
+export function hashOnlyCsaf(algorithm: string, value: string): VexDocument {
+  return parseCsaf('hash-only.json', {
+    document: {
+      csaf_version: '2.0',
+      category: 'csaf_vex',
+      title: 'ACME advisory',
+      publisher: { category: 'vendor', name: 'ACME Security Team' },
+      tracking: {
+        id: 'ACME-VEX-2026-0100',
+        version: '1',
+        current_release_date: '2026-12-01T00:00:00Z',
+        initial_release_date: '2026-12-01T00:00:00Z',
+      },
+    },
+    product_tree: {
+      full_product_names: [
+        {
+          product_id: 'CSAFPID-blob',
+          name: 'delivered file',
+          product_identification_helper: { hashes: [{ filename: 'delivered.bin', file_hashes: [{ algorithm, value }] }] },
+        },
+      ],
+    },
+    vulnerabilities: [{ cve: 'CVE-2026-0001', product_status: { known_affected: ['CSAFPID-blob'] } }],
+  });
 }

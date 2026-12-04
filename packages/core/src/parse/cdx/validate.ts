@@ -2,6 +2,8 @@ import type { Diagnostic } from '../../model/diagnostics';
 import { canonicalCurve, cryptoFamily, isKnownCurve, resolveCryptoFamily } from '../../spec/cdx-crypto-registry';
 import { asRecordArray, asString, asStringArray, isRecord } from '../../util/narrow';
 import { checksumProblem, createLint, createTally, licenseExpressionError } from '../spec-lint';
+import { COMPOSITION_LIMITS } from './compositions';
+import { CDX_MAX_NESTING } from './limits';
 
 /**
  * Spec lint for CycloneDX BOMs, the counterpart to the SPDX and OCM ones. The
@@ -83,6 +85,20 @@ function specAtLeast(specVersion: string | undefined, major: number, minor: numb
 /** licenseAcknowledgementEnumeration, CycloneDX 1.6. */
 const ACKNOWLEDGEMENTS = new Set(['declared', 'concluded']);
 
+/** aggregateType, CycloneDX 1.6 and 1.7. */
+const AGGREGATE_TYPES = new Set([
+  'complete',
+  'incomplete',
+  'incomplete_first_party_only',
+  'incomplete_first_party_proprietary_only',
+  'incomplete_first_party_opensource_only',
+  'incomplete_third_party_only',
+  'incomplete_third_party_proprietary_only',
+  'incomplete_third_party_opensource_only',
+  'unknown',
+  'not_specified',
+]);
+
 export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[] {
   const lint = createLint();
   const { warn } = lint;
@@ -120,6 +136,21 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
   const cryptoUnknownCurve = createTally();
   const cryptoDeprecated = createTally();
   const deprecationApplies = specAtLeast(specVersion, 1, 7);
+  const nonstandardShape = createTally();
+
+  // TR-03183-2 appendix 8.2 prints the manufacturer as a list and its url
+  // as a string (tables 8 and 9); the format has one object and a list. The
+  // parser reads both shapes; the lint names them.
+  const visitManufacturer = (owner: string, value: unknown) => {
+    if (value === undefined) return;
+    if (Array.isArray(value)) nonstandardShape.add(`${owner}: a list, where the format has one object`);
+    for (const entity of asRecordArray(Array.isArray(value) ? value : [value])) {
+      if (typeof entity.url === 'string') {
+        nonstandardShape.add(`${asString(entity.name) ?? owner}: url as a string, where the format has a list`);
+      }
+    }
+  };
+  if (isRecord(root.metadata)) visitManufacturer('metadata.manufacturer', root.metadata.manufacturer);
 
   // CBOM: the asset kind is mandatory, the closed vocabularies are checked as
   // such, and the two registry-backed names against the registry. 1.6 fields
@@ -174,19 +205,23 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     }
   };
 
+  // bom-refs address components (and services) from dependencies and
+  // BOM-Links; a duplicate makes those references ambiguous.
+  const noteRef = (node: Record<string, unknown>) => {
+    const bomRef = asString(node['bom-ref']);
+    if (bomRef === undefined) return;
+    if (seenRefs.has(bomRef)) duplicateRef.add(bomRef);
+    else seenRefs.add(bomRef);
+  };
+
   const visit = (component: Record<string, unknown>) => {
     const name = asString(component.name) ?? '(unnamed component)';
+    visitManufacturer(`${name}: manufacturer`, component.manufacturer);
 
     const type = asString(component.type);
     if (type !== undefined && !COMPONENT_TYPES.has(type)) badType.add(`${name} (${type})`);
 
-    // bom-refs address components from dependencies and BOM-Links; a duplicate
-    // makes those references ambiguous.
-    const bomRef = asString(component['bom-ref']);
-    if (bomRef !== undefined) {
-      if (seenRefs.has(bomRef)) duplicateRef.add(bomRef);
-      else seenRefs.add(bomRef);
-    }
+    noteRef(component);
 
     for (const entry of asRecordArray(component.hashes)) {
       const algorithm = asString(entry.alg);
@@ -220,13 +255,57 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
         badAcknowledgement.add(`${name} (${acknowledgement})`);
       }
     }
-
-    for (const nested of asRecordArray(component.components)) visit(nested);
   };
 
+  // Components and services in document order, without recursion and no
+  // deeper than the parser reads: a BOM nested thousands of levels deep
+  // used to overflow the stack here and not load at all.
+  const walk = (roots: Record<string, unknown>[], children: string, inspect: (node: Record<string, unknown>) => void) => {
+    const stack: [Record<string, unknown>, number][] = [];
+    for (let i = roots.length - 1; i >= 0; i--) stack.push([roots[i]!, 0]);
+    while (stack.length > 0) {
+      const [node, depth] = stack.pop()!;
+      inspect(node);
+      if (depth >= CDX_MAX_NESTING) continue;
+      const nested = asRecordArray(node[children]);
+      for (let i = nested.length - 1; i >= 0; i--) stack.push([nested[i]!, depth + 1]);
+    }
+  };
   const metadataComponent = isRecord(root.metadata) ? root.metadata.component : undefined;
-  if (isRecord(metadataComponent)) visit(metadataComponent);
-  for (const component of asRecordArray(root.components)) visit(component);
+  walk([...(isRecord(metadataComponent) ? [metadataComponent] : []), ...asRecordArray(root.components)], 'components', visit);
+  // Services are not read as elements, but their bom-refs share the BOM's
+  // one namespace with the components'.
+  walk(asRecordArray(root.services), 'services', noteRef);
+
+  // Compositions (TR-03183-2 5.2.2): the aggregate from the vocabulary, and
+  // references that name a component or service of this BOM. BOM-Links name
+  // another BOM and never dangle here. Bounded as the parser's read is.
+  const badAggregate = createTally();
+  const danglingCompositionRef = createTally({ unique: true });
+  const compositionsValue = Object.hasOwn(root, 'compositions') ? root.compositions : undefined;
+  if (Array.isArray(compositionsValue)) {
+    let refs = 0;
+    const entries = compositionsValue.slice(0, COMPOSITION_LIMITS.compositions);
+    entries.forEach((entry: unknown, index) => {
+      if (!isRecord(entry) || refs > COMPOSITION_LIMITS.refs) return;
+      const own = (key: string): unknown => (Object.hasOwn(entry, key) ? entry[key] : undefined);
+      const label = asString(own('bom-ref')) ?? asString(own('ref')) ?? `composition ${index + 1}`;
+      const aggregate = asString(own('aggregate'));
+      if (aggregate === undefined || !AGGREGATE_TYPES.has(aggregate)) badAggregate.add(`${label} (${aggregate ?? 'no aggregate'})`);
+      if (Object.hasOwn(entry, 'ref')) {
+        const shadowed = Object.hasOwn(entry, 'bom-ref');
+        nonstandardShape.add(`${label}: ref, where the format has bom-ref${shadowed ? ' (not read, bom-ref is present)' : ''}`);
+      }
+      for (const key of ['assemblies', 'dependencies']) {
+        const list = own(key);
+        for (const ref of Array.isArray(list) ? list : []) {
+          if (++refs > COMPOSITION_LIMITS.refs) return;
+          if (typeof ref !== 'string' || ref.toLowerCase().startsWith('urn:cdx:')) continue;
+          if (!seenRefs.has(ref)) danglingCompositionRef.add(ref);
+        }
+      }
+    });
+  }
 
   lint.warnTally('CDX_SCHEMA_BAD_COMPONENT_TYPE', badType, (count, list) => `${count} component(s) with a type outside the CycloneDX vocabulary: ${list}.`);
   lint.warnTally('CDX_SCHEMA_DUPLICATE_BOM_REF', duplicateRef, (count, list) => `${count} bom-ref(s) are used more than once, which makes references ambiguous: ${list}.`);
@@ -237,6 +316,22 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     'CDX_SCHEMA_BAD_ACKNOWLEDGEMENT',
     badAcknowledgement,
     (count, list) => `${count} license acknowledgement(s) outside the CycloneDX 1.6 vocabulary (declared, concluded): ${list}.`,
+  );
+  lint.warnTally(
+    'CDX_SCHEMA_COMPOSITION_BAD_AGGREGATE',
+    badAggregate,
+    (count, list) => `${count} composition(s) without an aggregate from the CycloneDX vocabulary: ${list}.`,
+  );
+  lint.warnTally(
+    'CDX_SCHEMA_COMPOSITION_DANGLING_REF',
+    danglingCompositionRef,
+    (count, list) => `${count} composition reference(s) name a bom-ref that no component or service of this BOM carries: ${list}.`,
+  );
+  lint.warnTally(
+    'CDX_SCHEMA_NONSTANDARD_SHAPE',
+    nonstandardShape,
+    (count, list) =>
+      `${count} value(s) shaped as BSI TR-03183-2 appendix 8.2 prints them, not as CycloneDX 1.6 defines them (read here; tools that follow the schema may not): ${list}.`,
   );
   lint.warnTally(
     'CDX_SCHEMA_CRYPTO_MISSING_ASSET_TYPE',

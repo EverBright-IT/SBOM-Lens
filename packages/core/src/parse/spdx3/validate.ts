@@ -3,6 +3,15 @@ import { asRecordArray, asString, isRecord } from '../../util/narrow';
 import type { Tally } from '../spec-lint';
 import { checksumProblem, createLint, createTally, isAbsoluteUri, licenseExpressionError } from '../spec-lint';
 import { isVocabularyIndividual } from './individuals';
+import {
+  ABSTRACT_ARTIFACT_TYPE,
+  TR_IDENTIFIER_KEYS,
+  identifierEntries,
+  isSourceArtifactNode,
+  licenseExpressionOf,
+  nonstandardProfilePrefix,
+  termTail,
+} from './terms';
 
 /**
  * Spec lint for SPDX 3.0.x documents. Deliberately limited to the JSON-LD
@@ -42,6 +51,9 @@ const ELEMENT_TYPES = new Set([
   'SoftwareAgent',
 ]);
 
+/** RelationshipCompleteness (§ Core vocabulary). */
+const COMPLETENESS = new Set(['complete', 'incomplete', 'noAssertion']);
+
 /** `software_Package` and `Package` are the same type in different profiles. */
 function localType(node: Record<string, unknown>): string {
   const type = asString(node.type) ?? asString(node['@type']) ?? '';
@@ -66,6 +78,29 @@ export function validateSpdx3Structure(
   const badHash = createTally();
   const incompleteRelationship = createTally();
   const badLicense = createTally();
+  const singleValueList = createTally();
+  const nonstandardTerm = createTally();
+  const badCompleteness = createTally();
+  const abstractType = createTally();
+  let abstractRead = 0;
+
+  // Which nodes a relationship ties to a package as its artifact: the
+  // targets of hasDistributionArtifact, and the sources of generates (read
+  // when the node says it is source). The parser reads the abstract
+  // SoftwareArtifact class by exactly this rule (parse/spdx3/json.ts).
+  const distributionTargets = new Set<string>();
+  const generating = new Set<string>();
+  for (const node of graph) {
+    const type = localType(node);
+    if (type !== 'Relationship' && type !== 'LifecycleScopedRelationship') continue;
+    const relType = asString(node.relationshipType);
+    const tail = relType !== undefined ? termTail(relType) : undefined;
+    if (tail === 'hasDistributionArtifact') for (const to of toRefs(node.to)) if (to !== undefined) distributionTargets.add(to);
+    if (tail === 'generates') {
+      const from = asString(node.from);
+      if (from !== undefined) generating.add(from);
+    }
+  }
 
   for (const node of graph) {
     const type = localType(node);
@@ -88,6 +123,49 @@ export function validateSpdx3Structure(
     if (type === 'Relationship' || type === 'LifecycleScopedRelationship') {
       const missing = ['from', 'relationshipType'].filter((field) => node[field] === undefined);
       if (missing.length > 0) incompleteRelationship.add(`${label} (no ${missing.join('/')})`);
+      // RelationshipCompleteness is a closed vocabulary (complete,
+      // incomplete, noAssertion); the parser keeps any value verbatim.
+      const completeness = asString(node.completeness);
+      if (completeness !== undefined && !COMPLETENESS.has(completeness.slice(Math.max(completeness.lastIndexOf('/'), completeness.lastIndexOf('#')) + 1))) {
+        badCompleteness.add(`${label} (${completeness})`);
+      }
+    }
+
+    // The JSON schema has rootElement as a list; TR-03183-2 appendix 8.2
+    // (table 10) writes one value. The parser reads both; the lint names it.
+    if ((type === 'SpdxDocument' || type === 'Sbom' || type === 'Bom') && typeof node.rootElement === 'string') {
+      singleValueList.add(`${label}: rootElement`);
+    }
+
+    // Terms printed as the TR's appendix 8.2 prints them (parse/spdx3/terms.ts).
+    for (const key of TR_IDENTIFIER_KEYS) {
+      if (!Object.hasOwn(node, key)) continue;
+      const shadowed = Object.hasOwn(node, 'externalIdentifier');
+      nonstandardTerm.add(`${label}: ${key} for externalIdentifier${shadowed ? ', not read because externalIdentifier is present' : ''}`);
+    }
+    for (const entry of identifierEntries(node)) {
+      if (asString(entry.externalIdentifierType) === 'packageURL') nonstandardTerm.add(`${label}: packageURL for packageUrl`);
+    }
+    const rawType = asString(node.type) ?? asString(node['@type']) ?? '';
+    const prefix = nonstandardProfilePrefix(rawType);
+    if (prefix !== undefined) nonstandardTerm.add(`${label}: ${prefix} for ${prefix.toLowerCase()}`);
+    if (Object.hasOwn(node, 'binaryArtifact')) {
+      nonstandardTerm.add(`${label}: a binaryArtifact property, where SPDX 3.0.1 has an externalRef of type binaryArtifact`);
+    }
+    for (const ref of asRecordArray(node.externalRef)) {
+      const refType = asString(ref.externalRefType);
+      if (refType !== undefined && termTail(refType) === 'SourceArtifact') nonstandardTerm.add(`${label}: SourceArtifact for sourceArtifact`);
+    }
+    if (rawType === ABSTRACT_ARTIFACT_TYPE) {
+      const read = id !== undefined && (distributionTargets.has(id) || (generating.has(id) && isSourceArtifactNode(node)));
+      if (read) abstractRead++;
+      abstractType.add(label);
+    }
+    if (type === 'LicenseExpression' && Object.hasOwn(node, 'licenseExpression')) {
+      const conflict = licenseExpressionOf(node, rawType) === null;
+      nonstandardTerm.add(
+        `${label}: licenseExpression for simplelicensing_licenseExpression${conflict ? ', which differs from it, so neither is read' : ''}`,
+      );
     }
 
     // SimpleLicensing: a LicenseExpression element carries the expression as
@@ -96,9 +174,15 @@ export function validateSpdx3Structure(
     // only; whether an id is on the license list is a profile question, see
     // parse/spec-lint.ts.
     if (type === 'LicenseExpression') {
-      const expression = asString(node.simplelicensing_licenseExpression);
+      // The same key the parser reads; a conflict between the two spellings
+      // is named once, with the terms above.
+      const expression = licenseExpressionOf(node, asString(node.type) ?? asString(node['@type']) ?? '');
       const problem =
-        expression === undefined ? 'no simplelicensing_licenseExpression' : licenseExpressionError(expression, { spdx3: true });
+        expression === null
+          ? undefined
+          : expression === undefined
+            ? 'no simplelicensing_licenseExpression'
+            : licenseExpressionError(expression, { spdx3: true });
       if (problem) badLicense.add(`${label}: ${problem}`);
     }
   }
@@ -115,6 +199,29 @@ export function validateSpdx3Structure(
     'SPDX3_SCHEMA_INCOMPLETE_RELATIONSHIP',
     incompleteRelationship,
     (count, list) => `${count} relationship(s) without from/relationshipType: ${list}.`,
+  );
+  lint.warnTally(
+    'SPDX3_SCHEMA_ABSTRACT_TYPE',
+    abstractType,
+    (count, list) =>
+      `${count} node(s) of the abstract class ${ABSTRACT_ARTIFACT_TYPE}, as BSI TR-03183-2 appendix 8.2 prints the source artifact (${abstractRead} read as an artifact, ${count - abstractRead} not read): ${list}. A node of an abstract class is neither a package nor a file; it is read only as the artifact of the package a relationship ties it to.`,
+  );
+  lint.warnTally(
+    'SPDX3_SCHEMA_BAD_COMPLETENESS',
+    badCompleteness,
+    (count, list) => `${count} relationship(s) with a completeness outside the SPDX 3 vocabulary (complete, incomplete, noAssertion): ${list}.`,
+  );
+  lint.warnTally(
+    'SPDX3_SCHEMA_NONSTANDARD_TERM',
+    nonstandardTerm,
+    (count, list) =>
+      `${count} term(s) spelled as BSI TR-03183-2 appendix 8.2 prints them, not as SPDX 3.0.1 defines them (read here where unambiguous; tools that follow the format may not find them): ${list}.`,
+  );
+  lint.warnTally(
+    'SPDX3_SCHEMA_NONSTANDARD_SHAPE',
+    singleValueList,
+    (count, list) =>
+      `${count} value(s) written as a single string where the SPDX 3.0.1 JSON schema expects a list (read as a one-entry list here; tools that follow the schema may not): ${list}.`,
   );
   lint.warnTally(
     'SPDX3_SCHEMA_BAD_LICENSE_EXPRESSION',

@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { useState } from 'react';
 import clsx from 'clsx';
 import type { OcmBundle, SbomOccurrence, SbomSummary } from '@sbomlens/core/ocm';
-import { ntiaLabel, ntiaSummary } from '@sbomlens/core/ocm';
+import { bsiLabel, ntiaLabel, ntiaSummary } from '@sbomlens/core/ocm';
+import { coverageShare } from '@sbomlens/core';
 import { useSbomEvidence } from '../app/evidence';
 import { runSbomAnalysis } from '../app/ingest';
 import type { LoadedDelivery } from '../app/store';
@@ -14,7 +15,6 @@ import {
   CoverageChip,
   artifactAt,
   bindingExplanation,
-  bsiLabel,
   downloadSbom,
   generatorLabel,
 } from './sbomBits';
@@ -510,47 +510,67 @@ function Checks({
   /** Meters that are minimum elements: below 100 % they are a gap, not info. */
   required?: ReadonlySet<string>;
 }) {
+  // Why the primary component is missing or smaller than described; every
+  // check on it carries the same note, so it shows once.
+  const notes = [...new Set(results.flatMap((r) => (r.subjectNote ? [r.subjectNote] : [])))];
   return (
-    <ul className="space-y-0.5 text-xs">
-      {results.map((r) => {
-        // Coverage meters without a threshold inform; they never gate,
-        // unless the caller names them required (NTIA package elements).
-        const meter =
-          r.informational === true ||
-          (r.kind === 'coverage' && r.coverage?.threshold === undefined);
-        const complete = r.coverage ? r.coverage.satisfied === r.coverage.total : r.pass;
-        const status = required?.has(r.id)
-          ? complete
-            ? 'pass'
-            : 'gap'
-          : meter
-            ? 'info'
-            : r.pass
+    <>
+      <ul className="space-y-0.5 text-xs">
+        {results.map((r) => {
+          // Coverage meters without a threshold inform; they never gate,
+          // unless the caller names them required (NTIA package elements).
+          const meter =
+            r.informational === true ||
+            (r.kind === 'coverage' && r.coverage?.threshold === undefined);
+          const complete = r.coverage ? r.coverage.satisfied === r.coverage.total : r.pass;
+          const status = required?.has(r.id)
+            ? complete
               ? 'pass'
-              : 'fail';
-        return (
-          <li key={r.id} className="flex items-baseline gap-2">
-            <span
-              className={clsx(
-                'w-8 shrink-0',
-                status === 'info'
-                  ? 'text-slate-400'
-                  : status === 'pass'
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : status === 'gap'
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-red-600 dark:text-red-400',
-              )}
-            >
-              {status}
-            </span>
-            <span className="text-slate-600 dark:text-slate-300">
-              {r.label}
-              {r.coverage && <span className="ml-1 text-slate-400">({r.coverage.percent} %)</span>}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
+              : 'gap'
+            : meter
+              ? 'info'
+              : r.pass
+                ? 'pass'
+                : 'fail';
+          return (
+            <li key={r.id} className="flex items-baseline gap-2">
+              <span
+                className={clsx(
+                  'w-8 shrink-0',
+                  status === 'info'
+                    ? 'text-slate-400'
+                    : status === 'pass'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : status === 'gap'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-red-600 dark:text-red-400',
+                )}
+              >
+                {status}
+              </span>
+              <span className="text-slate-600 dark:text-slate-300">
+                {r.label}
+                {r.coverage && <span className="ml-1 text-slate-400">({shareText(r)})</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {notes.map((note) => (
+        <p key={note} className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+          Primary component: {note}.
+        </p>
+      ))}
+    </>
   );
+}
+
+/**
+ * The share next to a check, in this app's "50 %" spelling. A check that was
+ * not evaluated, a missing primary component and a meter with nothing in
+ * scope show why instead of a percent (see coverageShare).
+ */
+function shareText(result: SbomSummary['profiles']['bsi']['results'][number]): string {
+  const share = coverageShare(result);
+  return share.endsWith('%') ? `${result.coverage!.percent} %` : share;
 }

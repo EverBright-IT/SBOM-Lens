@@ -4,7 +4,6 @@ import type {
   ResourceRef,
   SbomBinding,
   SbomCoverageRow,
-  SbomSummary,
 } from '@sbomlens/core/ocm';
 import { saveBytes } from '../app/download';
 import type { LoadedDelivery } from '../app/store';
@@ -128,20 +127,6 @@ export function bindingExplanation(binding: SbomBinding, bundle: OcmBundle): str
     lines.push('The SBOM does not name its subject; its top-level packages stand in.');
   }
   return lines;
-}
-
-/**
- * "4 of 4" over a profile's gated checks. Only meaningful where the package
- * checks gate too (BSI); NTIA meters its package fields, see ntiaSummary.
- */
-function gatedLabel(report: SbomSummary['profiles']['bsi']): string {
-  return `${report.gatedPassed} of ${report.gatedPassed + report.gatedFailed}`;
-}
-
-export function bsiLabel(report: SbomSummary['profiles']['bsi']): string {
-  return report.results.some((r) => r.id === 'format-baseline' && !r.pass)
-    ? 'format not accepted'
-    : gatedLabel(report);
 }
 
 /** The tools that generated an SBOM, else whoever created it. */

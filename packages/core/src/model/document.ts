@@ -54,6 +54,12 @@ export interface Relationship {
    * holds in (design, development, build, test, runtime, other), verbatim.
    */
   scope?: string;
+  /**
+   * SPDX 3 RelationshipCompleteness: whether the `to` list is complete
+   * (complete, incomplete, noAssertion), verbatim. TR-03183-2 5.2.2 makes
+   * it a MUST for a component's dependency enumeration.
+   */
+  completeness?: string;
 }
 
 /**
@@ -91,8 +97,18 @@ export interface SbomElement {
   purpose?: string;
   description?: string;
   comment?: string;
+  /** What the element itself states; artifact hashes live in `artifacts`. */
   checksums?: Checksum[];
   externalRefs?: ExternalRef[];
+  /**
+   * What the element states about its deployable form and its source code
+   * (TR-03183-2 5.2.2, 5.2.4, 5.2.5): SPDX 3 elements reached through
+   * hasDistributionArtifact or generating it as source, CycloneDX
+   * distribution and source-distribution references. Kept apart from
+   * `checksums`, which the version diff, the delivery acceptance and the
+   * OCM binding read as the element's own.
+   */
+  artifacts?: ArtifactStatement[];
   /**
    * The artifact as delivered: SPDX 2 packageFileName; SPDX 3 the name of the
    * File reached through hasDistributionArtifact (3.0.1 has no
@@ -150,6 +166,32 @@ export function isDependencyRelationship(rel: Relationship): boolean {
 }
 
 /**
+ * The types of DEPENDENCY_RELATIONSHIP that state the dependency from the
+ * other end: "A DEPENDENCY_OF B" enumerates a dependency of B. Every other
+ * type in that list enumerates a dependency of `from`.
+ */
+const REVERSE_DEPENDENCY = new Set([
+  'DEPENDENCY_OF',
+  'DEV_DEPENDENCY_OF',
+  'BUILD_DEPENDENCY_OF',
+  'RUNTIME_DEPENDENCY_OF',
+  'OPTIONAL_DEPENDENCY_OF',
+  'PROVIDED_DEPENDENCY_OF',
+  'TEST_DEPENDENCY_OF',
+  'CONTAINED_BY',
+  'PREREQUISITE_FOR',
+  'OPTIONAL_COMPONENT_OF',
+  'DEV_TOOL_OF',
+  'BUILD_TOOL_OF',
+]);
+
+/** Which end of a dependency relationship has its dependencies enumerated; undefined for any other relationship. */
+export function dependencySubjectEnd(rel: Relationship): 'from' | 'to' | undefined {
+  if (!isDependencyRelationship(rel)) return undefined;
+  return REVERSE_DEPENDENCY.has(rel.type) ? 'to' : 'from';
+}
+
+/**
  * Identifier references, as opposed to references that point somewhere:
  * purl, CPE, SWID, SWHID and gitoid (TR-03183-2 5.2.4 names CPE, purl and
  * SWID; NTIA and CISA 2026 add SWHID and gitoid), plus anything an SPDX
@@ -194,7 +236,58 @@ export interface SbomDocument {
   /** Packages and files, flat. */
   elements: SbomElement[];
   relationships: Relationship[];
+  /**
+   * CycloneDX compositions: how complete an enumeration of assemblies or
+   * dependencies is (TR-03183-2 5.2.2). Absent when the BOM states none or
+   * the format has no such list.
+   */
+  compositions?: CompositionStatement[];
+  /** Set when the compositions could not be read in full; completeness is then not evaluated. */
+  compositionsUnread?: 'capped' | 'malformed';
+  /** Whether the document carries vulnerability information (TR-03183-2 3.1). Absent: the parser has no reader for it. */
+  vulnerabilityData?: VulnerabilityData;
   diagnostics: Diagnostic[];
   /** OCM component-descriptor extras (provider, labels, contexts, signatures). */
   ocm?: OcmDocumentExt;
+}
+
+/** One artifact statement of an element; fields are absent when not stated. */
+export interface ArtifactStatement {
+  /** distribution: the deployable form; source: the source code. */
+  role: 'distribution' | 'source';
+  /** SPDX 3: the artifact element (a File, a Package, or a node of the abstract SoftwareArtifact class). */
+  spdxId?: string;
+  name?: string;
+  /** URIs: the CycloneDX reference url; SPDX 3 binaryArtifact or sourceArtifact references. */
+  locators?: string[];
+  checksums?: Checksum[];
+  /** SPDX 3 software_additionalPurpose on the artifact, verbatim (TR-03183-2 table 9 puts the BSI properties there). */
+  purposes?: string[];
+  /** The artifact carries the TR's comment that software_additionalPurpose indicates the BSI properties. */
+  marked?: true;
+}
+
+/**
+ * Vulnerability information in an SBOM, as three values: none, present
+ * (with the number of entries), or unreadable, when the place for it holds
+ * something that could not be read. Unreadable is never none: TR-03183-2
+ * 3.1 says an SBOM MUST NOT carry such information, and a check built on
+ * this fact may pass only on a document that was read in full.
+ */
+export type VulnerabilityData = { state: 'none' } | { state: 'present'; entries: number } | { state: 'unreadable' };
+
+/**
+ * One CycloneDX composition. `assemblies` and `dependencies` hold the
+ * spdxIds of the components of this BOM the composition names; a reference
+ * that names none (a service, a BOM-Link, an unknown or ambiguous bom-ref)
+ * attaches to nothing and is counted in `unresolved`.
+ */
+export interface CompositionStatement {
+  /** The aggregateType, verbatim; absent when the composition states none. */
+  aggregate?: string;
+  /** The composition's own identifier (bom-ref; `ref` as TR-03183-2 table 9 prints it). */
+  bomRef?: string;
+  assemblies: string[];
+  dependencies: string[];
+  unresolved: number;
 }

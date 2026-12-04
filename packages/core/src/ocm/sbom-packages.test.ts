@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { OcmBundle } from '../model/ocm-bundle';
+import { matchVex } from '../analysis/vex';
 import { readOcmBundle } from '../parse/ocm/bundle';
+import { hashOnlyCsaf } from '../test-fixtures';
 import { acceptanceReport } from './report';
 import { analyzeDeliverySboms, readSbomPackages } from './sbom-analyze';
 import { sbomEvidence } from './sbom-evidence';
@@ -12,6 +14,7 @@ import {
   deliveryLicenses,
   deliveryPackages,
   isIdentifier,
+  packageWorkspace,
   packagesToCsv,
   packagesToJson,
   placeLabel,
@@ -190,6 +193,29 @@ describe('package lists from the worker', () => {
     expect(list!.document.elements.map((el) => el.name)).toEqual(['a', 'b', 'c', 'd']);
     expect(list!.subjects).toEqual([]);
   });
+
+  it.each(['tr-8.2.spdx3.json', 'tr-8.2.cdx.json'])(
+    'keep the hashes of the distribution artifacts in %s, so a CSAF product hash reaches the package',
+    async (name) => {
+      const text = readFileSync(new URL(`../../fixtures/bsi/${name}`, import.meta.url), 'utf8');
+      const list = await readSbomPackages({
+        fileName: name,
+        bytes: new TextEncoder().encode(text),
+        sha1: 'e'.repeat(40),
+      });
+      const app = list!.document.elements.find((el) => el.name === 'acme-app')!;
+      // The source archive, names and locations stay behind.
+      expect(app.artifacts).toEqual([
+        { role: 'distribution', checksums: [{ algorithm: 'SHA512', value: expect.stringMatching(/^[0-9a-f]{128}$/) }] },
+      ]);
+      const findings = matchVex(packageWorkspace([list!]), [
+        hashOnlyCsaf('sha-512', app.artifacts![0]!.checksums![0]!.value),
+      ]);
+      expect([...findings.values()].flat().map((f) => `${f.vulnerability} ${f.matchedBy}`)).toEqual([
+        'CVE-2026-0001 hash',
+      ]);
+    },
+  );
 
   it('is null for bytes no parser accepts', async () => {
     expect(

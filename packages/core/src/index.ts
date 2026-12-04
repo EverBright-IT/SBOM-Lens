@@ -18,11 +18,16 @@ export type {
   ExternalRef,
   RawFields,
   Relationship,
+  ArtifactStatement,
+  CompositionStatement,
   SbomDocument,
   SbomElement,
   Serialization,
   SpecInfo,
+  VulnerabilityData,
 } from './model/document';
+export type { DependencyFact } from './analysis/dependencies';
+export { dependencyFacts } from './analysis/dependencies';
 
 export type { ParseResult, SourceInput } from './parse/parser';
 export { parseDocument } from './parse/parser';
@@ -152,11 +157,12 @@ export {
   PROFILE_SCHEMA_V3,
   PROFILE_SCHEMA_V4,
   PROFILE_SCHEMA_V5,
+  PROFILE_SCHEMA_V6,
 } from './profile/model';
 export type { ProfileValidation } from './profile/validate';
 export { sniffProfile, validateProfile } from './profile/validate';
 export type { CoverageStat, ProfileCheckResult, ProfileReport } from './profile/evaluate';
-export { evaluateProfile } from './profile/evaluate';
+export { coverageShare, evaluateProfile } from './profile/evaluate';
 export { NTIA_PROFILE } from './profile/ntia';
 export { BSI_TR_03183_PROFILE } from './profile/bsi';
 export { CISA_2026_PROFILE } from './profile/cisa2026';

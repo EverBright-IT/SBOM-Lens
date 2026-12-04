@@ -57,5 +57,9 @@
   ],
   "dependencies": [
     { "ref": "acme-web", "dependsOn": ["left-pad", "acme-thing", "acme-auth-subsystem"] }
+  ],
+  "compositions": [
+    { "bom-ref": "composition-web", "aggregate": "complete", "dependencies": ["acme-web"] },
+    { "bom-ref": "composition-thing", "aggregate": "unknown", "dependencies": ["acme-thing"] }
   ]
 }

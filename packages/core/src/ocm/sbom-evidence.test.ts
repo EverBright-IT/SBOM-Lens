@@ -4,7 +4,7 @@ import { readOcmBundle } from '../parse/ocm/bundle';
 import { acceptanceReport } from './report';
 import { analyzeDeliverySboms, analyzeSbom } from './sbom-analyze';
 import type { SbomEvidence } from './sbom-evidence';
-import { ntiaLabel, ntiaSummary, parseImageReference, sameRepository, sbomEvidence } from './sbom-evidence';
+import { bsiLabel, ntiaLabel, ntiaSummary, parseImageReference, sameRepository, sbomEvidence } from './sbom-evidence';
 import type { TestCv } from './test-sbom-delivery';
 import {
   blob,
@@ -377,6 +377,23 @@ describe('SBOM analysis', () => {
     const text = cdxImageSbom({ repository: 'team/worker', version: '2.0.0' });
     const analysis = await analyzeSbom({ fileName: 'w.cdx.json', bytes: new TextEncoder().encode(text) }, { now: NOW });
     expect(analysis.state === 'analyzed' && analysis.summary.spec).toBe('CycloneDX 1.6');
+  });
+
+  it('says the BSI approximation in one line, as the fact sheet and the report show it', async () => {
+    const spdx = await analyzeSbom(
+      { fileName: 'api.spdx.json', bytes: new TextEncoder().encode(spdxImageSbom({ repository: 'team/api', tag: '1.0.0', packages: [] })) },
+      { now: NOW },
+    );
+    expect(spdx.state === 'analyzed' && bsiLabel(spdx.summary.profiles.bsi)).toBe('format not accepted');
+    const cdx = await analyzeSbom(
+      { fileName: 'w.cdx.json', bytes: new TextEncoder().encode(cdxImageSbom({ repository: 'team/worker', version: '2.0.0' })) },
+      { now: NOW },
+    );
+    // Pinned so a change of the preset's gates shows here first. 0.30.0
+    // (TR-03183-2 round 2): "3 of 7" became "4 of 9" when the absence of
+    // vulnerability data and the three checks on the primary component
+    // joined and the document-wide dependency check left.
+    expect(cdx.state === 'analyzed' && bsiLabel(cdx.summary.profiles.bsi)).toBe('4 of 9');
   });
 
   it('reports bytes no parser accepts as unreadable instead of throwing', async () => {

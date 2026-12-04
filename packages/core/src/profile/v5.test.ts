@@ -74,7 +74,7 @@ describe('schema v5 validation', () => {
   });
 
   it('still rejects a newer schema id', () => {
-    const result = validateProfile({ schema: 'sbomlens-profile/v6', name: 'future', checks: [] });
+    const result = validateProfile({ schema: 'sbomlens-profile/v7', name: 'future', checks: [] });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors[0]).toContain('unsupported profile schema');
   });

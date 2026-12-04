@@ -3,6 +3,35 @@
 OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.0] - pre-release
+
+### Changed
+- **SBOM fact sheets follow the BSI TR-03183-2 checks of SBOM Lens
+  0.30.0.** The BSI line counts nine gated checks where it counted seven:
+  the dependencies, their completeness and the distribution licence gate
+  on the primary component, and the SBOM must carry no vulnerability
+  information. A fact sheet shows why a primary component is missing, and
+  a check that was not evaluated or has nothing to measure never shows a
+  percent.
+- **A VEX product hash also matches the hash of a package's distribution
+  artifact**, the form the package is delivered in (the first 16 per
+  package); package lists keep those hashes. Inherited from the shared
+  core.
+
+### Fixed
+- **Inherited from the shared core (SBOM Lens 0.30.0).** An SPDX 3 SBOM
+  shaped as TR-03183-2 prints it is bound and measured by the primary
+  component of its own Sbom, not by a component it references. A
+  CycloneDX SBOM in XML that repeats a top-level section keeps every
+  package, and a creator written as the TR prints it keeps its contact.
+
+### Security
+- **Inherited from the shared core (SBOM Lens 0.30.0).** A CycloneDX SBOM
+  nested a few thousand levels deep among a delivery's resources loads
+  instead of failing in the spec check, and in CycloneDX XML an element
+  named `__proto__` is read as data instead of changing how the reader
+  stores the element around it.
+
 ## [2.3.5] - pre-release
 
 ### Security

@@ -59,7 +59,8 @@
       "creationInfo": "_:creationinfo",
       "from": "https://acme.example/doc/platform3-1.0.0#pkg-platform",
       "relationshipType": "dependsOn",
-      "to": ["https://acme.example/doc/auth3-1.4.2#pkg-auth-service"]
+      "to": ["https://acme.example/doc/auth3-1.4.2#pkg-auth-service"],
+      "completeness": "complete"
     }
   ]
 }

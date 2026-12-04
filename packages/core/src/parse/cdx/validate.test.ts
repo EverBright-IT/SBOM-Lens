@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadFixture } from '../../test-fixtures';
+import { parseDocument } from '../parser';
 import { validateCdxStructure } from './validate';
 
 /**
@@ -116,5 +117,31 @@ describe('validateCdxStructure', () => {
   it('counter-proof: the shipped fixture produces no spec findings', () => {
     const root = JSON.parse(loadFixture('cdx/minimal.cdx.json')) as Record<string, unknown>;
     expect(validateCdxStructure(root)).toEqual([]);
+  });
+});
+
+describe('CycloneDX lint depth', () => {
+  it('stops where the parser stops and loads a BOM nested thousands of levels deep', () => {
+    // The text is written level by level: JSON.stringify recurses on Node 22
+    // and would overflow on this depth before the parser saw it.
+    const levels = 3000;
+    const leaf = JSON.stringify({ type: 'library', name: 'leaf', hashes: [{ alg: 'SHA-256', content: 'zz' }] });
+    let nested = '';
+    for (let level = levels - 1; level >= 0; level--) nested += `{"type":"library","name":"level-${level}","components":[`;
+    nested += leaf + ']}'.repeat(levels);
+    const head = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.6',
+      version: 1,
+      metadata: { component: { type: 'application', name: 'app', version: '1.0.0', hashes: [{ alg: 'SHA-256', content: 'not-a-digest' }] } },
+    });
+    const text = `${head.slice(0, -1)},"components":[${nested}]}`;
+    const { document, diagnostics } = parseDocument({ fileName: 'deep.cdx.json', text, sha1: '6'.repeat(40), byteSize: text.length });
+    expect(document).not.toBeNull();
+    expect(diagnostics.map((d) => d.code)).toContain('CDX_NESTING_CAPPED');
+    // Findings above the cap are still reported; the leaf below it is not visited.
+    const hashes = diagnostics.find((d) => d.code === 'CDX_SCHEMA_BAD_HASH')?.message ?? '';
+    expect(hashes).toContain('app');
+    expect(hashes).not.toContain('leaf');
   });
 });

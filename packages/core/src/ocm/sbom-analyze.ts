@@ -225,8 +225,8 @@ const EMPTY_RAW: RawFields = { kind: 'json', value: {} };
 
 /**
  * An SBOM document cut down to what the package views read: its package
- * elements, each with identity, version, supplier, licenses, checksums and
- * CPEs. Files
+ * elements, each with identity, version, supplier, licenses, checksums, the
+ * hashes of its distribution artifacts and CPEs. Files
  * (image scanners list thousands), the raw JSON and the relationships stay
  * behind; how many files were left out travels along.
  *
@@ -281,11 +281,23 @@ function slimElement(element: SbomElement): SbomElement {
     ...(element.supplier !== undefined ? { supplier: element.supplier } : {}),
     ...(element.licenseConcluded !== undefined ? { licenseConcluded: element.licenseConcluded } : {}),
     ...(element.licenseDeclared !== undefined ? { licenseDeclared: element.licenseDeclared } : {}),
-    // CSAF advisories may name a product by its file hash (TR-03191 4.4).
+    // CSAF advisories may name a product by its file hash (TR-03191 4.4):
+    // the package's own, or the hash of the form it is delivered in.
     ...(element.checksums && element.checksums.length > 0 ? { checksums: element.checksums } : {}),
+    ...distributionHashes(element),
     ...(cpes.length > 0 ? { externalRefs: cpes } : {}),
     raw: EMPTY_RAW,
   };
+}
+
+/** Only the hashes of the distribution artifacts travel: what a CSAF product hash can match (see matchVex). */
+function distributionHashes(element: SbomElement): Pick<SbomElement, 'artifacts'> {
+  const artifacts = (element.artifacts ?? []).flatMap((artifact) =>
+    artifact.role === 'distribution' && artifact.checksums && artifact.checksums.length > 0
+      ? [{ role: 'distribution' as const, checksums: artifact.checksums }]
+      : [],
+  );
+  return artifacts.length > 0 ? { artifacts } : {};
 }
 
 /**

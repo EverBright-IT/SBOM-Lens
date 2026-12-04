@@ -39,24 +39,121 @@ export function bomObjectFromXml(root: XmlElement): Record<string, unknown> | nu
         bom.metadata = readMetadata(child);
         break;
       case 'components':
-        bom.components = ownChildren(child).filter((c) => c.name === 'component').map(readComponent);
+        appendSection(bom, 'components', ownChildren(child).filter((c) => c.name === 'component').map(readComponent));
         break;
       case 'dependencies':
-        bom.dependencies = readDependencies(child);
+        appendSection(bom, 'dependencies', readDependencies(child));
         break;
       case 'externalReferences':
-        bom.externalReferences = readExternalReferences(child);
+        appendSection(bom, 'externalReferences', readExternalReferences(child));
         break;
       case 'properties':
-        bom.properties = readProperties(child);
+        appendSection(bom, 'properties', readProperties(child));
+        break;
+      case 'services':
+        appendSection(bom, 'services', readServices(child));
+        break;
+      case 'compositions':
+        appendSection(bom, 'compositions', readCompositionElements(child));
+        break;
+      case 'vulnerabilities':
+        appendSection(bom, 'vulnerabilities', readVulnerabilities(child));
         break;
       default:
-        // Anything else (services, compositions, vulnerabilities, ...) is
-        // converted generically so it stays visible in the source view.
-        bom[child.name] = generic(child);
+        // Anything else (compositions, vulnerabilities, ...) is converted
+        // generically so it stays visible in the source view.
+        setOwn(bom, child.name, generic(child));
     }
   }
   return bom;
+}
+
+/**
+ * A top-level list the schema allows once. A document that repeats it keeps
+ * every entry: the last section used to replace the others without a word,
+ * and a trailing empty <vulnerabilities/> read the BOM's vulnerability data
+ * as none. Two lists join; anything else cannot be joined and is kept in a
+ * form the mapper reads as unreadable, never as empty.
+ */
+function appendSection(bom: Record<string, unknown>, key: string, value: unknown): void {
+  if (!Object.hasOwn(bom, key)) {
+    setOwn(bom, key, value);
+    return;
+  }
+  const prior = bom[key];
+  setOwn(bom, key, Array.isArray(prior) && Array.isArray(value) ? [...prior, ...value] : { repeated: [prior, value] });
+}
+
+/**
+ * Element and attribute names come from the document. Assigned with
+ * `obj[name] = value`, an element named __proto__ sets the object's
+ * prototype instead of a key, and the JSON mapper then reads data the
+ * document never put there (a primary component, a serial number) through
+ * it; a repeated one made the generic conversion fail outright. Every key
+ * taken from the document is defined as an own property.
+ */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+/**
+ * `<vulnerabilities>` holding only `<vulnerability>` children becomes a list
+ * in the JSON shape (each entry in the generic form). Anything else in it,
+ * text or other elements, keeps the generic form, which the mapper reads as
+ * unreadable vulnerability data, never as none.
+ */
+function readVulnerabilities(el: XmlElement): unknown {
+  const children = ownChildren(el);
+  const clean = el.text === '' && children.every((c) => c.name === 'vulnerability');
+  return clean ? children.map((c) => generic(c)) : generic(el);
+}
+
+/**
+ * `<compositions><composition bom-ref=".."><aggregate>..</aggregate>
+ * <assemblies><assembly ref=".."/></assemblies><dependencies><dependency
+ * ref=".."/></dependencies></composition></compositions>` in the JSON shape,
+ * so both serializations reach the same reader (parse/cdx/compositions.ts).
+ */
+function readCompositionElements(el: XmlElement): Record<string, unknown>[] {
+  const refsOf = (list: XmlElement, item: string): string[] =>
+    ownChildren(list)
+      .filter((c) => c.name === item)
+      .map((c) => c.attrs.ref)
+      .filter((ref): ref is string => typeof ref === 'string' && ref !== '');
+  return ownChildren(el)
+    .filter((c) => c.name === 'composition')
+    .map((composition) => {
+      const out: Record<string, unknown> = {};
+      setIf(out, 'bom-ref', composition.attrs['bom-ref']);
+      for (const child of ownChildren(composition)) {
+        if (child.name === 'aggregate') setIf(out, 'aggregate', child.text);
+        else if (child.name === 'assemblies') out.assemblies = refsOf(child, 'assembly');
+        else if (child.name === 'dependencies') out.dependencies = refsOf(child, 'dependency');
+      }
+      return out;
+    });
+}
+
+/**
+ * `<services><service bom-ref="..">..<services>..</services></service></services>`
+ * in the JSON shape: a list of services, each with its nested services as a
+ * list. Services are not read as elements; their bom-refs are references the
+ * lint and the compositions reader must know. The rest of a service stays in
+ * its generic form for the source view.
+ */
+function readServices(el: XmlElement): Record<string, unknown>[] {
+  return ownChildren(el)
+    .filter((c) => c.name === 'service')
+    .map((service) => {
+      // A service may list its nested services in several blocks: they are
+      // one list, each block read once. The rest takes the generic form.
+      const isBlock = (c: XmlElement) => c.name === 'services' && (c.prefix ?? '') === (service.prefix ?? '');
+      const blocks = service.children.filter(isBlock);
+      const rest = generic({ ...service, children: service.children.filter((c) => !isBlock(c)) });
+      const value: Record<string, unknown> = isPlainObject(rest) ? rest : {};
+      if (blocks.length > 0) setOwn(value, 'services', blocks.flatMap((block) => readServices(block)));
+      return value;
+    });
 }
 
 function readMetadata(el: XmlElement): Record<string, unknown> {
@@ -87,9 +184,11 @@ function readMetadata(el: XmlElement): Record<string, unknown> {
           .map((a) => readNamed(a, ['name', 'email', 'phone']));
         break;
       case 'supplier':
+        out.supplier = readEntity(child);
+        break;
       case 'manufacturer':
       case 'manufacture':
-        out[child.name] = readEntity(child);
+        addEntity(out, child.name, readEntity(child));
         break;
       case 'lifecycles':
         out.lifecycles = ownChildren(child)
@@ -100,7 +199,7 @@ function readMetadata(el: XmlElement): Record<string, unknown> {
         out.properties = readProperties(child);
         break;
       default:
-        out[child.name] = generic(child);
+        setOwn(out, child.name, generic(child));
     }
   }
   return out;
@@ -113,8 +212,10 @@ function readComponent(el: XmlElement): Record<string, unknown> {
   for (const child of ownChildren(el)) {
     switch (child.name) {
       case 'supplier':
+        out.supplier = readEntity(child);
+        break;
       case 'manufacturer':
-        out[child.name] = readEntity(child);
+        addEntity(out, 'manufacturer', readEntity(child));
         break;
       case 'authors':
         // <authors><author><name>..</name></author></authors>, the 1.6 list
@@ -157,7 +258,7 @@ function readComponent(el: XmlElement): Record<string, unknown> {
         setIf(out, child.name, child.text);
         break;
       default:
-        out[child.name] = generic(child);
+        setOwn(out, child.name, generic(child));
     }
   }
   return out;
@@ -211,6 +312,18 @@ function readProperties(el: XmlElement): Record<string, unknown>[] {
   return ownChildren(el)
     .filter((c) => c.name === 'property')
     .map((p) => ({ name: p.attrs.name, value: p.text }));
+}
+
+/**
+ * A repeated `<manufacturer>` becomes a list, the shape TR-03183-2 appendix
+ * 8.2 prints for JSON, instead of the last one silently winning; the JSON
+ * mapper reads every entry and the lint names the list.
+ */
+function addEntity(out: Record<string, unknown>, key: 'manufacturer' | 'manufacture', entity: Record<string, unknown>): void {
+  const prior = out[key];
+  if (prior === undefined) out[key] = entity;
+  else if (Array.isArray(prior)) prior.push(entity);
+  else out[key] = [prior, entity];
 }
 
 /**
@@ -303,19 +416,19 @@ function readCryptoProperties(el: XmlElement): Record<string, unknown> {
     if (!isPlainObject(node)) return node;
     const result: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(node)) {
-      const item = listWrappers[key];
-      if (item !== undefined && isPlainObject(child) && item in child) {
+      const item = Object.hasOwn(listWrappers, key) ? listWrappers[key] : undefined;
+      if (item !== undefined && isPlainObject(child) && Object.hasOwn(child, item)) {
         const inner = child[item];
-        result[key] = (Array.isArray(inner) ? inner : [inner]).map(unwrap);
+        setOwn(result, key, (Array.isArray(inner) ? inner : [inner]).map(unwrap));
       } else if (repeated.has(key)) {
         const list = (Array.isArray(child) ? child : [child]).map(unwrap);
         // 1.6 XML spells the protocol references <cryptoRef>; the JSON field
         // (and the 1.7 deprecation) is cryptoRefArray.
-        result[key === 'cryptoRef' ? 'cryptoRefArray' : key] = list;
+        setOwn(result, key === 'cryptoRef' ? 'cryptoRefArray' : key, list);
       } else if (hashLike.has(key) && isPlainObject(child)) {
-        result[key] = { alg: child.alg, content: child['#text'] };
+        setOwn(result, key, { alg: child.alg, content: child['#text'] });
       } else {
-        result[key] = unwrap(child);
+        setOwn(result, key, unwrap(child));
       }
     }
     return result;
@@ -341,7 +454,12 @@ function readNamed(el: XmlElement, fields: string[]): Record<string, unknown> {
  * attributes as keys, repeated sibling names → array. Good enough for the
  * source view and for a later reader (e.g. cryptoProperties) to build on.
  */
-function generic(el: XmlElement): unknown {
+/**
+ * An element in a JSON-like shape: attributes and children as own keys, a
+ * repeated child as a list. `override` lets a caller map chosen children
+ * itself (nested services); it answers undefined for the rest.
+ */
+function generic(el: XmlElement, override?: (child: XmlElement) => unknown): unknown {
   const children = ownChildren(el);
   if (children.length === 0) {
     const attrs = attrsOf(el);
@@ -351,13 +469,13 @@ function generic(el: XmlElement): unknown {
   const counts = new Map<string, number>();
   for (const child of children) counts.set(child.name, (counts.get(child.name) ?? 0) + 1);
   for (const child of children) {
-    const value = generic(child);
+    const value = override?.(child) ?? generic(child);
     if ((counts.get(child.name) ?? 0) > 1) {
-      const list = (out[child.name] as unknown[] | undefined) ?? [];
-      list.push(value);
-      out[child.name] = list;
+      const prior = Object.hasOwn(out, child.name) ? out[child.name] : undefined;
+      if (Array.isArray(prior)) prior.push(value);
+      else setOwn(out, child.name, [value]);
     } else {
-      out[child.name] = value;
+      setOwn(out, child.name, value);
     }
   }
   return out;
@@ -372,7 +490,7 @@ function attrsOf(el: XmlElement): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(el.attrs)) {
     if (key === 'xmlns' || key.startsWith('xmlns:')) continue;
-    out[key] = value;
+    setOwn(out, key, value);
   }
   return out;
 }

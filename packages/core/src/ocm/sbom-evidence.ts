@@ -280,6 +280,17 @@ export function ntiaSummary(report: ProfileReport): NtiaSummary {
   };
 }
 
+/**
+ * The BSI TR-03183-2 approximation in one line: "format not accepted" when
+ * the format gate fails, else "4 of 4" over its gated checks. The fact sheet
+ * and the acceptance report both say it this way.
+ */
+export function bsiLabel(report: ProfileReport): string {
+  return report.results.some((r) => r.id === 'format-baseline' && !r.pass)
+    ? 'format not accepted'
+    : `${report.gatedPassed} of ${report.gatedPassed + report.gatedFailed}`;
+}
+
 /** "complete", or "document 4 of 4, supplier 64 %" naming the weakest field. */
 export function ntiaLabel(summary: NtiaSummary): string {
   if (summary.complete) return 'complete';

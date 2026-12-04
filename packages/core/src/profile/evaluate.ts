@@ -1,5 +1,7 @@
 import type { CryptoElementExt } from '../model/crypto';
-import type { SbomDocument, SbomElement } from '../model/document';
+import type { DependencyFact } from '../analysis/dependencies';
+import { dependencyFacts } from '../analysis/dependencies';
+import type { Checksum, SbomDocument, SbomElement, VulnerabilityData } from '../model/document';
 import { effectiveLicense, hasUniqueIdentifier, isDependencyRelationship } from '../model/document';
 import type { LicenseExpressionOptions } from '../parse/spec-lint';
 import { licenseIdsInExpression } from '../parse/spec-lint';
@@ -39,8 +41,17 @@ export interface ProfileCheckResult {
   coverage?: CoverageStat;
   /** v4: a boolean check the profile marked as a meter; reported, never gated. */
   informational?: boolean;
-  /** v5: a crypto-coverage meter; its total counts cryptographic assets, not packages. */
-  subject?: 'crypto';
+  /**
+   * What the total counts: v5 'crypto' (cryptographic assets, not
+   * packages), v6 'described' (the primary component).
+   */
+  subject?: 'crypto' | 'described';
+  /**
+   * v6, `subject: "described"`: why the primary component is missing or
+   * smaller than described (no primary, only files, ids that are no
+   * element). Fixed wording with counts, never text from the document.
+   */
+  subjectNote?: string;
 }
 
 export interface ProfileReport {
@@ -60,6 +71,21 @@ export interface ProfileReport {
   noneInScope: number;
 }
 
+/**
+ * The share a coverage result shows next to its counts: the percent, or why
+ * there is none. A check that was not evaluated, a primary component that
+ * is missing (0 of 0 fails there) and a meter with nothing in scope (0 of 0
+ * passes there) never show a percent: the first two would read as a
+ * measured 0 %, the last as a measured 100 %.
+ */
+export function coverageShare(result: ProfileCheckResult): string {
+  if (result.actual !== undefined) return 'not evaluated';
+  const coverage = result.coverage;
+  if (!coverage) return '';
+  if (coverage.total === 0) return result.subject === 'described' ? 'no primary' : 'none in scope';
+  return `${coverage.percent}%`;
+}
+
 type CryptoElement = SbomElement & { crypto: CryptoElementExt };
 
 const MS_PER_DAY = 86_400_000;
@@ -76,6 +102,7 @@ const ACTUAL_MAX = 120;
  */
 export const PATTERN_WORK_MAX = 200_000_000;
 const PATTERN_WORK_NOTE = 'not evaluated: the pattern work limit of one report was reached';
+const COMPLETENESS_UNREAD_NOTE = 'not evaluated: the compositions could not be read in full';
 
 /**
  * `ws` is unused by v1 checks but stays in the signature for future
@@ -99,6 +126,12 @@ export function evaluateProfile(
   const cryptoByRef: ReadonlyMap<string, CryptoElementExt> = new Map(cryptoElements.map((el) => [el.spdxId, el.crypto]));
   // One allowance of matching work for the whole report, shared by its checks.
   const work: PatternBudget = { remaining: opts?.patternWork ?? PATTERN_WORK_MAX };
+  // v6: the primary component, resolved once per report for every check on it.
+  let described: DescribedSubject | undefined;
+  const describedSubject = (): DescribedSubject => (described ??= resolveDescribed(loaded));
+  // v6: dependency statements and completeness per component, worked out
+  // once per document and read per component by lookup.
+  const context: PackageFieldContext = { dependencies: () => dependencyFacts(doc) };
   const stopped = (check: { pattern?: string }) => check.pattern !== undefined && work.exhausted === true;
 
   // Preconditions gate FIRST: a requirement source that only accepts a
@@ -123,11 +156,18 @@ export function evaluateProfile(
     const meter = 'informational' in check && check.informational ? { informational: true } : {};
     switch (check.type) {
       case 'document-field': {
-        const value = extractDocumentField(doc, check.field);
+        // v6: the absence check reads the parser's three-valued fact.
+        if (check.field === 'vulnerabilityData') {
+          return { id, label, kind: 'boolean', ...vulnerabilityAbsence(doc.vulnerabilityData), ...meter };
+        }
+        const value = extractDocumentField(loaded, check.field);
         const present = Array.isArray(value) ? value.length > 0 : Boolean(value);
         const pass = present && matchesModifiers(value, work, check.pattern, check.values);
         if (stopped(check)) return { id, label, kind: 'boolean', pass: false, actual: PATTERN_WORK_NOTE, ...meter };
-        return { id, label, kind: 'boolean', pass, actual: renderActual(value), ...meter };
+        // A primary named only by ids that are no element: say why it is missing.
+        const unresolved = check.field === 'describes' && !present ? doc.describes.length : 0;
+        const actual = unresolved > 0 ? unresolvedDescribesNote(unresolved) : renderActual(value);
+        return { id, label, kind: 'boolean', pass, actual, ...meter };
       }
       case 'relationships': {
         // Dependency statements only: a lone DESCRIBES, or the containment a
@@ -150,13 +190,32 @@ export function evaluateProfile(
       }
       case 'package-coverage': {
         // v5: a purpose filter scopes the meter; the total is what is in scope.
-        const scope = check.purposes ? packagesWithPurpose(packages, check.purposes) : packages;
+        // v6: subject "described" scopes it to the primary component; a
+        // described id that is no element counts as unsatisfied.
+        const primary = check.subject === 'described' ? describedSubject() : undefined;
+        const scope = primary ? primary.packages : check.purposes ? packagesWithPurpose(packages, check.purposes) : packages;
+        const subjectFields = primary ? { subject: 'described' as const, ...(primary.note ? { subjectNote: primary.note } : {}) } : {};
+        // Completeness read from part of the compositions would be a guess.
+        if (check.field === 'dependencyCompleteness' && doc.compositionsUnread !== undefined) {
+          const total = scope.length + (primary?.unresolved ?? 0);
+          return {
+            id,
+            label,
+            kind: 'coverage',
+            pass: false,
+            actual: COMPLETENESS_UNREAD_NOTE,
+            ...subjectFields,
+            coverage: { satisfied: 0, total, percent: 0, threshold: check.threshold },
+          };
+        }
         let satisfied = 0;
         for (const element of scope) {
           const value =
             check.field === 'checksum' && check.algorithms
-              ? hasChecksumAlgorithm(element, check.algorithms)
-              : extractPackageField(element, check.field);
+              ? hasChecksumAlgorithm(element.checksums, check.algorithms)
+              : check.field === 'deployableChecksum' && check.algorithms
+                ? hasChecksumAlgorithm(deployableChecksums(element), check.algorithms)
+                : extractPackageField(element, check.field, context);
           const present = typeof value === 'boolean' ? value : Boolean(value);
           if (
             present &&
@@ -166,16 +225,20 @@ export function evaluateProfile(
             satisfied++;
           }
         }
-        const total = scope.length;
-        const percent = total === 0 ? 100 : Math.round((satisfied / total) * 100);
+        const total = scope.length + (primary?.unresolved ?? 0);
+        // Nothing in scope passes a gate by construction, except for the
+        // primary component: a check on it never passes without one.
+        const percent = total === 0 ? (primary ? 0 : 100) : Math.round((satisfied / total) * 100);
         // Cross-multiplication: no float division decides a gate.
-        const pass = check.threshold === undefined || satisfied * 100 >= check.threshold * total;
+        const pass =
+          check.threshold === undefined || (primary !== undefined && total === 0 ? false : satisfied * 100 >= check.threshold * total);
         return {
           id,
           label,
           kind: 'coverage',
           pass: pass && !stopped(check),
           ...(stopped(check) ? { actual: PATTERN_WORK_NOTE } : {}),
+          ...subjectFields,
           coverage: { satisfied, total, percent, threshold: check.threshold },
         };
       }
@@ -223,7 +286,8 @@ export function evaluateProfile(
     if (!gated) informational++;
     else if (result.pass) gatedPassed++;
     else gatedFailed++;
-    if (result.coverage?.total === 0) noneInScope++;
+    // A missing primary component is not "nothing in scope": it says why.
+    if (result.coverage?.total === 0 && result.subject !== 'described') noneInScope++;
   }
 
   return {
@@ -321,10 +385,8 @@ function extractCryptoField(
 }
 
 /** Mirrors documentQuality's document block. */
-function extractDocumentField(
-  doc: LoadedDocument['document'],
-  field: DocumentField,
-): string | string[] | undefined {
+function extractDocumentField(loaded: LoadedDocument, field: DocumentField): string | string[] | undefined {
+  const doc = loaded.document;
   switch (field) {
     case 'name':
       return doc.name || undefined;
@@ -342,10 +404,73 @@ function extractDocumentField(
     case 'sbomType':
       return doc.sbomType;
     case 'describes':
-      return doc.describes;
+      // Only ids that are elements of this document: a describes may name an
+      // id the document never defines (SPDX 2 and 3 do not require it to
+      // resolve), and a primary that is not there is not declared.
+      return doc.describes.filter((spdxId) => loaded.indexes.elementBySpdxId.has(spdxId));
     case 'externalDocumentRefs':
       return doc.externalDocumentRefs.map((ref) => ref.uri);
+    case 'vulnerabilityData':
+      return undefined; // evaluated by the absence check, never as a value
   }
+}
+
+/** v6, `absent: true` on vulnerabilityData (TR-03183-2 3.1): passes on none, and only on none. */
+function vulnerabilityAbsence(data: VulnerabilityData | undefined): { pass: boolean; actual: string } {
+  if (data === undefined) return { pass: false, actual: 'not evaluated: this document type is not read for vulnerability data' };
+  switch (data.state) {
+    case 'none':
+      return { pass: true, actual: 'none' };
+    case 'present':
+      return { pass: false, actual: `${data.entries} vulnerability entr${data.entries === 1 ? 'y' : 'ies'}` };
+    case 'unreadable':
+      return { pass: false, actual: 'not evaluated: vulnerability data is present in a form that could not be read' };
+  }
+}
+
+interface DescribedSubject {
+  /** The described elements that are packages. */
+  packages: SbomElement[];
+  /** Described ids that are no element of the document. */
+  unresolved: number;
+  /** Why the primary is missing or smaller than described, when it is. */
+  note?: string;
+}
+
+/**
+ * v6, `subject: "described"`: the primary component, read off the
+ * document's described ids. Files are left out (a document may describe its
+ * LICENSE next to the package) and named; an id that is no element is a
+ * primary that states nothing.
+ */
+function resolveDescribed(loaded: LoadedDocument): DescribedSubject {
+  const doc = loaded.document;
+  const packages: SbomElement[] = [];
+  let files = 0;
+  let unresolved = 0;
+  for (const spdxId of new Set(doc.describes)) {
+    const index = loaded.indexes.elementBySpdxId.get(spdxId);
+    const element = index !== undefined ? doc.elements[index] : undefined;
+    if (element === undefined) unresolved++;
+    else if (element.kind === 'package') packages.push(element);
+    else files++;
+  }
+  const notes: string[] = [];
+  if (packages.length === 0 && files === 0 && unresolved === 0) notes.push('no primary component declared');
+  if (packages.length === 0 && files > 0) notes.push(`the document describes ${count(files, 'file element')} and no package`);
+  if (packages.length > 0 && files > 0) notes.push(`${count(files, 'described file element')} not counted`);
+  if (unresolved > 0) notes.push(unresolvedDescribesNote(unresolved));
+  return { packages, unresolved, ...(notes.length > 0 ? { note: notes.join('; ') } : {}) };
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+function unresolvedDescribesNote(count: number): string {
+  return count === 1
+    ? '1 described id is not an element of this document'
+    : `${count} described ids are not elements of this document`;
 }
 
 const EMPTYISH = new Set(['NOASSERTION', 'NONE']);
@@ -391,13 +516,77 @@ function licenseIdsSatisfied(
 }
 
 /** v2 `algorithms` modifier: only a checksum in the allow-list satisfies. */
-function hasChecksumAlgorithm(element: SbomElement, algorithms: string[]): boolean {
+function hasChecksumAlgorithm(checksums: readonly Checksum[] | undefined, algorithms: string[]): boolean {
   const allowed = new Set(algorithms.map(normalizeAlgorithm));
-  return (element.checksums ?? []).some((checksum) => allowed.has(normalizeAlgorithm(checksum.algorithm)));
+  return (checksums ?? []).some((checksum) => allowed.has(normalizeAlgorithm(checksum.algorithm)));
+}
+
+/**
+ * v6: hashes of the deployable form, where TR-03183-2 appendix 8.2 states
+ * them (the SPDX 3 distribution artifact, the CycloneDX distribution
+ * reference) and on the component itself.
+ */
+function deployableChecksums(element: SbomElement): Checksum[] {
+  const out = [...(element.checksums ?? [])];
+  for (const artifact of element.artifacts ?? []) if (artifact.role === 'distribution') out.push(...(artifact.checksums ?? []));
+  return out;
+}
+
+/** v6: the BSI properties (TR-03183-2 5.2.2, appendix 8.2 table 9) as their CycloneDX property names. */
+const BSI_PROPERTY = {
+  executable: /^bsi:component:executable$/i,
+  archive: /^bsi:component:archive$/i,
+  structured: /^bsi:component:structured$/i,
+} as const;
+
+/**
+ * v6: one BSI property of a component, in the CycloneDX vocabulary
+ * (executable / non-executable, archive / no archive, structured /
+ * unstructured). CycloneDX states it as a bsi:component property, SPDX 3 as
+ * software_additionalPurpose on the distribution artifact: `executable`,
+ * `archive`, `container` (structured) and `firmware` (unstructured). A
+ * missing executable or archive token says "no" only when the artifact
+ * carries the TR's marker comment; structured needs one of its two tokens,
+ * and both at once state nothing.
+ */
+function bsiProperty(element: SbomElement, kind: keyof typeof BSI_PROPERTY): string | undefined {
+  const stated = propertyValue(element, BSI_PROPERTY[kind])?.trim();
+  if (stated) return stated;
+  const artifacts = (element.artifacts ?? []).filter((artifact) => artifact.role === 'distribution');
+  const purposes = new Set(artifacts.flatMap((artifact) => (artifact.purposes ?? []).map((purpose) => purpose.toLowerCase())));
+  const marked = artifacts.some((artifact) => artifact.marked === true);
+  switch (kind) {
+    case 'executable':
+      return purposes.has('executable') ? 'executable' : marked ? 'non-executable' : undefined;
+    case 'archive':
+      return purposes.has('archive') ? 'archive' : marked ? 'no archive' : undefined;
+    case 'structured': {
+      const structured = purposes.has('container');
+      const unstructured = purposes.has('firmware');
+      return structured && !unstructured ? 'structured' : unstructured && !structured ? 'unstructured' : undefined;
+    }
+  }
+}
+
+/** v6: the URIs of a component's distribution or source artifacts, one per line. */
+function artifactLocators(element: SbomElement, role: 'distribution' | 'source'): string | undefined {
+  const locators = (element.artifacts ?? []).filter((artifact) => artifact.role === role).flatMap((artifact) => artifact.locators ?? []);
+  return locators.length > 0 ? locators.join('\n') : undefined;
+}
+
+/** v6: the security.txt URL (TR-03183-2 5.2.5): CycloneDX rfc-9116, SPDX 3 securityOther as table 12 maps it. */
+function securityTxt(element: SbomElement): string | undefined {
+  const urls = (element.externalRefs ?? []).filter((ref) => ref.type === 'rfc-9116' || ref.type === 'securityOther').map((ref) => ref.locator);
+  return urls.length > 0 ? urls.join('\n') : undefined;
 }
 
 function normalizeAlgorithm(algorithm: string): string {
   return algorithm.toUpperCase().replace(/-/g, '');
+}
+
+/** v6: what some package fields read beyond the element itself, computed once per report. */
+interface PackageFieldContext {
+  dependencies: () => ReadonlyMap<string, DependencyFact>;
 }
 
 /**
@@ -407,8 +596,33 @@ function normalizeAlgorithm(algorithm: string): string {
 function extractPackageField(
   element: SbomElement,
   field: PackageField,
+  context: PackageFieldContext,
 ): string | boolean | undefined {
   switch (field) {
+    // v6 (TR-03183-2 5.2.2): the component's dependencies are enumerated
+    // (the explicit none included), and the completeness the document
+    // states for that enumeration, every distinct value, never one folded.
+    case 'dependencies':
+      return context.dependencies().get(element.spdxId)?.stated ?? false;
+    case 'dependencyCompleteness': {
+      const values = context.dependencies().get(element.spdxId)?.completeness ?? [];
+      return values.length > 0 ? values.join(', ') : undefined;
+    }
+    // v6 (TR-03183-2 5.2.2, 5.2.4, 5.2.5): the deployable form and the source.
+    case 'deployableChecksum':
+      return deployableChecksums(element).length > 0;
+    case 'executableProperty':
+      return bsiProperty(element, 'executable');
+    case 'archiveProperty':
+      return bsiProperty(element, 'archive');
+    case 'structuredProperty':
+      return bsiProperty(element, 'structured');
+    case 'sourceUri':
+      return artifactLocators(element, 'source');
+    case 'deployableUri':
+      return artifactLocators(element, 'distribution');
+    case 'securityTxt':
+      return securityTxt(element);
     case 'version':
       return element.version;
     case 'supplier':
@@ -540,20 +754,32 @@ const BASELINE_LABEL: Record<ProfileSpecBaseline, string> = {
  * ("SPDX-3.x") cannot confirm the floor and fails closed; the spec lint
  * already reports the missing specVersion.
  */
+/**
+ * A released version number and nothing else: TR-03183-2 section 4 accepts
+ * only officially published format versions, so a pre-release or any other
+ * suffix (1.7-beta, 3.1-rc1), a padded or malformed number, and the parsers'
+ * fallbacks (SPDX-3.x, CycloneDX-unknown) never satisfy the baseline. A
+ * plain number the format has not published yet is not detected.
+ */
+const RELEASE_VERSION = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:\.(0|[1-9]\d{0,3}))?$/;
+
+function releaseVersion(version: string, prefix: string): [number, number, number] | undefined {
+  if (!version.startsWith(prefix)) return undefined;
+  const match = RELEASE_VERSION.exec(version.slice(prefix.length));
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)] : undefined;
+}
+
 function baselineSatisfied(token: ProfileSpecBaseline, doc: SbomDocument): boolean {
   if (token === 'spdx-3') {
     if (doc.spec.model !== 'spdx-3') return false;
-    const match = /^SPDX-(\d+)\.(\d+)(?:\.(\d+))?/.exec(doc.spec.version);
-    if (!match) return false;
-    const major = Number(match[1]);
-    const minor = Number(match[2]);
-    const patch = Number(match[3] ?? 0);
+    const version = releaseVersion(doc.spec.version, 'SPDX-');
+    if (!version) return false;
+    const [major, minor, patch] = version;
     return major > 3 || (major === 3 && (minor > 0 || patch >= 1));
   }
   if (doc.spec.model !== 'cyclonedx') return false;
-  const match = /^CycloneDX-(\d+)\.(\d+)/.exec(doc.spec.version);
-  if (!match) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
+  const version = releaseVersion(doc.spec.version, 'CycloneDX-');
+  if (!version) return false;
+  const [major, minor] = version;
   return major > 1 || (major === 1 && minor >= 6);
 }

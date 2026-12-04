@@ -45,11 +45,18 @@ function RelationshipRow({
 }) {
   const counterpart = direction === 'out' ? edge.to : edge.from;
   const { label, onClick } = describeCounterpart(ws, loaded, counterpart);
+  const relationship = loaded.document.relationships[edge.relIndex];
   // SPDX 3 LifecycleScopedRelationship: the phase the edge holds in.
-  const scope = loaded.document.relationships[edge.relIndex]?.scope;
+  const scope = relationship?.scope;
+  // SPDX 3: how complete the relationship says its list of targets is.
+  const completeness = relationship?.completeness;
+  const qualifiers = [scope, completeness && `completeness ${completeness}`].filter(Boolean);
 
   return (
-    <div className="flex items-baseline gap-2 text-[13px]" title={scope ? `${edge.type} (${scope})` : edge.type}>
+    <div
+      className="flex items-baseline gap-2 text-[13px]"
+      title={qualifiers.length > 0 ? `${edge.type} (${qualifiers.join(', ')})` : edge.type}
+    >
       <span className="w-8 shrink-0 text-[10px] tracking-wide text-slate-300 uppercase dark:text-slate-600">
         {direction === 'out' ? 'out' : 'in'}
       </span>
@@ -59,6 +66,14 @@ function RelationshipRow({
       {scope && (
         <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
           {scope}
+        </span>
+      )}
+      {completeness && (
+        <span
+          className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+          title="Relationship completeness"
+        >
+          {completeness}
         </span>
       )}
       {onClick ? (
@@ -84,7 +99,8 @@ function describeCounterpart(
   if (ref.kind === 'special') return { label: ref.value === 'NOASSERTION' ? '—' : 'NONE' };
 
   if (ref.kind === 'local') {
-    if (ref.spdxId === loaded.document.spdxId) return { label: `${loaded.document.name} (document)` };
+    if (ref.spdxId === loaded.document.spdxId)
+      return { label: `${loaded.document.name} (document)` };
     const index = loaded.indexes.elementBySpdxId.get(ref.spdxId);
     if (index === undefined) return { label: ref.spdxId };
     const element = loaded.document.elements[index]!;
@@ -100,8 +116,7 @@ function describeCounterpart(
     const target = ws.documents.get(resolution.targetDocId);
     if (target) {
       if (ref.spdxId && target.indexes.elementBySpdxId.has(ref.spdxId)) {
-        const element =
-          target.document.elements[target.indexes.elementBySpdxId.get(ref.spdxId)!]!;
+        const element = target.document.elements[target.indexes.elementBySpdxId.get(ref.spdxId)!]!;
         return {
           label: `${element.name} · ${target.document.name}`,
           onClick: () => revealElement(makeElementId(target.document.id, element.spdxId)),

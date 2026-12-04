@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadedFromText } from '../test-fixtures';
+import { hashOnlyCsaf, loadedFromText } from '../test-fixtures';
 import type { WorkspaceState } from '../workspace/workspace';
 import { addDocument, emptyWorkspace } from '../workspace/workspace';
 import { matchVex, parseOpenVex, purlMatchKey, sniffVex, vexCoverage, worstVexStatus } from './vex';
@@ -349,5 +349,38 @@ describe('OpenVEX reading gaps', () => {
     const ws = wsWith(['lib', '1.0.0', 'pkg:npm/lib@1.0.0']);
     const doc = parsed([statement(['PKG:npm/lib@1.0.0'])]);
     expect(findingsFor(ws, 'lib', matchVex(ws, [doc]))?.[0]?.status).toBe('not_affected');
+  });
+});
+
+describe('artifact hashes as match keys', () => {
+  // Five distribution references with four hashes each: twenty hashes of
+  // the deployable form, of which the first sixteen are match keys.
+  const hash = (artifact: number, entry: number) => `${artifact}${entry}`.padStart(128, '0');
+  const bom = JSON.stringify({
+    bomFormat: 'CycloneDX',
+    specVersion: '1.6',
+    version: 1,
+    metadata: {
+      component: {
+        type: 'application',
+        'bom-ref': 'app',
+        name: 'app',
+        version: '1.0.0',
+        externalReferences: Array.from({ length: 5 }, (_, artifact) => ({
+          type: 'distribution',
+          hashes: Array.from({ length: 4 }, (_, entry) => ({ alg: 'SHA-512', content: hash(artifact, entry) })),
+        })),
+      },
+    },
+  });
+  const matches = (value: string) => {
+    const ws = addDocument(emptyWorkspace, loadedFromText('app.cdx.json', bom)).workspace;
+    return [...matchVex(ws, [hashOnlyCsaf('sha-512', value)]).values()].flat().map((f) => f.matchedBy);
+  };
+
+  it('match by the first sixteen hashes of the deployable form, and by no later one', () => {
+    expect(matches(hash(0, 0))).toEqual(['hash']);
+    expect(matches(hash(3, 3))).toEqual(['hash']);
+    expect(matches(hash(4, 0))).toEqual([]);
   });
 });

@@ -41,6 +41,17 @@ export const PROFILE_SCHEMA_V4 = 'sbomlens-profile/v4';
  * the new check type is rejected outright by older engines.
  */
 export const PROFILE_SCHEMA_V5 = 'sbomlens-profile/v5';
+/**
+ * v6 = v5 plus checks on the primary component (`subject: "described"` on
+ * package coverage), the absence check on vulnerability data (`absent` on a
+ * document field), and the fields BSI TR-03183-2 places per component:
+ * dependency statement and completeness, the hash and URI of the
+ * deployable form, the BSI properties, the source code URI and the
+ * security.txt. An older engine would ignore `subject` and measure every
+ * package, and would read an absence check as a presence check, hence the
+ * id; this engine rejects both keys below v6.
+ */
+export const PROFILE_SCHEMA_V6 = 'sbomlens-profile/v6';
 
 /** Profiles larger than this are never sniffed or imported. */
 export const MAX_PROFILE_BYTES = 65536;
@@ -55,7 +66,9 @@ export type DocumentField =
   // v4
   | 'sbomType'
   | 'describes'
-  | 'externalDocumentRefs';
+  | 'externalDocumentRefs'
+  // v6, with `absent: true` only
+  | 'vulnerabilityData';
 
 export type PackageField =
   | 'version'
@@ -76,7 +89,17 @@ export type PackageField =
   | 'licenseConcluded'
   | 'properties'
   // v5
-  | 'description';
+  | 'description'
+  // v6
+  | 'dependencies'
+  | 'dependencyCompleteness'
+  | 'deployableChecksum'
+  | 'executableProperty'
+  | 'archiveProperty'
+  | 'structuredProperty'
+  | 'sourceUri'
+  | 'deployableUri'
+  | 'securityTxt';
 
 /** Fields that exist only from schema v4 on; the validator rejects them below it. */
 export const V4_DOCUMENT_FIELDS: readonly DocumentField[] = ['sbomType', 'describes', 'externalDocumentRefs'];
@@ -87,6 +110,19 @@ export const V4_PACKAGE_FIELDS: readonly PackageField[] = [
   'licenseDeclared',
   'licenseConcluded',
   'properties',
+];
+/** Fields that exist only from schema v6 on. */
+export const V6_DOCUMENT_FIELDS: readonly DocumentField[] = ['vulnerabilityData'];
+export const V6_PACKAGE_FIELDS: readonly PackageField[] = [
+  'dependencies',
+  'dependencyCompleteness',
+  'deployableChecksum',
+  'executableProperty',
+  'archiveProperty',
+  'structuredProperty',
+  'sourceUri',
+  'deployableUri',
+  'securityTxt',
 ];
 /** Fields that exist only from schema v5 on. */
 export const V5_PACKAGE_FIELDS: readonly PackageField[] = ['description'];
@@ -108,6 +144,13 @@ export const STRING_PACKAGE_FIELDS: readonly PackageField[] = [
   'licenseConcluded',
   'properties',
   'description',
+  'dependencyCompleteness',
+  'executableProperty',
+  'archiveProperty',
+  'structuredProperty',
+  'sourceUri',
+  'deployableUri',
+  'securityTxt',
 ];
 
 /** Licence fields that accept the v4 `licenseIds` / `allowDeprecated` modifiers. */
@@ -215,6 +258,13 @@ export type ProfileCheck =
         pattern?: string;
         /** Exact-match allow-list; combined with pattern via AND. */
         values?: string[];
+        /**
+         * v6, with `field: 'vulnerabilityData'` only: the check passes when
+         * the document carries none (TR-03183-2 3.1). Vulnerability data the
+         * parser could not read, or a document type it has no reader for,
+         * fails as not evaluated: absence is never assumed.
+         */
+        absent?: true;
       })
   | (CheckBase & Informational & { type: 'relationships'; minCount?: number })
   | (CheckBase & Informational & { type: 'created-recency'; maxAgeDays: number })
@@ -248,6 +298,14 @@ export type ProfileCheck =
        * scope; with none in scope it reads 0/0 and passes.
        */
       purposes?: string[];
+      /**
+       * v6: measure only the primary component, the packages the document
+       * describes. A described id that is no element counts as a primary
+       * that states nothing; described files are left out and named. With
+       * no primary declared the coverage is 0/0, and a gate fails instead
+       * of passing by construction. Not combined with `purposes`.
+       */
+      subject?: 'described';
     })
   | (CheckBase & {
       /**
@@ -298,7 +356,8 @@ export interface ComplianceProfile {
     | typeof PROFILE_SCHEMA_V2
     | typeof PROFILE_SCHEMA_V3
     | typeof PROFILE_SCHEMA_V4
-    | typeof PROFILE_SCHEMA_V5;
+    | typeof PROFILE_SCHEMA_V5
+    | typeof PROFILE_SCHEMA_V6;
   name: string;
   description?: string;
   /**

@@ -30,16 +30,27 @@ describe('BSI_TR_03183_PROFILE', () => {
     const result = validateProfile(BSI_TR_03183_PROFILE);
     expect(result.ok).toBe(true);
     expect(BSI_TR_03183_PROFILE.description).toContain('SPDX 3.0.1+');
-    expect(BSI_TR_03183_PROFILE.description).toContain('Not checkable');
+    expect(BSI_TR_03183_PROFILE.description).toContain('Not measured');
     // Every check names the clause it reads.
-    for (const check of BSI_TR_03183_PROFILE.checks) expect(check.label).toMatch(/\(5\.2\.[1-5]/);
+    for (const check of BSI_TR_03183_PROFILE.checks) expect(check.label).toMatch(/\((3\.1|5\.2\.[1-5])/);
   });
 
   it('gates exactly what the TR states without condition', () => {
     const gated = BSI_TR_03183_PROFILE.checks
       .filter((c) => (c.type === 'package-coverage' ? c.threshold !== undefined : !('informational' in c && c.informational)))
       .map((c) => c.id);
-    expect(gated).toEqual(['creators', 'created', 'relationships', 'pkg-version', 'pkg-creator', 'pkg-license']);
+    // E1: dependencies, their completeness and the distribution licence gate
+    // on the primary component (8.3) and are meters over all components.
+    expect(gated).toEqual([
+      'creators',
+      'created',
+      'no-vulnerabilities',
+      'pkg-version',
+      'pkg-creator',
+      'primary-dependencies',
+      'primary-completeness',
+      'primary-license',
+    ]);
   });
 
   it('passes the format baseline on CycloneDX 1.6 and fails it on 1.5', () => {
@@ -79,6 +90,33 @@ describe('BSI_TR_03183_PROFILE', () => {
     expect(byId(evaluateProfile(emptyWorkspace, next, BSI_TR_03183_PROFILE), 'format-baseline').pass).toBe(true);
   });
 
+  it('takes release version numbers only: a pre-release, a suffix or a malformed number fails (TR 4)', () => {
+    const cdx = (specVersion: string) =>
+      JSON.stringify({ bomFormat: 'CycloneDX', specVersion, version: 1, metadata: { component: { type: 'application', 'bom-ref': 'r', name: 'app' } } });
+    const baseline = (fileName: string, text: string) => byId(evaluateProfile(emptyWorkspace, loadedFromText(fileName, text), BSI_TR_03183_PROFILE), 'format-baseline');
+
+    for (const version of ['1.6', '1.7', '1.6.1', '2.0']) expect(baseline('ok.cdx.json', cdx(version)).pass, `CycloneDX ${version}`).toBe(true);
+    for (const version of ['1.7-beta', '1.6-SNAPSHOT', '1.6 ', '1.06', `${'9'.repeat(400)}.0`, '1.5']) {
+      expect(baseline('no.cdx.json', cdx(version)).pass, `CycloneDX ${version}`).toBe(false);
+    }
+    for (const version of ['3.0.1', '3.1', '3.1.0']) expect(baseline('ok.spdx3.json', spdx3Graph(version)).pass, `SPDX ${version}`).toBe(true);
+    for (const version of ['3.1-rc1', '3.0.1-draft', '3.0.0']) expect(baseline('no.spdx3.json', spdx3Graph(version)).pass, `SPDX ${version}`).toBe(false);
+
+    // Without a specVersion the version comes from the context URL; its
+    // path segment is taken whole, so a release candidate stays one.
+    const candidate = JSON.stringify({
+      '@context': 'https://spdx.org/rdf/3.1-rc1/spdx-context.jsonld',
+      '@graph': [
+        { type: 'CreationInfo', '@id': '_:ci', created: '2026-06-01T10:00:00Z' },
+        { type: 'SpdxDocument', spdxId: 'https://acme.example/doc/rc', creationInfo: '_:ci', name: 'rc' },
+        { type: 'software_Package', spdxId: 'https://acme.example/pkg/a', creationInfo: '_:ci', name: 'a' },
+      ],
+    });
+    const rc = baseline('rc.spdx3.json', candidate);
+    expect(rc.actual).toBe('SPDX-3.1-rc1');
+    expect(rc.pass).toBe(false);
+  });
+
   it('passes a document that carries every required field', () => {
     const loaded = loadedFromText(
       'full.spdx',
@@ -115,14 +153,18 @@ describe('BSI_TR_03183_PROFILE', () => {
       ].join('\n') + '\n',
     );
     const report = evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE);
-    // Every FIELD check passes; the only gated failure is the format
-    // baseline, because complete 2.x data is still not the TR's format.
-    expect(report.gatedFailed).toBe(1);
+    // Every field 2.x can carry passes; the gated failures are the format
+    // baseline, because complete 2.x data is still not the TR's format, and
+    // the completeness of the dependencies, which 2.x cannot state.
+    expect(report.gatedFailed).toBe(2);
     expect(byId(report, 'format-baseline').pass).toBe(false);
+    expect(byId(report, 'primary-completeness').pass).toBe(false);
     expect(byId(report, 'creators').pass).toBe(true);
-    expect(byId(report, 'relationships').pass).toBe(true);
+    expect(byId(report, 'no-vulnerabilities').pass).toBe(true);
+    expect(byId(report, 'primary-dependencies').pass).toBe(true);
+    expect(byId(report, 'primary-license').pass).toBe(true);
     expect(byId(report, 'pkg-creator').coverage).toMatchObject({ satisfied: 2, total: 2 });
-    expect(byId(report, 'pkg-license').coverage).toMatchObject({ satisfied: 2, total: 2 });
+    expect(byId(report, 'pkg-license').coverage).toMatchObject({ satisfied: 2, total: 2, threshold: undefined });
     // The library is a logical component without a file or a hash: the
     // meters say so without failing the document (3.2.2).
     expect(byId(report, 'pkg-filename').coverage).toMatchObject({ satisfied: 1, total: 2, threshold: undefined });
@@ -180,7 +222,7 @@ describe('BSI_TR_03183_PROFILE', () => {
     expect(byId(report, 'creators').pass).toBe(true);
   });
 
-  it('gates on a creator without contact, on a lone DESCRIBES, and on missing component creator and licence', () => {
+  it('gates on a creator without contact, on a lone DESCRIBES, on a missing component creator and primary licence', () => {
     const loaded = loadedFromText(
       'bare.spdx',
       [
@@ -203,16 +245,30 @@ describe('BSI_TR_03183_PROFILE', () => {
     );
     const report = evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE);
     expect(byId(report, 'creators').pass).toBe(false); // no email/URL
-    expect(byId(report, 'relationships').pass).toBe(false); // DESCRIBES enumerates no dependency
+    expect(byId(report, 'primary-dependencies').pass).toBe(false); // DESCRIBES enumerates no dependency
     // The supplier is not the creator the TR asks for (3.2.9, appendix 8.2).
     expect(byId(report, 'pkg-creator').pass).toBe(false);
-    expect(byId(report, 'pkg-license').pass).toBe(false);
+    expect(byId(report, 'primary-license').pass).toBe(false);
     expect(byId(report, 'pkg-version').pass).toBe(true);
     // Meters never gate.
-    for (const id of ['pkg-filename', 'pkg-checksum', 'pkg-executable', 'pkg-archive', 'pkg-structured', 'pkg-unique-id']) {
+    for (const id of [
+      'pkg-dependencies',
+      'pkg-completeness',
+      'pkg-license',
+      'pkg-filename',
+      'pkg-checksum',
+      'pkg-executable',
+      'pkg-archive',
+      'pkg-structured',
+      'pkg-unique-id',
+      'pkg-source-uri',
+      'pkg-deployable-uri',
+      'pkg-security-txt',
+    ]) {
       expect(byId(report, id).coverage?.threshold).toBeUndefined();
     }
-    expect(report.gatedFailed).toBe(5); // format baseline + creators + relationships + pkg-creator + pkg-license
+    // format baseline + creators + pkg-creator + the three primary gates
+    expect(report.gatedFailed).toBe(6);
   });
 
   it('reads the CycloneDX forms of appendix 8.2: manufacturer contacts, the filename property, identifiers', () => {
@@ -261,12 +317,14 @@ describe('BSI_TR_03183_PROFILE', () => {
           },
         ],
         dependencies: [{ ref: 'root', dependsOn: ['widget', 'docs'] }],
+        compositions: [{ aggregate: 'complete', dependencies: ['root'] }],
       }),
     );
     const report = evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE);
     expect(byId(report, 'format-baseline').pass).toBe(true);
     expect(byId(report, 'creators')).toMatchObject({ pass: true, actual: 'Organization: ACME Corp (security@acme.example)' });
-    expect(byId(report, 'relationships').pass).toBe(true);
+    expect(byId(report, 'primary-dependencies').pass).toBe(true);
+    expect(byId(report, 'primary-completeness')).toMatchObject({ pass: true, subject: 'described', coverage: { satisfied: 1, total: 1 } });
     expect(byId(report, 'pkg-creator').coverage).toMatchObject({ satisfied: 3, total: 3 });
     expect(byId(report, 'pkg-license').coverage).toMatchObject({ satisfied: 3, total: 3 });
     expect(byId(report, 'pkg-filename').coverage).toMatchObject({ satisfied: 1, total: 3 });
@@ -305,17 +363,109 @@ describe('BSI_TR_03183_PROFILE', () => {
         { type: 'simplelicensing_LicenseExpression', spdxId: 'https://acme.example/lic/mit', creationInfo: ci, simplelicensing_licenseExpression: 'MIT' },
         { type: 'Relationship', spdxId: 'https://acme.example/rel/lic', creationInfo: ci, from: 'https://acme.example/pkg/widget', relationshipType: 'hasConcludedLicense', to: ['https://acme.example/lic/mit'] },
         { type: 'Relationship', spdxId: 'https://acme.example/rel/dist', creationInfo: ci, from: 'https://acme.example/pkg/widget', relationshipType: 'hasDistributionArtifact', to: ['https://acme.example/file/widget-jar'] },
-        { type: 'Relationship', spdxId: 'https://acme.example/rel/contains', creationInfo: ci, from: 'https://acme.example/pkg/widget', relationshipType: 'contains', to: ['https://acme.example/file/widget-jar'] },
+        {
+          type: 'Relationship',
+          spdxId: 'https://acme.example/rel/contains',
+          creationInfo: ci,
+          from: 'https://acme.example/pkg/widget',
+          relationshipType: 'contains',
+          to: ['https://acme.example/file/widget-jar'],
+          completeness: 'complete',
+        },
       ],
     });
     const loaded = loadedFromText('widget.spdx3.json', graph);
     const report = evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE);
     expect(byId(report, 'format-baseline').pass).toBe(true);
     expect(byId(report, 'creators')).toMatchObject({ pass: true, actual: 'Organization: ACME Corp (security@acme.example)' });
-    expect(byId(report, 'relationships').pass).toBe(true);
+    expect(byId(report, 'primary-dependencies').pass).toBe(true);
+    expect(byId(report, 'primary-completeness').pass).toBe(true);
     expect(byId(report, 'pkg-creator').coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(byId(report, 'pkg-license').coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(byId(report, 'pkg-filename').coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(report.gatedFailed).toBe(0);
+  });
+
+  it('fails the primary completeness without a composition or a completeness statement, in both formats', () => {
+    const cdx = loadedFromText(
+      'nocomp.cdx.json',
+      JSON.stringify({
+        bomFormat: 'CycloneDX',
+        specVersion: '1.6',
+        version: 1,
+        metadata: { component: { type: 'application', 'bom-ref': 'root', name: 'app', version: '1.0.0' } },
+        dependencies: [{ ref: 'root', dependsOn: [] }],
+      }),
+    );
+    const cdxReport = evaluateProfile(emptyWorkspace, cdx, BSI_TR_03183_PROFILE);
+    expect(byId(cdxReport, 'primary-dependencies').pass).toBe(true); // the explicit none
+    expect(byId(cdxReport, 'primary-completeness')).toMatchObject({ pass: false, coverage: { satisfied: 0, total: 1 } });
+
+    const spdx3 = loadedFromText(
+      'nocomp.spdx3.json',
+      JSON.stringify({
+        '@context': 'https://spdx.org/rdf/3.0.1/spdx-context.jsonld',
+        '@graph': [
+          { type: 'CreationInfo', '@id': '_:ci', specVersion: '3.0.1', created: '2026-06-01T10:00:00Z' },
+          { type: 'SpdxDocument', spdxId: 'https://acme.example/doc/n', creationInfo: '_:ci', name: 'n', rootElement: ['https://acme.example/pkg/a'] },
+          { type: 'software_Package', spdxId: 'https://acme.example/pkg/a', creationInfo: '_:ci', name: 'a', software_packageVersion: '1' },
+          { type: 'software_Package', spdxId: 'https://acme.example/pkg/b', creationInfo: '_:ci', name: 'b', software_packageVersion: '1' },
+          { type: 'Relationship', spdxId: 'https://acme.example/rel/ab', creationInfo: '_:ci', from: 'https://acme.example/pkg/a', relationshipType: 'dependsOn', to: ['https://acme.example/pkg/b'] },
+        ],
+      }),
+    );
+    expect(byId(evaluateProfile(emptyWorkspace, spdx3, BSI_TR_03183_PROFILE), 'primary-completeness').pass).toBe(false);
+  });
+
+  it('counts nested components as enumerated dependencies of the primary component, as its label says', () => {
+    const loaded = loadedFromText(
+      'nested.cdx.json',
+      JSON.stringify({
+        bomFormat: 'CycloneDX',
+        specVersion: '1.6',
+        version: 1,
+        metadata: {
+          component: {
+            type: 'application',
+            'bom-ref': 'app',
+            name: 'app',
+            version: '1.0.0',
+            components: [{ type: 'library', 'bom-ref': 'lib', name: 'lib', version: '2.0.0' }],
+          },
+        },
+      }),
+    );
+    const primary = byId(evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE), 'primary-dependencies');
+    expect(primary.coverage).toMatchObject({ satisfied: 1, total: 1 });
+    expect(primary.label).toMatch(/dependencies\[\] or nested components/);
+  });
+
+  it('fails every primary gate with its reason when the document declares no primary component', () => {
+    const loaded = loadedFromText(
+      'noprimary.cdx.json',
+      JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', version: 1, components: [{ type: 'library', 'bom-ref': 'lib', name: 'lib', version: '1' }] }),
+    );
+    const report = evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE);
+    for (const id of ['primary-dependencies', 'primary-completeness', 'primary-license']) {
+      expect(byId(report, id), id).toMatchObject({ pass: false, subjectNote: 'no primary component declared', coverage: { total: 0 } });
+    }
+  });
+
+  it('fails the gate on vulnerability information in the SBOM (3.1)', () => {
+    const loaded = loadedFromText(
+      'vulns.cdx.json',
+      JSON.stringify({
+        bomFormat: 'CycloneDX',
+        specVersion: '1.6',
+        version: 1,
+        metadata: { component: { type: 'application', 'bom-ref': 'root', name: 'app', version: '1.0.0' } },
+        components: [{ type: 'library', 'bom-ref': 'lib', name: 'lib', version: '1' }],
+        vulnerabilities: [{ id: 'CVE-2026-0001' }],
+      }),
+    );
+    expect(byId(evaluateProfile(emptyWorkspace, loaded, BSI_TR_03183_PROFILE), 'no-vulnerabilities')).toMatchObject({
+      pass: false,
+      actual: '1 vulnerability entry',
+    });
   });
 });

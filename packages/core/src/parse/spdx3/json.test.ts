@@ -704,3 +704,249 @@ describe('SPDX 3 reading gaps', () => {
     expect(result.document?.spec.version).toBe('SPDX-3.0.1');
   });
 });
+
+describe('SPDX 3 primary component (TR-03183-2 appendix 8.2, tables 10 and 12)', () => {
+  const B = 'https://acme.example';
+  const ci = '_:ci';
+  const creation = { type: 'CreationInfo', '@id': ci, specVersion: '3.0.1', created: '2026-12-01T10:00:00Z' };
+  const pkg = (name: string) => ({ type: 'software_Package', spdxId: `${B}/pkg/${name}`, creationInfo: ci, name, software_packageVersion: '1.0.0' });
+  const sbom = (name: string, extra: Record<string, unknown> = {}) => ({ type: 'software_Sbom', spdxId: `${B}/sbom/${name}`, creationInfo: ci, ...extra });
+  const rel = (from: string, relationshipType: string, to: string[]) => ({
+    type: 'Relationship',
+    spdxId: `${B}/rel/${relationshipType}-${to.join('-').replace(/\W/g, '')}`,
+    creationInfo: ci,
+    from,
+    relationshipType,
+    to,
+  });
+  function parse3(nodes: Record<string, unknown>[]) {
+    const text = JSON.stringify({ '@context': 'https://spdx.org/rdf/3.0.1/spdx-context.jsonld', '@graph': [creation, ...nodes] });
+    const result = parseDocument({ fileName: 'primary.spdx3.json', text, sha1: 'e'.repeat(40), byteSize: text.length });
+    expect(result.document).not.toBeNull();
+    return result;
+  }
+  const codes = (diagnostics: { code: string }[]) => diagnostics.map((d) => d.code);
+
+  it('follows the document to its own Sbom and that Sbom to the primary, each written as a single value (table 10)', () => {
+    const { document, diagnostics } = parse3([
+      { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app', rootElement: `${B}/sbom/own` },
+      sbom('own', { rootElement: `${B}/pkg/app`, software_sbomType: ['build'] }),
+      pkg('app'),
+      pkg('lib'),
+      rel(`${B}/pkg/app`, 'dependsOn', [`${B}/pkg/lib`]),
+    ]);
+    expect(document!.describes).toEqual([`${B}/pkg/app`]);
+    expect(document!.sbomType).toBe('build');
+    // Read, and named: the SPDX 3.0.1 JSON schema expects rootElement as a list.
+    const shape = diagnostics.find((d) => d.code === 'SPDX3_SCHEMA_NONSTANDARD_SHAPE');
+    expect(shape?.message).toContain('rootElement');
+  });
+
+  it("keeps a referenced BOM's describes as an edge but never as this document's primary (table 12)", () => {
+    const { document, diagnostics } = parse3([
+      // The referenced BOM comes first in the graph; it must not be taken for the document's own.
+      sbom('ref', {
+        software_sbomType: ['design'],
+        externalRef: [{ type: 'ExternalRef', externalRefType: 'buildMeta', locator: 'https://acme.example/sboms/lib.spdx3.json' }],
+      }),
+      { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app', rootElement: [`${B}/sbom/own`] },
+      sbom('own', { rootElement: [`${B}/pkg/app`], software_sbomType: ['build'] }),
+      pkg('app'),
+      pkg('lib'),
+      rel(`${B}/pkg/app`, 'dependsOn', [`${B}/pkg/lib`]),
+      rel(`${B}/sbom/ref`, 'describes', [`${B}/pkg/lib`]),
+    ]);
+    expect(document!.describes).toEqual([`${B}/pkg/app`]);
+    expect(document!.sbomType).toBe('build');
+    expect(document!.relationships).toContainEqual(
+      expect.objectContaining({ type: 'DESCRIBES', from: { kind: 'local', spdxId: `${B}/sbom/ref` }, to: { kind: 'local', spdxId: `${B}/pkg/lib` } }),
+    );
+    const note = diagnostics.find((d) => d.code === 'SPDX3_DESCRIBES_NOT_ROOT');
+    expect(note?.severity).toBe('info');
+    expect(note?.message).toContain('1 describes statement');
+  });
+
+  it('still reads describes from the SpdxDocument itself, as every generator so far writes it', () => {
+    const { document, diagnostics } = parse3([
+      { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app' },
+      pkg('app'),
+      rel(`${B}/doc/app`, 'describes', [`${B}/pkg/app`]),
+    ]);
+    expect(document!.describes).toEqual([`${B}/pkg/app`]);
+    expect(codes(diagnostics)).not.toContain('SPDX3_DESCRIBES_NOT_ROOT');
+  });
+
+  it('reads the first of several Sboms when the document names none, and says so', () => {
+    const { document, diagnostics } = parse3([
+      { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app', rootElement: [`${B}/pkg/app`] },
+      sbom('one', { software_sbomType: ['build'] }),
+      sbom('two', { software_sbomType: ['deployed'] }),
+      pkg('app'),
+    ]);
+    expect(document!.describes).toEqual([`${B}/pkg/app`]);
+    expect(document!.sbomType).toBe('build');
+    expect(codes(diagnostics)).toContain('SPDX3_SBOM_AMBIGUOUS');
+  });
+
+  it('names no primary from a describes that comes from some other element', () => {
+    const { document, diagnostics } = parse3([
+      { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app' },
+      pkg('app'),
+      pkg('lib'),
+      rel(`${B}/pkg/app`, 'describes', [`${B}/pkg/lib`]),
+    ]);
+    expect(document!.describes).toEqual([]);
+    expect(codes(diagnostics)).toContain('SPDX3_DESCRIBES_NOT_ROOT');
+  });
+});
+
+describe('SPDX 3 terms spelled as TR-03183-2 appendix 8.2 prints them (read and named)', () => {
+  const B = 'https://acme.example';
+  const ci = '_:ci';
+  const creation = { type: 'CreationInfo', '@id': ci, specVersion: '3.0.1', created: '2026-12-01T10:00:00Z', createdBy: [`${B}/org/acme`] };
+  const doc = { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app', rootElement: [`${B}/pkg/app`] };
+  function parse3(nodes: Record<string, unknown>[]) {
+    const text = JSON.stringify({ '@context': 'https://spdx.org/rdf/3.0.1/spdx-context.jsonld', '@graph': [creation, doc, ...nodes] });
+    const result = parseDocument({ fileName: 'terms.spdx3.json', text, sha1: 'c'.repeat(40), byteSize: text.length });
+    expect(result.document).not.toBeNull();
+    return result;
+  }
+  const concluded = (to: string) => ({
+    type: 'Relationship',
+    spdxId: `${B}/rel/concluded`,
+    creationInfo: ci,
+    from: `${B}/pkg/app`,
+    relationshipType: 'hasConcludedLicense',
+    to: [to],
+  });
+
+  it('reads the creator contact, the purl and the licence, and names every spelling', () => {
+    const { document, diagnostics } = parse3([
+      {
+        type: 'Organization',
+        spdxId: `${B}/org/acme`,
+        creationInfo: ci,
+        name: 'ACME Corp',
+        externalIdentifers: [{ type: 'ExternalIdentifier', externalIdentifierType: 'email', identifier: 'sbom@acme.example' }],
+      },
+      {
+        type: 'software_Package',
+        spdxId: `${B}/pkg/app`,
+        creationInfo: ci,
+        name: 'app',
+        software_packageVersion: '1.0.0',
+        externalIdentifiers: [{ externalIdentifierType: 'packageURL', identifier: 'pkg:generic/acme/app@1.0.0' }],
+      },
+      { type: 'simpleLicensing_LicenseExpression', spdxId: `${B}/lic/apache`, creationInfo: ci, licenseExpression: 'Apache-2.0' },
+      concluded(`${B}/lic/apache`),
+    ]);
+    expect(document!.creators).toEqual(['Organization: ACME Corp (sbom@acme.example)']);
+    const app = document!.elements.find((e) => e.name === 'app')!;
+    expect(app.purl).toBe('pkg:generic/acme/app@1.0.0');
+    expect(app.licenseConcluded).toBe('Apache-2.0');
+    expect(diagnostics.map((d) => d.code)).not.toContain('SPDX3_ELEMENTS_SKIPPED');
+    expect(diagnostics.map((d) => d.code)).not.toContain('SPDX3_SCHEMA_BAD_LICENSE_EXPRESSION');
+    const terms = diagnostics.find((d) => d.code === 'SPDX3_SCHEMA_NONSTANDARD_TERM');
+    expect(terms?.message).toMatch(/^5 term\(s\)/);
+  });
+
+  it("reads only the format's key when both spellings are present, and names the other", () => {
+    const { document, diagnostics } = parse3([
+      {
+        type: 'Organization',
+        spdxId: `${B}/org/acme`,
+        creationInfo: ci,
+        name: 'ACME Corp',
+        externalIdentifier: [{ type: 'ExternalIdentifier', externalIdentifierType: 'email', identifier: 'sbom@acme.example' }],
+        externalIdentifers: [{ type: 'ExternalIdentifier', externalIdentifierType: 'email', identifier: 'other@acme.example' }],
+      },
+      { type: 'software_Package', spdxId: `${B}/pkg/app`, creationInfo: ci, name: 'app', software_packageVersion: '1.0.0' },
+    ]);
+    expect(document!.creators).toEqual(['Organization: ACME Corp (sbom@acme.example)']);
+    expect(diagnostics.find((d) => d.code === 'SPDX3_SCHEMA_NONSTANDARD_TERM')?.message).toContain('not read');
+  });
+
+  it('reads a licence expression given under both keys with different values as unreadable', () => {
+    const { document, diagnostics } = parse3([
+      { type: 'software_Package', spdxId: `${B}/pkg/app`, creationInfo: ci, name: 'app', software_packageVersion: '1.0.0' },
+      {
+        type: 'simplelicensing_LicenseExpression',
+        spdxId: `${B}/lic/both`,
+        creationInfo: ci,
+        simplelicensing_licenseExpression: 'MIT',
+        licenseExpression: 'Apache-2.0',
+      },
+      concluded(`${B}/lic/both`),
+    ]);
+    expect(document!.elements.find((e) => e.name === 'app')!.licenseConcluded).toBeUndefined();
+    expect(diagnostics.map((d) => d.code)).toContain('SPDX3_LICENSE_NOT_MAPPED');
+  });
+
+  it('names nothing in a document that spells every term as the format does', () => {
+    const { diagnostics } = parse3([
+      {
+        type: 'Organization',
+        spdxId: `${B}/org/acme`,
+        creationInfo: ci,
+        name: 'ACME Corp',
+        externalIdentifier: [{ type: 'ExternalIdentifier', externalIdentifierType: 'email', identifier: 'sbom@acme.example' }],
+      },
+      {
+        type: 'software_Package',
+        spdxId: `${B}/pkg/app`,
+        creationInfo: ci,
+        name: 'app',
+        software_packageVersion: '1.0.0',
+        externalIdentifier: [{ type: 'ExternalIdentifier', externalIdentifierType: 'packageUrl', identifier: 'pkg:generic/acme/app@1.0.0' }],
+      },
+    ]);
+    expect(diagnostics.map((d) => d.code)).not.toContain('SPDX3_SCHEMA_NONSTANDARD_TERM');
+  });
+});
+
+describe('SPDX 3 relationship completeness (TR-03183-2 5.2.2, table 9)', () => {
+  const B = 'https://acme.example';
+  const ci = '_:ci';
+  const creation = { type: 'CreationInfo', '@id': ci, specVersion: '3.0.1', created: '2026-12-01T10:00:00Z' };
+  const doc = { type: 'SpdxDocument', spdxId: `${B}/doc/app`, creationInfo: ci, name: 'app', rootElement: [`${B}/pkg/app`] };
+  const pkg = (name: string) => ({ type: 'software_Package', spdxId: `${B}/pkg/${name}`, creationInfo: ci, name, software_packageVersion: '1.0.0' });
+  const dependsOn = (from: string, to: string, completeness?: unknown) => ({
+    type: 'Relationship',
+    spdxId: `${B}/rel/${from}-${to}`,
+    creationInfo: ci,
+    from: `${B}/pkg/${from}`,
+    relationshipType: 'dependsOn',
+    to: [`${B}/pkg/${to}`],
+    ...(completeness !== undefined ? { completeness } : {}),
+  });
+  function parse3(nodes: Record<string, unknown>[]) {
+    const text = JSON.stringify({ '@context': 'https://spdx.org/rdf/3.0.1/spdx-context.jsonld', '@graph': [creation, doc, ...nodes] });
+    return parseDocument({ fileName: 'completeness.spdx3.json', text, sha1: 'b'.repeat(40), byteSize: text.length });
+  }
+
+  it('carries the completeness of each relationship, as a short term or an IRI', () => {
+    const { document, diagnostics } = parse3([
+      pkg('app'),
+      pkg('lib'),
+      pkg('tool'),
+      pkg('none'),
+      dependsOn('app', 'lib', 'complete'),
+      dependsOn('app', 'tool', 'https://spdx.org/rdf/3.0.1/terms/Core/RelationshipCompleteness/incomplete'),
+      dependsOn('lib', 'none'),
+    ]);
+    const byTarget = new Map(
+      document!.relationships.map((r) => [r.to.kind === 'local' ? r.to.spdxId.split('/').pop() : '', r.completeness]),
+    );
+    expect(byTarget.get('lib')).toBe('complete');
+    expect(byTarget.get('tool')).toBe('incomplete');
+    expect(byTarget.get('none')).toBeUndefined();
+    expect(diagnostics.map((d) => d.code)).not.toContain('SPDX3_SCHEMA_BAD_COMPLETENESS');
+  });
+
+  it('names a completeness outside the vocabulary and keeps it verbatim', () => {
+    const { document, diagnostics } = parse3([pkg('app'), pkg('lib'), pkg('x'), dependsOn('app', 'lib', 'partial'), dependsOn('app', 'x', 'constructor')]);
+    expect(document!.relationships.map((r) => r.completeness)).toEqual(['partial', 'constructor']);
+    const finding = diagnostics.find((d) => d.code === 'SPDX3_SCHEMA_BAD_COMPLETENESS');
+    expect(finding?.message).toMatch(/^2 relationship\(s\)/);
+  });
+});

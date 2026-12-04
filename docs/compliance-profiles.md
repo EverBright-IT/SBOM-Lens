@@ -9,7 +9,7 @@ Markdown export; nothing else in the app changes.
 Profiles are pure data. There is no code execution, and license checks stay
 field-level (presence, patterns): SBOM Lens does not do legal interpretation.
 
-## Format (`sbomlens-profile/v1` to `v5`)
+## Format (`sbomlens-profile/v1` to `v6`)
 
 ```json
 {
@@ -35,10 +35,10 @@ field-level (presence, patterns): SBOM Lens does not do legal interpretation.
 
 | Type | Checks | Fields |
 | --- | --- | --- |
-| `document-field` | the field is present (and matches the modifiers) | `name`, `namespace`, `created`, `creators`, `dataLicense`, `comment`; v4: `sbomType`, `describes`, `externalDocumentRefs` |
+| `document-field` | the field is present (and matches the modifiers); v6: with `absent: true`, the field is absent | `name`, `namespace`, `created`, `creators`, `dataLicense`, `comment`; v4: `sbomType`, `describes`, `externalDocumentRefs`; v6: `vulnerabilityData` (only with `absent: true`) |
 | `relationships` | the document states at least `minCount` (default 1) dependency relationships (`DEPENDS_ON`, `CONTAINS` and their variants; a lone `DESCRIBES`, or the containment derived from a flat CycloneDX list, does not count) | - |
 | `created-recency` | `created` parses and is at most `maxAgeDays` old (boundary inclusive) | - |
-| `package-coverage` | the share of packages satisfying the field (and modifiers) reaches `threshold` % | `version`, `supplier`, `purl`, `uniqueId`, `checksum`, `license`, `downloadLocation`, `purpose`, `copyright`, `originator`; v4: `fileName`, `supportLevel`, `validUntil`, `licenseDeclared`, `licenseConcluded`, `properties`; v5: `description` |
+| `package-coverage` | the share of packages satisfying the field (and modifiers) reaches `threshold` %; v6: with `subject: "described"`, over the primary component only | `version`, `supplier`, `purl`, `uniqueId`, `checksum`, `license`, `downloadLocation`, `purpose`, `copyright`, `originator`; v4: `fileName`, `supportLevel`, `validUntil`, `licenseDeclared`, `licenseConcluded`, `properties`; v5: `description`; v6: `dependencies`, `dependencyCompleteness`, `deployableChecksum`, `executableProperty`, `archiveProperty`, `structuredProperty`, `sourceUri`, `deployableUri`, `securityTxt` |
 | `crypto-coverage` | v5: the share of cryptographic assets in scope (CycloneDX `cryptoProperties`, filtered by `assetTypes`, `primitives`, `families`) satisfying the field (and modifiers) reaches `threshold` % | `name`, `assetType`, `primitive`, `family`, `parameterSet`, `curve`, `mode`, `padding`, `executionEnvironment`, `securityLevel`, `certificateSubject`, `certificateIssuer`, `certificateValidity`, `certificateState`, `certificateSignature`, `materialState`, `materialExpiration`, `materialSecuredBy`, `protocolVersion`, `cipherSuites`, `related`, `oid` |
 
 ### Modifiers and semantics
@@ -97,7 +97,8 @@ field-level (presence, patterns): SBOM Lens does not do legal interpretation.
   (security@acme.example)`. A pattern meant for both formats makes the
   prefix optional, as the example above does.
 - Documents without packages pass coverage checks vacuously (and the Quality
-  section stays hidden, as before).
+  section stays hidden, as before). The one exception is a v6 check on the
+  primary component, which never passes on 0 of 0 (see below).
 
 ### Schema v2: checksum algorithms
 
@@ -137,6 +138,12 @@ The same fail-closed reasoning applies as for v2: an older engine would
 ignore `requires` and silently under-check, so the field demands the `v3`
 schema id. v3 includes everything from v2.
 
+Only released version numbers satisfy a baseline. A pre-release or any
+other suffix (`1.7-beta`, `3.1-rc1`), a padded or malformed number, and a
+version the parser could not read (`SPDX-3.x`) fail it, because the
+requirement sources accept only published versions. A plain number the
+format has not published yet is not detected.
+
 ### Schema v4: lifecycle and licensing fields, informational checks
 
 `sbomlens-profile/v4` adds what the 2026 requirement sources ask for and
@@ -158,7 +165,9 @@ the earlier fields could not express:
   run without flags, so anchor a name with `(^|\n)`).
 - **Document fields** `sbomType` (SPDX 3 sbomType or the first CycloneDX
   lifecycle phase; absent in SPDX 2.x), `describes` (a primary component
-  is declared), `externalDocumentRefs` (other SBOMs are referenced).
+  is declared: only an id that is an element of the document counts, a
+  described id that names nothing does not), `externalDocumentRefs`
+  (other SBOMs are referenced).
 - **`informational: true`** on `document-field`, `relationships` and
   `created-recency`: the check reports pass or fail but never counts as a
   gate. Before v4 every boolean check gated by construction; guidance
@@ -235,6 +244,88 @@ silently. v4 includes everything from v3.
 An older engine would drop `purposes` and measure every package where the
 author meant a subset, hence the id. v5 includes everything from v4.
 
+### Schema v6: primary component, absence check, the deployable form
+
+`sbomlens-profile/v6` adds what BSI TR-03183-2 asks of the primary
+component, of the document and of each component beyond the earlier
+fields:
+
+- **`subject: "described"`** on `package-coverage`: the check runs over the
+  primary component only, what the document describes (SPDX 2 `DESCRIBES`,
+  in SPDX 3 the root element of the document's own `software_Sbom`, in
+  CycloneDX `metadata.component`). Only described ids that are elements of
+  the document count, and a described file is left out. Unlike every other
+  coverage check, 0 of 0 does not pass here: with no primary component,
+  with only files described, or with a described id that names nothing, a
+  gated check fails at 0 % and the report says why in a fixed note with
+  counts, never in text from the document. Without `threshold` the check is
+  a meter and shows the note. Not combined with `purposes`.
+- **`absent: true`** on `document-field` with the new field
+  **`vulnerabilityData`**: passes when the document carries no
+  vulnerability information (CycloneDX `vulnerabilities`, the nodes and
+  relationships of the SPDX 3 security profile), fails when it carries
+  entries, and fails when that place holds something that could not be
+  read: an absence check passes only on a document read in full. SPDX 2
+  has no such place and always reads as none. `absent` is accepted on this
+  field only, and this field only with `absent`.
+- **Package fields**:
+  - `dependencies`: the document enumerates the component's dependencies.
+    A dependency relationship (`DEPENDS_ON`, `CONTAINS` and their
+    variants, which CycloneDX `dependencies[]` entries and nested
+    components map onto) counts for the end whose dependencies it states:
+    the source of `DEPENDS_ON`, the target of `DEPENDENCY_OF` and the other
+    reverse types. The explicit "none" counts (in CycloneDX a missing or
+    empty `dependsOn`); an edge to `NOASSERTION`, an edge the parser
+    derives and a target that is not in the document do not. That makes it
+    stricter than the document-level `relationships` check.
+  - `dependencyCompleteness`: the completeness the document states for
+    that enumeration, every distinct value, joined by a comma. SPDX 3
+    carries it on each relationship (`completeness`), and a component has
+    one only when every relationship enumerating its dependencies carries a
+    value. CycloneDX carries it in `compositions`, and every composition
+    that names the component counts, except `not_specified`. When the
+    compositions could not be read in full, the check is not evaluated and
+    fails. Takes `pattern` and `values`.
+  - `deployableChecksum`: a hash of the deployable form, on the component
+    itself or on its distribution artifact (the hashes of a CycloneDX
+    `distribution` reference, the artifact an SPDX 3 package names with
+    `hasDistributionArtifact`). Takes `algorithms`, like `checksum`.
+  - `executableProperty`, `archiveProperty`, `structuredProperty`: the
+    three BSI properties. CycloneDX states them as the properties
+    `bsi:component:executable`, `bsi:component:archive` and
+    `bsi:component:structured`; SPDX 3 as `software_additionalPurpose` on
+    the distribution artifact (`executable`, `archive`, `container` for
+    structured, `firmware` for unstructured). A missing `executable` or
+    `archive` reads as non-executable or no archive only when the artifact
+    carries the comment the TR prescribes for this use of the purposes.
+    Take `pattern` and `values`.
+  - `sourceUri` and `deployableUri`: the locations of the source and of
+    the deployable form (CycloneDX `source-distribution` and
+    `distribution` references, the locators of the SPDX 3 artifacts), one
+    per line.
+  - `securityTxt`: the URL of the security.txt (CycloneDX `rfc-9116`
+    reference, SPDX 3 `securityOther` external reference).
+
+The relationships and compositions behind `dependencies` and
+`dependencyCompleteness` are worked out once per report, so a check over a
+large document reads them per component by lookup.
+
+```json
+{ "schema": "sbomlens-profile/v6", "name": "primary component and deployable hashes",
+  "checks": [
+    { "type": "document-field", "field": "vulnerabilityData", "absent": true },
+    { "type": "package-coverage", "field": "dependencies", "subject": "described", "threshold": 100 },
+    { "type": "package-coverage", "field": "deployableChecksum", "algorithms": ["SHA512"] } ] }
+```
+
+Every new key demands the `v6` id and is rejected on check types it does
+not apply to, because an engine that ignores unknown keys would measure
+something else: without `subject` it would measure every package where the
+author meant the primary component, without `absent` it would read
+presence where the author meant absence. **An SBOM Lens before 0.30.0
+therefore rejects a v6 profile outright** with an error, instead of
+evaluating half of it. v6 includes everything from v5.
+
 ### Validation is fail-closed
 
 An unknown check type or field rejects the **whole** profile with a list of
@@ -297,14 +388,18 @@ component essentials for component descriptors), the dropdown offers:
   check, with one note: the **Coverage** element explicitly accepts
   linking to separate SBOM documents, which is what the workspace
   resolves and reports as a cascade.
-- **[BSI TR-03183-2 licence fields (6.1)](https://www.bsi.bund.de/dok/TR-03183)** (schema v4): the
+- **[BSI TR-03183-2 licence fields (6.1)](https://www.bsi.bund.de/dok/TR-03183)**: the
   licence data fields the TR lists per component, stated as section 6.1
-  demands and mapped as the TR's appendix 8.2 maps them. The distribution
-  licence (5.2.2, required: SPDX 3 `hasConcludedLicense`, CycloneDX licence
-  acknowledged as `concluded`, model field `licenseConcluded`) is **gated
-  at 100 %** and must be an SPDX identifier or expression whose identifiers
-  are on the SPDX License List or are `LicenseRef-...` (the TR names the
-  ScanCode LicenseDB, `LicenseRef-scancode-*`, as the fallback); the
+  demands and mapped as the TR's appendix 8.2 maps them (schema v6). The
+  distribution licence (5.2.2, required: SPDX 3 `hasConcludedLicense`,
+  CycloneDX licence acknowledged as `concluded`, model field
+  `licenseConcluded`) is **gated at 100 % on the primary component**, which
+  every SBOM describes in full (8.3), and a meter over all components,
+  because the TR does not require it of identified and referenced
+  components (3.2.4, 3.2.5); it must be an SPDX identifier or expression
+  whose identifiers are on the SPDX License List or are `LicenseRef-...`
+  (the TR names the ScanCode LicenseDB, `LicenseRef-scancode-*`, as the
+  fallback); the
   original licence (5.2.4, required where it exists: `hasDeclaredLicense`,
   acknowledgement `declared`, model field `licenseDeclared`) is a meter
   under the same identifier rule; the effective licence (5.2.5, optional)
@@ -316,7 +411,8 @@ component essentials for component descriptors), the dropdown offers:
   form, a relationship of type `other` with the comment
   `hasEffectiveLicense`, is not read). A CycloneDX
   licence entry without acknowledgement counts as declared, so a BOM that
-  omits the acknowledgement the mapping names fails the distribution gate.
+  omits the acknowledgement the mapping names fails the distribution gate
+  on its primary component.
   Deprecated identifiers still count as identifiers; NOASSERTION and NONE
   count as absent; a licence text in place of an identifier is the
   expression grammar lint's finding, not this profile's. The TR format
@@ -396,39 +492,59 @@ component essentials for component descriptors), the dropdown offers:
   recommendation, nothing more; an unmatched asset is outside the cited
   table and nothing more is said about it, and nothing gates except the
   format baseline.
-- **[BSI TR-03183-2 field coverage (approximation)](https://www.bsi.bund.de/dok/TR-03183)**: the machine-checkable
-  field requirements of BSI TR-03183 part 2 v2.1.0 (2025-08-20), mapped the
-  way its appendix 8.2 maps them onto SPDX 3.0.1 and CycloneDX 1.6, every
-  check labelled with the clause it reads. Gated, because the TR states them
-  without condition: the SBOM creator with contact (5.2.1, 8.1.8: email or
-  URL on a Person or Organization creator; SPDX 3 `createdBy` agent with an
-  `email` or `urlScheme` external identifier, CycloneDX
-  `metadata.manufacturer` contact), the timestamp, dependencies enumerated
-  (5.2.2: `contains` or `dependsOn` relationships, CycloneDX
-  `dependencies[]` or nested components), and per component the version,
-  the creator with contact (5.2.2: SPDX 3 `originatedBy`, CycloneDX
-  `manufacturer`, read from the `originator` field, not the supplier) and
-  the distribution licence (5.2.2: the concluded licence). Meters, because
-  3.2.1 omits what a component's assembly cannot provide and 3.2.2 exempts
-  logical components: the filename (SPDX 3 `hasDistributionArtifact` file
-  name, CycloneDX property `bsi:component:filename`), the **SHA-512** hash
-  (the algorithm is enforced via the v2 `algorithms` modifier), the
-  executable, archive and structured properties (CycloneDX taxonomy form
-  only), unique identifiers where they exist (5.2.4) and the SBOM-URI
-  (5.2.3). The TR accepts only SPDX 3.0.1 or later or CycloneDX 1.6 or
-  later as formats, and the profile enforces that baseline as a leading
+- **[BSI TR-03183-2 field coverage (approximation)](https://www.bsi.bund.de/dok/TR-03183)** (schema v6): the
+  machine-checkable field requirements of BSI TR-03183 part 2 v2.1.0
+  (2025-08-20), mapped the way its appendix 8.2 maps them onto SPDX 3.0.1
+  and CycloneDX 1.6, every check labelled with the clause it reads.
+  The TR accepts only SPDX 3.0.1 or later or CycloneDX 1.6 or later, in
+  released versions, and the profile enforces that baseline as a leading
   **gated check** (via the v3 `requires` precondition, which accepts a list
-  of baselines): an SPDX 2.x, SPDX 3.0.0 or CycloneDX 1.5 document visibly
-  fails the format-baseline check instead of looking conformant, while its
-  field checks still show what data is present.
+  of baselines): an SPDX 2.x, SPDX 3.0.0, CycloneDX 1.5 or pre-release
+  document visibly fails the format-baseline check instead of looking
+  conformant, while its field checks still show what data is present.
+
+  Gated, because the TR states them without condition:
+  - the SBOM creator with contact (5.2.1, 8.1.8: email or URL on a Person
+    or Organization creator; SPDX 3 `createdBy` agent with an `email` or
+    `urlScheme` external identifier, CycloneDX `metadata.manufacturer`
+    contact) and the timestamp;
+  - no vulnerability information in the SBOM (3.1, the v6 absence check:
+    a document whose vulnerability data could not be read fails too);
+  - on every component the version and the creator with contact (5.2.2:
+    SPDX 3 `originatedBy`, CycloneDX `manufacturer`, read from the
+    `originator` field, not the supplier), which the TR requires of
+    identified and referenced components too (3.2.4, 3.2.5);
+  - on the primary component, which every SBOM describes in full (8.3):
+    the dependencies enumerated, the completeness of that enumeration, and
+    the distribution licence (the concluded licence).
+
+  Meters:
+  - the dependencies, their completeness and the distribution licence over
+    all components, because the TR does not require them of identified and
+    referenced components and the profile cannot tell those classes apart;
+  - the filename (SPDX 3 `hasDistributionArtifact` file name, CycloneDX
+    property `bsi:component:filename`) and the **SHA-512** hash of the
+    deployable form, on the distribution artifact or reference or on the
+    component (3.2.1 and 3.2.2 exempt what an assembly cannot provide and
+    logical components);
+  - the executable, archive and structured properties, in both formats;
+  - unique identifiers, the source code URI and the URI of the deployable
+    form, where they exist (5.2.4);
+  - the security.txt (5.2.5, optional) and the SBOM-URI (5.2.3).
+
+  A document that declares no primary component fails the three primary
+  gates, and the report says why. Before 0.30.0 the dependency check was a
+  document-level gate and the distribution licence a gate over every
+  component; both now gate on the primary component and are measured over
+  all.
   It stays labelled an *approximation*: the profile verifies field
-  coverage, not the full TR.
-  What the engine cannot check (the completeness indication for
-  dependencies, source and deployable URIs, the SPDX 3 form of the three
-  properties, hashes stated on the distribution artifact, security.txt) is
-  listed in the profile's own description, which the report shows under
-  *What this profile checks* and the Markdown export carries as a
-  blockquote, together with a link to the requirement source.
+  coverage, not the full TR. What it does not measure (the hash of the
+  source code and the effective licence, both optional; whether a plain
+  numeric format version has been published; CycloneDX components of type
+  `file`, which are not counted as components) is listed in the profile's
+  own description, which the report shows under *What this profile
+  checks* and the Markdown export carries as a blockquote, together with a
+  link to the requirement source.
 
 Builtin presets are code, not stored data: they cannot be removed, and the
 selection persists per product.

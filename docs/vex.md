@@ -80,8 +80,9 @@ id. SBOM Lens resolves that indirection before matching:
   the common case in BSI-CERT advisories. purl stays preferred when both are
   present. Products carrying **file hashes** in the
   `product_identification_helper` match against the checksums of the loaded
-  elements, which is the link BSI TR-03191 section 4.4 asks for and works
-  when no purl exists at all.
+  packages and the hashes of their distribution artifacts (the deployable
+  form BSI TR-03183-2 asks an SBOM to hash), which is the link BSI TR-03191
+  section 4.4 asks for and works when no purl exists at all.
 - The base and informational profiles carry no vulnerabilities; they load
   as documents with no statements, so an advisory folder loads whole.
 
@@ -125,7 +126,9 @@ owns that.
   `identifiers.purl`/`.cpe23`/`.cpe22`; or the hashes of a CSAF
   `product_identification_helper`) and `subcomponents` against each
   element's purl, its SECURITY `cpe22Type`/`cpe23Type` external references
-  and, for packages, its checksums. A finding says which key matched
+  and, for packages, its checksums and the first 16 hashes of its
+  distribution artifacts (a CycloneDX `distribution` reference, an SPDX 3
+  `hasDistributionArtifact`). A finding says which key matched
   (`matchedBy`: purl, cpe or hash); a product reachable through several
   keys yields one finding, attributed to the first of purl, CPE, hash.
   Elements with none of these never match.
@@ -186,10 +189,11 @@ covered).
   no NIST-style wildcard evaluation, no version ranges, no update/edition
   comparison; a CPE the normalisation cannot pin to a concrete
   vendor+product stays unmatched rather than guessed. A hash matches only
-  the package whose checksum is byte-identical (files are not matched by
-  hash: a product hash names a delivered artifact, and every file with the
-  same bytes would otherwise carry the statement); there is no version
-  dimension to widen.
+  the package whose checksum, or the hash of whose distribution artifact,
+  is byte-identical (files are not matched by hash: a product hash names a
+  delivered artifact, and every file with the same bytes would otherwise
+  carry the statement; a source archive is not what was delivered and does
+  not match either); there is no version dimension to widen.
 - **Annotations reach only the products they name.** A CSAF remediation or
   flag without `product_ids` or `group_ids` is a schema violation (mandatory
   tests 6.1.29 and 6.1.32), reported as such, and applied to nobody; a

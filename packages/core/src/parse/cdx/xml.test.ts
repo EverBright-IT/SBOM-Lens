@@ -152,3 +152,113 @@ describe('CycloneDX XML inventory nested under the subject', () => {
     expect(document!.elements.map((e) => e.name)).toEqual(['app', 'lib']);
   });
 });
+
+describe('CycloneDX XML with a repeated manufacturer', () => {
+  it('reads every <manufacturer> instead of the last one, and names the list', () => {
+    const text =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1"><metadata>' +
+      '<manufacturer><name>ACME Corp</name><url>https://acme.example</url></manufacturer>' +
+      '<manufacturer><name>ACME Labs</name><contact><email>labs@acme.example</email></contact></manufacturer>' +
+      '<component type="application" bom-ref="app"><name>app</name><version>1.0.0</version>' +
+      '<manufacturer><name>ACME Engineering</name><url>https://acme.example</url></manufacturer></component></metadata></bom>';
+    const { document, diagnostics } = parseDocument({ fileName: 'm.cdx.xml', text, sha1: '3'.repeat(40), byteSize: text.length });
+    expect(document!.creators).toEqual(['Organization: ACME Corp (https://acme.example)', 'Organization: ACME Labs (labs@acme.example)']);
+    expect(document!.elements[0]!.originator).toBe('ACME Engineering (https://acme.example)');
+    expect(diagnostics.find((d) => d.code === 'CDX_SCHEMA_NONSTANDARD_SHAPE')?.message).toContain('metadata.manufacturer: a list');
+  });
+});
+
+describe('CycloneDX XML element names from the document', () => {
+  const head = '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1">';
+  const meta = '<metadata><component type="application" bom-ref="app"><name>app</name><version>1.0.0</version></component></metadata>';
+  const parseXml = (body: string) => {
+    const text = `${head}${meta}${body}</bom>`;
+    return parseDocument({ fileName: 'proto.cdx.xml', text, sha1: '4'.repeat(40), byteSize: text.length });
+  };
+
+  it('keeps an element named __proto__ an own key, so it cannot smuggle a primary or a serial number in', () => {
+    // No metadata and no serialNumber of its own: both would otherwise be
+    // read through the prototype the __proto__ element set.
+    const text =
+      `${head}<__proto__><metadata><component type="application" bom-ref="ghost"><name>ghost</name></component></metadata>` +
+      '<serialNumber>urn:uuid:11111111-2222-3333-4444-555555555555</serialNumber></__proto__></bom>';
+    const { document } = parseDocument({ fileName: 'proto.cdx.xml', text, sha1: '4'.repeat(40), byteSize: text.length });
+    expect(document!.elements.map((e) => e.name)).toEqual([]);
+    expect(document!.namespace ?? '').not.toContain('11111111-2222');
+  });
+
+  it('reads a repeated __proto__ element inside an unknown section without failing', () => {
+    const { document } = parseXml('<annotations><__proto__><text>a</text></__proto__><__proto__><text>b</text></__proto__></annotations>');
+    expect(document).not.toBeNull();
+  });
+
+  it('keeps __proto__ an own key inside cryptographic properties too', () => {
+    const { document } = parseXml(
+      '<components><component type="cryptographic-asset" bom-ref="alg"><name>alg</name><cryptoProperties><assetType>algorithm</assetType>' +
+        '<__proto__><algorithmProperties><primitive>hash</primitive></algorithmProperties></__proto__></cryptoProperties></component></components>',
+    );
+    const alg = document!.elements.find((e) => e.name === 'alg')!;
+    expect(alg.crypto?.assetType).toBe('algorithm');
+    expect(alg.crypto?.algorithm).toBeUndefined();
+  });
+});
+
+describe('CycloneDX services and bom-refs', () => {
+  it('counts a service bom-ref that repeats a component bom-ref as a duplicate, in JSON and XML', () => {
+    const json = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.6',
+      version: 1,
+      metadata: { component: { type: 'application', 'bom-ref': 'app', name: 'app', version: '1.0.0' } },
+      services: [{ 'bom-ref': 'api', name: 'api', services: [{ 'bom-ref': 'app', name: 'nested' }] }],
+    });
+    const xml =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1"><metadata><component type="application" bom-ref="app">' +
+      '<name>app</name><version>1.0.0</version></component></metadata><services><service bom-ref="api"><name>api</name><services>' +
+      '<service bom-ref="app"><name>nested</name></service></services></service></services></bom>';
+    for (const [fileName, text] of [['s.cdx.json', json], ['s.cdx.xml', xml]] as const) {
+      const { diagnostics } = parseDocument({ fileName, text, sha1: '5'.repeat(40), byteSize: text.length });
+      expect(diagnostics.find((d) => d.code === 'CDX_SCHEMA_DUPLICATE_BOM_REF')?.message, fileName).toContain('app');
+    }
+  });
+});
+
+describe('CycloneDX XML sections that repeat', () => {
+  const xml = (body: string) =>
+    `<?xml version="1.0" encoding="UTF-8"?>\n<bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1">\n<metadata><component type="application" bom-ref="app"><name>app</name><version>1.0.0</version></component></metadata>\n${body}\n</bom>`;
+  const parseXml = (body: string) => {
+    const text = xml(body);
+    return parseDocument({ fileName: 'repeat.cdx.xml', text, sha1: '7'.repeat(40), byteSize: text.length });
+  };
+
+  it('keeps every entry of a top-level section given twice, so vulnerability data is never read as none', () => {
+    const { document } = parseXml(
+      [
+        '<components><component type="library" bom-ref="a"><name>a</name></component></components>',
+        '<components><component type="library" bom-ref="b"><name>b</name></component></components>',
+        '<vulnerabilities><vulnerability bom-ref="v1"><id>CVE-2026-0001</id></vulnerability></vulnerabilities>',
+        '<vulnerabilities/>',
+        '<compositions><composition><aggregate>complete</aggregate><assemblies><assembly ref="a"/></assemblies></composition></compositions>',
+        '<compositions><composition><aggregate>unknown</aggregate><assemblies><assembly ref="b"/></assemblies></composition></compositions>',
+      ].join('\n'),
+    );
+    expect(document!.elements.map((e) => e.name).sort()).toEqual(['a', 'app', 'b']);
+    expect(document!.vulnerabilityData).toEqual({ state: 'present', entries: 1 });
+    expect(document!.compositions!.map((c) => c.aggregate)).toEqual(['complete', 'unknown']);
+  });
+
+  it('reads all nested services of a service that lists them in two blocks', () => {
+    const { diagnostics } = parseXml(
+      [
+        '<services><service bom-ref="api"><name>api</name>',
+        '<services><service bom-ref="inner-1"><name>inner-1</name></service></services>',
+        '<services><service bom-ref="inner-2"><name>inner-2</name></service><service bom-ref="inner-1"><name>again</name></service></services>',
+        '</service></services>',
+        '<compositions><composition><aggregate>complete</aggregate><dependencies><dependency ref="inner-2"/></dependencies></composition></compositions>',
+      ].join('\n'),
+    );
+    const codes = diagnostics.map((d) => d.code);
+    expect(codes).not.toContain('CDX_SCHEMA_COMPOSITION_DANGLING_REF');
+    expect(diagnostics.find((d) => d.code === 'CDX_SCHEMA_DUPLICATE_BOM_REF')?.message).toContain('inner-1');
+  });
+});

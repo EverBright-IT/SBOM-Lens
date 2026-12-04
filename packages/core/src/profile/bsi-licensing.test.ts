@@ -47,9 +47,12 @@ describe('BSI_LICENSING_PROFILE', () => {
     expect(results[0]!.pass).toBe(false);
   });
 
-  it('gates the distribution licence and meters the original and effective ones', () => {
+  it('gates the distribution licence of the primary component, and meters it over all with the original and effective ones', () => {
     const check = (id: string) => BSI_LICENSING_PROFILE.checks.find((c) => c.id === id)!;
-    expect(check('distribution-licence')).toMatchObject({ field: 'licenseConcluded', threshold: 100 });
+    // E1, as in the field preset: the primary component is described in full (8.3).
+    expect(check('primary-distribution-licence')).toMatchObject({ field: 'licenseConcluded', threshold: 100, subject: 'described' });
+    expect(check('distribution-licence')).toMatchObject({ field: 'licenseConcluded' });
+    expect(check('distribution-licence')).not.toHaveProperty('threshold');
     expect(check('original-licence')).toMatchObject({ field: 'licenseDeclared' });
     expect(check('original-licence')).not.toHaveProperty('threshold');
     expect(check('effective-licence')).toMatchObject({ field: 'properties' });
@@ -119,21 +122,38 @@ describe('BSI_LICENSING_PROFILE', () => {
     expect(byId(doc, 'effective-licence').coverage).toMatchObject({ satisfied: 0, total: 1 });
   });
 
-  it('fails the gate on a document where one component lacks a distribution licence', () => {
-    const doc = loadedFromText(
+  const delivery = (primaryLicensed: boolean) =>
+    loadedFromText(
       'l.cdx.json',
       JSON.stringify({
         bomFormat: 'CycloneDX',
         specVersion: '1.6',
         version: 1,
+        metadata: {
+          component: {
+            type: 'application',
+            'bom-ref': 'app',
+            name: 'app',
+            ...(primaryLicensed ? { licenses: [{ license: { id: 'Apache-2.0' }, acknowledgement: 'concluded' }] } : {}),
+          },
+        },
         components: [
           { type: 'library', 'bom-ref': 'a', name: 'a', licenses: [{ license: { id: 'MIT' }, acknowledgement: 'concluded' }] },
           { type: 'library', 'bom-ref': 'b', name: 'b' },
         ],
       }),
     );
-    const r = report(doc);
-    expect(r.results.find((x) => x.id === 'distribution-licence')).toMatchObject({ pass: false });
-    expect(r.gatedFailed).toBeGreaterThan(0);
+
+  it('meters, and does not gate, a component other than the primary that lacks a distribution licence', () => {
+    const r = report(delivery(true));
+    expect(r.results.find((x) => x.id === 'primary-distribution-licence')).toMatchObject({ pass: true });
+    expect(r.results.find((x) => x.id === 'distribution-licence')).toMatchObject({ pass: true, coverage: { satisfied: 2, total: 3 } });
+    expect(r.gatedFailed).toBe(0);
+  });
+
+  it('fails the gate when the primary component lacks a distribution licence', () => {
+    const r = report(delivery(false));
+    expect(r.results.find((x) => x.id === 'primary-distribution-licence')).toMatchObject({ pass: false });
+    expect(r.gatedFailed).toBe(1);
   });
 });

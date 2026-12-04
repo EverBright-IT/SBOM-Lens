@@ -1,4 +1,5 @@
 import type {
+  ArtifactStatement,
   Checksum,
   ExternalDocumentRef,
   ExternalRef,
@@ -6,6 +7,7 @@ import type {
   SbomDocument,
   SbomElement,
   SpecInfo,
+  VulnerabilityData,
 } from '../../model/document';
 import type { CryptoElementExt, CryptoRelatedAsset } from '../../model/crypto';
 import type { Diagnostic } from '../../model/diagnostics';
@@ -13,8 +15,10 @@ import { diag } from '../../model/diagnostics';
 import { makeDocumentId, makeElementId } from '../../model/ids';
 import { asArray, asRecordArray, asString, asStringArray, isRecord } from '../../util/narrow';
 import type { ParseResult, SourceInput } from '../parser';
+import { ARTIFACTS_PER_ELEMENT, HASH_VALUE_MAX, HASHES_PER_ARTIFACT } from '../artifact-limits';
+import { COMPOSITION_LIMITS, readCompositions } from './compositions';
+import { CDX_MAX_NESTING } from './limits';
 import { validateCdxStructure } from './validate';
-import { cdxListLength } from './vex-shape';
 
 /**
  * CycloneDX 1.x JSON → document model. Additive next to the SPDX parsers,
@@ -34,12 +38,6 @@ import { cdxListLength } from './vex-shape';
  * separate until it can rebase onto this shared core.
  */
 
-/**
- * Assembly nesting is capped so a malformed or hostile BOM cannot overflow
- * the stack. Breadth deliberately is not capped - the SPDX parsers accept
- * arbitrarily many elements too, and the worker keeps parsing off-thread.
- */
-const MAX_NESTING = 64;
 
 const PURPOSE_BY_TYPE: Record<string, string> = {
   application: 'APPLICATION',
@@ -84,6 +82,10 @@ export function parseCdxJson(
   const relationships: Relationship[] = [];
   const usedIds: IdPool = { used: new Set<string>(), next: new Map<string, number>() };
   const idByBomRef = new Map<string, string>();
+  /** bom-refs more than one component carries: a composition naming one attaches to neither. */
+  const ambiguousBomRefs = new Set<string>();
+  /** bom-refs on what is not read as a component (services, tools, components without a name). */
+  const otherBomRefs = new Set<string>();
 
   // BOM-Links: urn:cdx:<uuid>/<version>[#bom-ref] → external document refs,
   // deduped by target URN; the fragment addresses an element over there.
@@ -120,8 +122,9 @@ export function parseCdxJson(
 
   let nestingCapped = false;
   let assetsWithoutProperties = 0;
+  const artifactsCapped = { hit: false };
   const addComponent = (node: Record<string, unknown>, parentSpdxId?: string, depth = 0, derived = false): void => {
-    if (depth > MAX_NESTING) {
+    if (depth > CDX_MAX_NESTING) {
       nestingCapped = true;
       return; // a malformed or hostile BOM must not overflow the worker stack
     }
@@ -130,6 +133,8 @@ export function parseCdxJson(
       diagnostics.push(
         diag('warning', 'CDX_COMPONENT_MALFORMED', 'A component without a name was skipped.'),
       );
+      const skippedRef = asString(node['bom-ref']);
+      if (skippedRef) otherBomRefs.add(skippedRef);
       return;
     }
     const bomRef = asString(node['bom-ref']);
@@ -140,7 +145,10 @@ export function parseCdxJson(
     // only for components without a bom-ref; duplicate bom-refs are
     // spec-invalid and get a suffix.
     const spdxId = bomRef ? uniqueRaw(bomRef, usedIds) : uniqueId(`SPDXRef-${name}`, usedIds);
-    if (bomRef) idByBomRef.set(bomRef, spdxId);
+    if (bomRef) {
+      if (idByBomRef.has(bomRef)) ambiguousBomRefs.add(bomRef);
+      idByBomRef.set(bomRef, spdxId);
+    }
     const type = asString(node.type)?.toLowerCase() ?? '';
     const isFile = type === 'file';
     elements.push({
@@ -157,7 +165,9 @@ export function parseCdxJson(
       // creator), else the authors list (1.6, each with an email when
       // stated), else the single author string (1.5 and earlier). This is
       // the "producer" the CISA 2026 and G7 elements ask for.
-      originator: entityWithContact(node.manufacturer) ?? entityNames(node.authors) ?? asString(node.author),
+      // TR-03183-2 appendix 8.2 prints the manufacturer as a list (table 9);
+      // its entries are joined like the authors are.
+      originator: joined(entitiesWithContact(node.manufacturer)) ?? entityNames(node.authors) ?? asString(node.author),
       copyright: asString(node.copyright),
       licenseDeclared: licenseParts(node.licenses, 'declared'),
       licenseConcluded: licenseParts(node.licenses, 'concluded'),
@@ -165,6 +175,7 @@ export function parseCdxJson(
       description: asString(node.description),
       checksums: readHashes(node.hashes),
       externalRefs: readExternalRefs(node),
+      artifacts: readArtifacts(node, artifactsCapped),
       properties: readProperties(node.properties),
       ...(isRecord(node.cryptoProperties) ? { crypto: readCryptoProperties(node.cryptoProperties) } : {}),
       raw: { kind: 'json', value: node },
@@ -215,7 +226,8 @@ export function parseCdxJson(
   // of the graph (TR-03183-2 appendix 8.2 requires it). It becomes DEPENDS_ON
   // NONE, the SPDX idiom for the same fact: once per component, and never for
   // a component that names targets in another entry of its own. Targets that
-  // merely fail to resolve do not count as none.
+  // merely fail to resolve do not count as none, and neither does a
+  // dependsOn that is present but no list of bom-refs: it states nothing.
   const refsWithTargets = new Set<string>();
   for (const dep of dependencyEntries) {
     const ref = asString(dep.ref);
@@ -223,6 +235,7 @@ export function parseCdxJson(
   }
   const statedNone = new Set<string>();
   let unmappedDeps = 0;
+  let unreadableDeps = 0;
   for (const dep of dependencyEntries) {
     const fromRef = asString(dep.ref);
     const from = fromRef !== undefined ? idByBomRef.get(fromRef) : undefined;
@@ -230,7 +243,10 @@ export function parseCdxJson(
       unmappedDeps++;
       continue;
     }
-    if (!refsWithTargets.has(fromRef) && !statedNone.has(from)) {
+    const dependsOn = Object.hasOwn(dep, 'dependsOn') ? dep.dependsOn : undefined;
+    const statesNone = dependsOn === undefined || (Array.isArray(dependsOn) && dependsOn.length === 0);
+    if (!statesNone && !(Array.isArray(dependsOn) && dependsOn.some((t) => typeof t === 'string'))) unreadableDeps++;
+    if (statesNone && !refsWithTargets.has(fromRef) && !statedNone.has(from)) {
       statedNone.add(from);
       relationships.push({ from: { kind: 'local', spdxId: from }, type: 'DEPENDS_ON', to: { kind: 'special', value: 'NONE' } });
     }
@@ -283,12 +299,30 @@ export function parseCdxJson(
       ),
     );
   }
+  if (unreadableDeps > 0) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_DEPENDENCY_UNREADABLE',
+        `${unreadableDeps} dependency entr${unreadableDeps === 1 ? 'y carries' : 'ies carry'} a dependsOn that is not a list of bom-refs; ${unreadableDeps === 1 ? 'it states' : 'they state'} nothing, not "no dependencies".`,
+      ),
+    );
+  }
   if (nestingCapped) {
     diagnostics.push(
       diag(
         'warning',
         'CDX_NESTING_CAPPED',
-        `Component nesting exceeded ${MAX_NESTING} levels; deeper assemblies were not read.`,
+        `Component nesting exceeded ${CDX_MAX_NESTING} levels; deeper assemblies were not read.`,
+      ),
+    );
+  }
+  if (artifactsCapped.hit) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_ARTIFACTS_CAPPED',
+        `A component states more than ${ARTIFACTS_PER_ELEMENT} distribution or source references, or a reference more than ${HASHES_PER_ARTIFACT} hashes or a hash value longer than ${HASH_VALUE_MAX} characters; the first were read and over-long hash values left out.`,
       ),
     );
   }
@@ -305,7 +339,28 @@ export function parseCdxJson(
   }
 
   // Present in the BOM but not read in this version: said, not dropped.
-  const vulnerabilityCount = cdxListLength(root.vulnerabilities, 'vulnerability');
+  // The BOM's own key only. A value that is not a list could hold
+  // vulnerability information in a form this reader does not know: it is
+  // unreadable, never none.
+  const vulnerabilitiesValue = Object.hasOwn(root, 'vulnerabilities') ? root.vulnerabilities : undefined;
+  const vulnerabilityData: VulnerabilityData =
+    vulnerabilitiesValue === undefined || vulnerabilitiesValue === null
+      ? { state: 'none' }
+      : !Array.isArray(vulnerabilitiesValue)
+        ? { state: 'unreadable' }
+        : vulnerabilitiesValue.length === 0
+          ? { state: 'none' }
+          : { state: 'present', entries: vulnerabilitiesValue.length };
+  if (vulnerabilityData.state === 'unreadable') {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_VULNERABILITIES_MALFORMED',
+        'vulnerabilities is not a list; whether this BOM carries vulnerability information could not be read.',
+      ),
+    );
+  }
+  const vulnerabilityCount = vulnerabilityData.state === 'present' ? vulnerabilityData.entries : 0;
   if (vulnerabilityCount > 0) {
     diagnostics.push(
       diag(
@@ -315,13 +370,43 @@ export function parseCdxJson(
       ),
     );
   }
-  const compositionCount = cdxListLength(root.compositions, 'composition');
-  if (compositionCount > 0) {
+
+  // compositions[]: completeness statements (TR-03183-2 5.2.2), read from the
+  // BOM's own key and resolved through this BOM's bom-refs. A bom-ref that a
+  // component shares with another component, a service, a tool or a skipped
+  // component cannot say which it means: the composition attaches to neither.
+  for (const ref of nonComponentBomRefs(root, metadata)) otherBomRefs.add(ref);
+  const compositionsRead = readCompositions(Object.hasOwn(root, 'compositions') ? root.compositions : undefined, (ref) =>
+    ambiguousBomRefs.has(ref) || (otherBomRefs.has(ref) && idByBomRef.has(ref)) ? 'ambiguous' : idByBomRef.get(ref),
+  );
+  if (compositionsRead.unread === 'malformed') {
+    diagnostics.push(
+      diag('warning', 'CDX_COMPOSITIONS_MALFORMED', 'compositions is not a list; no completeness statement could be read from it.'),
+    );
+  } else if (compositionsRead.skipped > 0) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_COMPOSITIONS_MALFORMED',
+        `${compositionsRead.skipped} composition entr${compositionsRead.skipped === 1 ? 'y is' : 'ies are'} not an object and ${compositionsRead.skipped === 1 ? 'was' : 'were'} skipped.`,
+      ),
+    );
+  }
+  if (compositionsRead.unread === 'capped') {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_COMPOSITIONS_CAPPED',
+        `More than ${COMPOSITION_LIMITS.compositions.toLocaleString('en-US')} compositions or ${COMPOSITION_LIMITS.refs.toLocaleString('en-US')} references: the read stopped there, and completeness is not evaluated for this BOM.`,
+      ),
+    );
+  }
+  if (compositionsRead.unresolved > 0) {
     diagnostics.push(
       diag(
         'info',
-        'CDX_COMPOSITIONS_NOT_READ',
-        `${compositionCount} composition${compositionCount === 1 ? '' : 's'} (completeness statements) in this BOM ${compositionCount === 1 ? 'is' : 'are'} not read in this version.`,
+        'CDX_COMPOSITIONS_UNRESOLVED',
+        `${compositionsRead.unresolved} composition reference(s) name no component of this BOM (a service, a BOM-Link, or an unknown or ambiguous bom-ref); they count for no component.`,
       ),
     );
   }
@@ -343,6 +428,9 @@ export function parseCdxJson(
     externalDocumentRefs,
     elements,
     relationships,
+    ...(compositionsRead.compositions.length > 0 ? { compositions: compositionsRead.compositions } : {}),
+    ...(compositionsRead.unread !== undefined ? { compositionsUnread: compositionsRead.unread } : {}),
+    vulnerabilityData,
     diagnostics,
     // CycloneDX has no sbomType; the first lifecycle phase is the closest
     // statement of "what kind of BOM this is" and is reported as such.
@@ -383,9 +471,72 @@ function readExternalRefs(node: Record<string, unknown>): ExternalRef[] | undefi
       locator: cpe,
     });
   }
+  // A SWID tag id is another unique identifier (TR-03183-2 table 11); SPDX
+  // 2.3 files swid under the security category, as it does the CPE.
+  const swid = isRecord(node.swid) ? asString(node.swid.tagId) : undefined;
+  if (swid) out.push({ category: 'SECURITY', type: 'swid', locator: swid });
   for (const r of asRecordArray(node.externalReferences)) {
     const url = asString(r.url);
     if (url) out.push({ type: asString(r.type) ?? 'other', locator: url });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * The artifacts a component states (TR-03183-2 5.2.2, 5.2.4, 5.2.5): its
+ * distribution references (the deployable form: hash in table 9, URI in
+ * table 11) and source-distribution references (the source code: URI in
+ * table 11, hash in table 12). Table 9 states the hash on a reference
+ * without url, so a reference counts with whatever it carries. Bounded per
+ * component and per reference.
+ */
+/**
+ * The bom-refs of services (nested ones too) and of tools given as
+ * components or services: references this BOM defines on things it does
+ * not read as components. Own keys only, down to the nesting bound.
+ */
+function nonComponentBomRefs(root: Record<string, unknown>, metadata: Record<string, unknown>): Set<string> {
+  const refs = new Set<string>();
+  const own = (record: Record<string, unknown>, key: string): unknown => (Object.hasOwn(record, key) ? record[key] : undefined);
+  const stack: [unknown, number][] = [];
+  const push = (list: unknown, depth: number): void => {
+    for (const item of asArray(list)) stack.push([item, depth]);
+  };
+  push(own(root, 'services'), 0);
+  const tools = own(metadata, 'tools');
+  if (isRecord(tools)) {
+    push(own(tools, 'components'), 0);
+    push(own(tools, 'services'), 0);
+  }
+  while (stack.length > 0) {
+    const [node, depth] = stack.pop()!;
+    if (!isRecord(node) || depth > CDX_MAX_NESTING) continue;
+    const ref = asString(own(node, 'bom-ref'));
+    if (ref) refs.add(ref);
+    push(own(node, 'services'), depth + 1);
+    push(own(node, 'components'), depth + 1);
+  }
+  return refs;
+}
+
+function readArtifacts(node: Record<string, unknown>, capped: { hit: boolean }): ArtifactStatement[] | undefined {
+  const out: ArtifactStatement[] = [];
+  for (const ref of asRecordArray(node.externalReferences)) {
+    const type = asString(ref.type);
+    const role = type === 'distribution' ? 'distribution' : type === 'source-distribution' ? 'source' : undefined;
+    if (role === undefined) continue;
+    if (out.length >= ARTIFACTS_PER_ELEMENT) {
+      capped.hit = true;
+      break;
+    }
+    const entries = asRecordArray(ref.hashes);
+    if (entries.length > HASHES_PER_ARTIFACT) capped.hit = true;
+    // No digest is longer than HASH_VALUE_MAX characters; such a value is not read as one.
+    const read = readHashes(entries.slice(0, HASHES_PER_ARTIFACT)) ?? [];
+    const hashes = read.filter((hash) => hash.value.length <= HASH_VALUE_MAX);
+    if (hashes.length < read.length) capped.hit = true;
+    const url = asString(ref.url);
+    out.push({ role, ...(url ? { locators: [url] } : {}), ...(hashes.length > 0 ? { checksums: hashes } : {}) });
   }
   return out.length > 0 ? out : undefined;
 }
@@ -398,7 +549,9 @@ function supplierName(value: unknown): string | undefined {
  * An organizationalEntity as "name (contact)": the first contact email,
  * else the first url. TR-03183-2 appendix 8.2 maps the creator's email or
  * URL onto exactly these fields, and a creator-with-contact check reads the
- * suffix. Nothing is invented: no contact, no suffix.
+ * suffix. Nothing is invented: no contact, no suffix. The url is a list in
+ * the format; the TR's tables print one string, read as a one-entry list
+ * (the lint names it).
  */
 function entityWithContact(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined;
@@ -407,8 +560,22 @@ function entityWithContact(value: unknown): string | undefined {
   const email = asRecordArray(value.contact)
     .map((c) => asString(c.email))
     .find((e): e is string => e !== undefined && e !== '');
-  const contact = email ?? asStringArray(value.url).find((u) => u !== '');
+  const urls = typeof value.url === 'string' ? [value.url] : asStringArray(value.url);
+  const contact = email ?? urls.find((u) => u !== '');
   return contact ? `${name} (${contact})` : name;
+}
+
+/**
+ * The entities of a manufacturer: one object in the format, a list in
+ * TR-03183-2 appendix 8.2 (tables 8 and 9), which the lint names.
+ */
+function entitiesWithContact(value: unknown): string[] {
+  const entries = Array.isArray(value) ? value : [value];
+  return entries.map(entityWithContact).filter((entity): entity is string => entity !== undefined);
+}
+
+function joined(values: string[]): string | undefined {
+  return values.length > 0 ? values.join(', ') : undefined;
 }
 
 /** The names of an organizationalContact list, each with its email when stated, joined; undefined when none. */
@@ -485,8 +652,10 @@ function readCreators(metadata: Record<string, unknown>): string[] {
     const name = asString(t.name);
     if (name) out.push(`Tool: ${name}${asString(t.version) ? `-${asString(t.version)}` : ''}`);
   }
-  const manufacturer = entityWithContact(metadata.manufacturer) ?? entityWithContact(metadata.manufacture);
-  if (manufacturer) out.push(`Organization: ${manufacturer}`);
+  const manufacturers = entitiesWithContact(metadata.manufacturer);
+  for (const manufacturer of manufacturers.length > 0 ? manufacturers : entitiesWithContact(metadata.manufacture)) {
+    out.push(`Organization: ${manufacturer}`);
+  }
   for (const a of asRecordArray(metadata.authors)) {
     const name = asString(a.name);
     if (!name) continue;

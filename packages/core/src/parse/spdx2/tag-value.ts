@@ -378,6 +378,9 @@ export function parseSpdx2TagValue(input: SourceInput): ParseResult {
     externalDocumentRefs,
     elements: deduped,
     relationships: allRelationships,
+    // SPDX 2 has no place for vulnerability entries (advisory links are
+    // external references, not vulnerability information).
+    vulnerabilityData: { state: 'none' as const },
     diagnostics,
   };
   return { document, diagnostics };

@@ -1,5 +1,5 @@
 import type { ComplianceProfile } from './model';
-import { PROFILE_SCHEMA_V4 } from './model';
+import { PROFILE_SCHEMA_V6 } from './model';
 
 /**
  * BSI TR-03183-2 v2.1.0: the licence data fields of sections 5.2.2, 5.2.4
@@ -7,9 +7,12 @@ import { PROFILE_SCHEMA_V4 } from './model';
  * expressions; a licence text does not replace the id; the ScanCode
  * LicenseDB as the fallback, LicenseRef-scancode-...), and mapped as the
  * TR's own appendix 8.2 maps them onto the formats:
- *   - "Distribution licences" (5.2.2, required per component): SPDX 3
- *     hasConcludedLicense, CycloneDX licence with acknowledgement
- *     "concluded". Model field licenseConcluded. Gated at 100 %.
+ *   - "Distribution licences" (5.2.2): SPDX 3 hasConcludedLicense,
+ *     CycloneDX licence with acknowledgement "concluded". Model field
+ *     licenseConcluded. Gated at 100 % on the primary component, which
+ *     every SBOM level describes in full (8.3), and a meter over all
+ *     components, because the TR does not require it of identified and
+ *     referenced components (3.2.4, 3.2.5); the field preset does the same.
  *   - "Original licences" (5.2.4, required if they exist): SPDX 3
  *     hasDeclaredLicense, CycloneDX acknowledgement "declared". Model field
  *     licenseDeclared. A meter, because "if they exist" cannot gate.
@@ -39,15 +42,18 @@ import { PROFILE_SCHEMA_V4 } from './model';
  *     acceptable is a decision this viewer does not make.
  */
 export const BSI_LICENSING_PROFILE: ComplianceProfile = {
-  schema: PROFILE_SCHEMA_V4,
+  schema: PROFILE_SCHEMA_V6,
   name: 'BSI TR-03183-2 licence fields (6.1)',
   specUrl: 'https://www.bsi.bund.de/dok/TR-03183',
   description:
     'Measures the licence data fields BSI TR-03183-2 v2.1.0 lists per ' +
     'component, stated as section 6.1 demands (SPDX identifier or ' +
     'expression) and mapped as appendix 8.2 of the TR maps them: the ' +
-    'distribution licence (5.2.2, required; SPDX 3 hasConcludedLicense, ' +
-    'CycloneDX licence acknowledged as concluded) is gated at 100 %, the ' +
+    'distribution licence (5.2.2; SPDX 3 hasConcludedLicense, CycloneDX ' +
+    'licence acknowledged as concluded) is gated at 100 % on the primary ' +
+    'component (what the document describes, 8.3) and measured over all ' +
+    'components, because the TR does not require it of identified and ' +
+    'referenced components (3.2.4, 3.2.5), the ' +
     'original licence (5.2.4, required where it exists; hasDeclaredLicense, ' +
     'acknowledgement declared) is a meter, and the effective licence (5.2.5, ' +
     'optional) is a meter on the presence of the CycloneDX property ' +
@@ -72,13 +78,22 @@ export const BSI_LICENSING_PROFILE: ComplianceProfile = {
   requires: { spec: ['spdx-3', 'cdx-1.6'] },
   checks: [
     {
-      id: 'distribution-licence',
+      id: 'primary-distribution-licence',
       type: 'package-coverage',
       field: 'licenseConcluded',
+      subject: 'described',
       threshold: 100,
       licenseIds: 'known-or-ref',
       label:
-        'Distribution licence on every component, as SPDX identifier or expression (5.2.2: SPDX 3 hasConcludedLicense, CycloneDX acknowledgement concluded)',
+        'Distribution licence of the primary component, as SPDX identifier or expression (5.2.2, 8.3: SPDX 3 hasConcludedLicense, CycloneDX acknowledgement concluded)',
+    },
+    {
+      id: 'distribution-licence',
+      type: 'package-coverage',
+      field: 'licenseConcluded',
+      licenseIds: 'known-or-ref',
+      label:
+        'Distribution licence, all components, as SPDX identifier or expression (5.2.2; not required of identified and referenced components, 3.2.4, 3.2.5)',
     },
     {
       id: 'original-licence',

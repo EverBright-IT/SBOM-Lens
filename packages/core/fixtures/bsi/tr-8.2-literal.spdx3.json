@@ -1,0 +1,337 @@
+{
+  "@context": "https://spdx.org/rdf/3.0.1/spdx-context.jsonld",
+  "@graph": [
+    {
+      "type": "CreationInfo",
+      "@id": "_:ci",
+      "specVersion": "3.0.1",
+      "created": "2026-12-01T09:00:00Z",
+      "createdBy": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#org-acme"
+      ]
+    },
+    {
+      "type": "Organization",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#org-acme",
+      "creationInfo": "_:ci",
+      "name": "ACME Corp",
+      "externalIdentifers": [
+        {
+          "type": "ExternalIdentifier",
+          "externalIdentifierType": "email",
+          "identifier": "sbom@acme.example"
+        }
+      ]
+    },
+    {
+      "type": "Organization",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#org-acme-dev",
+      "creationInfo": "_:ci",
+      "name": "ACME Engineering",
+      "externalIdentifers": [
+        {
+          "type": "ExternalIdentifier",
+          "externalIdentifierType": "other",
+          "identifier": "https://acme.example"
+        }
+      ]
+    },
+    {
+      "type": "Organization",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#org-vendor",
+      "creationInfo": "_:ci",
+      "name": "Vendor Crypto Ltd",
+      "externalIdentifers": [
+        {
+          "type": "ExternalIdentifier",
+          "externalIdentifierType": "email",
+          "identifier": "psirt@vendor.example"
+        }
+      ]
+    },
+    {
+      "type": "SpdxDocument",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal",
+      "creationInfo": "_:ci",
+      "name": "acme-app 2.1.0",
+      "dataLicense": "https://spdx.org/licenses/CC0-1.0",
+      "rootElement": "https://acme.example/spdx/acme-app-2.1.0-literal#sbom"
+    },
+    {
+      "type": "software_Sbom",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#sbom",
+      "creationInfo": "_:ci",
+      "software_sbomType": [
+        "build"
+      ],
+      "rootElement": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app"
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app",
+      "creationInfo": "_:ci",
+      "name": "acme-app",
+      "software_packageVersion": "2.1.0",
+      "originatedBy": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#org-acme-dev"
+      ],
+      "externalIdentifiers": [
+        {
+          "externalIdentifierType": "packageURL",
+          "identifier": "pkg:generic/acme/acme-app@2.1.0"
+        }
+      ],
+      "software_primaryPurpose": "application",
+      "externalRef": [
+        {
+          "type": "ExternalRef",
+          "externalRefType": "securityOther",
+          "locator": "https://acme.example/.well-known/security.txt"
+        }
+      ]
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-lib",
+      "creationInfo": "_:ci",
+      "name": "acme-lib",
+      "software_packageVersion": "1.4.0",
+      "originatedBy": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#org-acme-dev"
+      ],
+      "externalIdentifiers": [
+        {
+          "externalIdentifierType": "packageURL",
+          "identifier": "pkg:maven/example.acme/acme-lib@1.4.0"
+        },
+        {
+          "externalIdentifierType": "cpe23",
+          "identifier": "cpe:2.3:a:acme:acme-lib:1.4.0:*:*:*:*:*:*:*"
+        }
+      ],
+      "software_primaryPurpose": "library"
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-vendor-crypto",
+      "creationInfo": "_:ci",
+      "name": "vendor-crypto",
+      "software_packageVersion": "3.0.2",
+      "originatedBy": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#org-vendor"
+      ],
+      "externalIdentifiers": [
+        {
+          "externalIdentifierType": "packageURL",
+          "identifier": "pkg:generic/vendor/vendor-crypto@3.0.2"
+        }
+      ],
+      "software_primaryPurpose": "library"
+    },
+    {
+      "type": "software_File",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#file-acme-app",
+      "creationInfo": "_:ci",
+      "name": "acme-app-2.1.0",
+      "verifiedUsing": [
+        {
+          "type": "Hash",
+          "algorithm": "sha512",
+          "hashValue": "1ef6fcc78eca6ff1fe5cf723a3404b45bdabe12e14fbd34dea8b0ffeacf3d46c6df02ac478ed9dc98e8ae88c10c335286c998312e979f002c532f7a7de77d79b"
+        }
+      ],
+      "software_additionalPurpose": [
+        "executable",
+        "firmware"
+      ],
+      "comment": "software_additionalPurpose field is used to indicate the properties of BSI TR-03183-2",
+      "binaryArtifact": "https://downloads.acme.example/acme-app/2.1.0/acme-app-2.1.0"
+    },
+    {
+      "type": "software_File",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#file-acme-lib",
+      "creationInfo": "_:ci",
+      "name": "acme-lib-1.4.0.jar",
+      "verifiedUsing": [
+        {
+          "type": "Hash",
+          "algorithm": "sha512",
+          "hashValue": "99ad54c52e83a999173fd45d7e766a6992a7d5df7d507d9f611b8898f353d0a59b79aeb8c414fde594f40d83ad35479be2f35eb950e40a35051bcf984658bad4"
+        }
+      ],
+      "software_additionalPurpose": [
+        "archive",
+        "container"
+      ],
+      "comment": "software_additionalPurpose field is used to indicate the properties of BSI TR-03183-2",
+      "binaryArtifact": "https://downloads.acme.example/acme-lib/1.4.0/acme-lib-1.4.0.jar"
+    },
+    {
+      "type": "software_SoftwareArtifact",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#src-acme-app",
+      "creationInfo": "_:ci",
+      "name": "acme-app-2.1.0-src.tar.gz",
+      "software_primaryPurpose": "source",
+      "verifiedUsing": [
+        {
+          "type": "Hash",
+          "algorithm": "sha512",
+          "hashValue": "0fd456de90ed2727102344cf341a3acb03b02a197a44387e0f0fdbefcbab0d2c3e91936eb4a43c29ba485c8b3e2894c0c56cbab8a9668b84daa6318bdc560ff4"
+        }
+      ],
+      "externalRef": [
+        {
+          "type": "ExternalRef",
+          "externalRefType": "SourceArtifact",
+          "locator": "https://git.acme.example/acme/acme-app/archive/v2.1.0.tar.gz"
+        }
+      ]
+    },
+    {
+      "type": "software_Sbom",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#sbom-vendor-crypto",
+      "creationInfo": "_:ci",
+      "externalRef": [
+        {
+          "type": "ExternalRef",
+          "externalRefType": "buildMeta",
+          "locator": "https://vendor.example/sbom/vendor-crypto-3.0.2.spdx3.json"
+        }
+      ]
+    },
+    {
+      "type": "simpleLicensing_LicenseExpression",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#license-apache",
+      "creationInfo": "_:ci",
+      "licenseExpression": "Apache-2.0"
+    },
+    {
+      "type": "simpleLicensing_LicenseExpression",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#license-mit",
+      "creationInfo": "_:ci",
+      "licenseExpression": "MIT"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-app-depends",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app",
+      "relationshipType": "dependsOn",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-lib",
+        "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-vendor-crypto"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-lib-depends",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-lib",
+      "relationshipType": "dependsOn",
+      "to": [
+        "https://spdx.org/rdf/3.0.1/terms/Core/NoneElement"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-app-dist",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app",
+      "relationshipType": "hasDistributionArtifact",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#file-acme-app"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-lib-dist",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-lib",
+      "relationshipType": "hasDistributionArtifact",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#file-acme-lib"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-app-source",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#src-acme-app",
+      "relationshipType": "generates",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-app-concluded",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app",
+      "relationshipType": "hasConcludedLicense",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#license-apache"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-app-declared",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-app",
+      "relationshipType": "hasDeclaredLicense",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#license-apache"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-lib-concluded",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-lib",
+      "relationshipType": "hasConcludedLicense",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#license-mit"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-lib-declared",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-acme-lib",
+      "relationshipType": "hasDeclaredLicense",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#license-mit"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-vendor-concluded",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-vendor-crypto",
+      "relationshipType": "hasConcludedLicense",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#license-apache"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://acme.example/spdx/acme-app-2.1.0-literal#rel-vendor-bom",
+      "creationInfo": "_:ci",
+      "from": "https://acme.example/spdx/acme-app-2.1.0-literal#sbom-vendor-crypto",
+      "relationshipType": "describes",
+      "to": [
+        "https://acme.example/spdx/acme-app-2.1.0-literal#pkg-vendor-crypto"
+      ],
+      "completeness": "complete"
+    }
+  ]
+}

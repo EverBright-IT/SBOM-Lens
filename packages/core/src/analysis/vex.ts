@@ -1,6 +1,6 @@
 import type { Diagnostic } from '../model/diagnostics';
 import { diag } from '../model/diagnostics';
-import type { SbomElement } from '../model/document';
+import type { Checksum, SbomElement } from '../model/document';
 import type { DocumentId, ElementId } from '../model/ids';
 import type { WorkspaceState } from '../workspace/workspace';
 import { cpeMatchKey, elementCpeKeys } from './cpe';
@@ -640,17 +640,42 @@ function refMatchKey(ref: string): MatchKey | undefined {
 }
 
 /**
+ * Hashes of the deployable form one element is matched by, at most. The
+ * parsers allow 16 artifacts of 64 hashes each, 1024 keys, and the work of
+ * matching grows with an element's keys times the statements filed under
+ * them, while the match budget counts matches only. Real packages state one
+ * or two forms with one or two hashes each.
+ */
+export const ARTIFACT_MATCH_KEYS = 16;
+
+/**
  * Every key an inventory element can be matched by: its purl, its CPEs, and
- * (packages only) its checksums. Files carry checksums too, but a CSAF
- * product hash names a delivered artifact, which the inventory models as a
- * package; matching files would spread one statement over every file of
- * the same bytes.
+ * (packages only) its checksums and the first ARTIFACT_MATCH_KEYS hashes of
+ * its distribution artifacts. A CSAF product hash names delivered bytes:
+ * the package itself, or the form it is delivered in, whose hash
+ * TR-03183-2 asks for. A source archive is not what was delivered and does
+ * not match. Files carry checksums too, but a CSAF product hash names a
+ * delivered artifact, which the inventory models as a package; matching
+ * files would spread one statement over every file of the same bytes.
  */
 function elementMatchKeys(element: SbomElement): MatchKey[] {
   const keys = identifierMatchKeys(element);
-  if (element.kind === 'package') {
-    for (const checksum of element.checksums ?? []) {
-      keys.push({ id: hashKey(checksum.algorithm, checksum.value), kind: 'hash' });
+  if (element.kind !== 'package') return keys;
+  const hashes = new Set<string>();
+  const add = (checksum: Checksum): boolean => {
+    const id = hashKey(checksum.algorithm, checksum.value);
+    if (hashes.has(id)) return false;
+    hashes.add(id);
+    keys.push({ id, kind: 'hash' });
+    return true;
+  };
+  for (const checksum of element.checksums ?? []) add(checksum);
+  let artifactKeys = 0;
+  for (const artifact of element.artifacts ?? []) {
+    if (artifact.role !== 'distribution') continue;
+    for (const checksum of artifact.checksums ?? []) {
+      if (artifactKeys === ARTIFACT_MATCH_KEYS) return keys;
+      if (add(checksum)) artifactKeys++;
     }
   }
   return keys;

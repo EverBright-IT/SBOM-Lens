@@ -1,0 +1,220 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:5b1f4c1e-8d0a-4a5e-9c2b-3f6e7d8a9b11",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T09:00:00Z",
+    "manufacturer": [
+      {
+        "name": "ACME Corp",
+        "url": "https://acme.example"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "acme-app",
+      "name": "acme-app",
+      "version": "2.1.0",
+      "manufacturer": [
+        {
+          "name": "ACME Engineering",
+          "url": "https://acme.example"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0",
+            "acknowledgement": "concluded"
+          }
+        },
+        {
+          "license": {
+            "id": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:generic/acme/acme-app@2.1.0",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "1ef6fcc78eca6ff1fe5cf723a3404b45bdabe12e14fbd34dea8b0ffeacf3d46c6df02ac478ed9dc98e8ae88c10c335286c998312e979f002c532f7a7de77d79b"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://downloads.acme.example/acme-app/2.1.0/acme-app-2.1.0"
+        },
+        {
+          "type": "source-distribution",
+          "url": "https://git.acme.example/acme/acme-app/archive/v2.1.0.tar.gz",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0fd456de90ed2727102344cf341a3acb03b02a197a44387e0f0fdbefcbab0d2c3e91936eb4a43c29ba485c8b3e2894c0c56cbab8a9668b84daa6318bdc560ff4"
+            }
+          ]
+        },
+        {
+          "type": "rfc-9116",
+          "url": "https://acme.example/.well-known/security.txt"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bsi:component:filename",
+          "value": "acme-app-2.1.0"
+        },
+        {
+          "name": "bsi:component:executable",
+          "value": "executable"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "no archive"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "unstructured"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "acme-lib",
+      "name": "acme-lib",
+      "version": "1.4.0",
+      "manufacturer": [
+        {
+          "name": "ACME Engineering",
+          "contact": [
+            {
+              "email": "dev@acme.example"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "concluded"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:maven/example.acme/acme-lib@1.4.0",
+      "cpe": "cpe:2.3:a:acme:acme-lib:1.4.0:*:*:*:*:*:*:*",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "99ad54c52e83a999173fd45d7e766a6992a7d5df7d507d9f611b8898f353d0a59b79aeb8c414fde594f40d83ad35479be2f35eb950e40a35051bcf984658bad4"
+            }
+          ]
+        },
+        {
+          "type": "distribution",
+          "url": "https://downloads.acme.example/acme-lib/1.4.0/acme-lib-1.4.0.jar"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bsi:component:filename",
+          "value": "acme-lib-1.4.0.jar"
+        },
+        {
+          "name": "bsi:component:executable",
+          "value": "non-executable"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "archive"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "structured"
+        }
+      ],
+      "swid": {
+        "tagId": "example.acme.acme-lib-1.4.0"
+      }
+    },
+    {
+      "type": "library",
+      "bom-ref": "vendor-crypto",
+      "name": "vendor-crypto",
+      "version": "3.0.2",
+      "manufacturer": [
+        {
+          "name": "Vendor Crypto Ltd",
+          "contact": [
+            {
+              "email": "psirt@vendor.example"
+            }
+          ]
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0",
+            "acknowledgement": "concluded"
+          }
+        }
+      ],
+      "purl": "pkg:generic/vendor/vendor-crypto@3.0.2",
+      "externalReferences": [
+        {
+          "type": "bom",
+          "url": "https://vendor.example/sbom/vendor-crypto-3.0.2.cdx.json"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "acme-app",
+      "dependsOn": [
+        "acme-lib",
+        "vendor-crypto"
+      ]
+    },
+    {
+      "ref": "acme-lib",
+      "dependsOn": []
+    }
+  ],
+  "compositions": [
+    {
+      "ref": "composition-acme",
+      "aggregate": "complete",
+      "dependencies": [
+        "acme-app",
+        "acme-lib"
+      ]
+    },
+    {
+      "ref": "composition-vendor",
+      "aggregate": "unknown",
+      "dependencies": [
+        "vendor-crypto"
+      ]
+    }
+  ]
+}

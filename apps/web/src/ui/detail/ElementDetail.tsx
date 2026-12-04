@@ -1,5 +1,10 @@
-import type { LoadedDocument, SbomElement, WorkspaceState } from '@sbomlens/core';
-import { collectElementSubtree, makeElementId } from '@sbomlens/core';
+import type {
+  ArtifactStatement,
+  LoadedDocument,
+  SbomElement,
+  WorkspaceState,
+} from '@sbomlens/core';
+import { collectElementSubtree, dependencyFacts, makeElementId } from '@sbomlens/core';
 import { HAS_DELIVERIES } from '../../app/brand';
 import { useAppStore } from '../../app/store';
 import { revealElement, selectTarget } from '../navigate';
@@ -30,6 +35,10 @@ export function ElementDetail({
   const P = D.package;
   const F = D.file;
   const isFile = element.kind === 'file';
+  // Memoized per document in the core: one pass over the relationships and
+  // compositions, then a lookup per element.
+  const dependencies =
+    element.kind === 'package' ? dependencyFacts(loaded.document).get(element.spdxId) : undefined;
 
   return (
     <div className="space-y-3">
@@ -49,12 +58,23 @@ export function ElementDetail({
           value={element.licenseConcluded}
           info={(isFile ? F : P).licenseConcluded}
         />
-        <FieldRow label="License declared" value={element.licenseDeclared} info={P.licenseDeclared} />
+        <FieldRow
+          label="License declared"
+          value={element.licenseDeclared}
+          info={P.licenseDeclared}
+        />
         <FieldRow
           label="Copyright"
           value={element.copyright}
           info={(isFile ? F : P).copyrightText}
         />
+        {element.kind === 'package' && (
+          <FieldRow
+            label="Dependencies"
+            value={dependencies?.stated ? 'enumerated' : 'not enumerated'}
+          />
+        )}
+        <FieldRow label="Completeness" value={dependencies?.completeness.join(', ') || undefined} />
         <FieldRow label="Description" value={element.description} info={P.description} />
         <FieldRow label="Comment" value={element.comment} info={(isFile ? F : P).comment} />
         <FieldRow label="SPDXID" value={element.spdxId} mono copyable info={P.SPDXID} />
@@ -97,11 +117,23 @@ export function ElementDetail({
         <Section title="Checksums" info={(isFile ? F : P).checksums}>
           {element.checksums.map((c, i) => (
             <div key={i} className="flex items-baseline gap-2 font-mono text-xs">
-              <span className="w-16 shrink-0 text-slate-400 dark:text-slate-500">{c.algorithm}</span>
+              <span className="w-16 shrink-0 text-slate-400 dark:text-slate-500">
+                {c.algorithm}
+              </span>
               <span className="break-all text-slate-600 dark:text-slate-300">{c.value}</span>
               <CopyButton text={c.value} />
             </div>
           ))}
+        </Section>
+      )}
+
+      {element.artifacts && element.artifacts.length > 0 && (
+        <Section title={`Artifacts (${element.artifacts.length})`}>
+          <div className="space-y-2">
+            {element.artifacts.map((artifact, i) => (
+              <ArtifactRow key={i} artifact={artifact} loaded={loaded} />
+            ))}
+          </div>
         </Section>
       )}
 
@@ -132,7 +164,9 @@ export function ElementDetail({
       )}
 
       <div className="flex flex-wrap gap-2">
-        {element.kind === 'package' && <SubtreeInventoryButton ws={ws} element={element} loaded={loaded} />}
+        {element.kind === 'package' && (
+          <SubtreeInventoryButton ws={ws} element={element} loaded={loaded} />
+        )}
         {!hasTreePath && (
           <button
             type="button"
@@ -144,6 +178,90 @@ export function ElementDetail({
         )}
       </div>
     </div>
+  );
+}
+
+/** A distribution or source artifact of a component: where it is, how it hashes, what it is. */
+/** Entries shown per list of an artifact; the parser keeps up to 16 locations and purposes and 64 hashes. */
+const ARTIFACT_LIST_CAP = 8;
+
+function ArtifactRow({
+  artifact,
+  loaded,
+}: {
+  artifact: ArtifactStatement;
+  loaded: LoadedDocument;
+}) {
+  const index =
+    artifact.spdxId === undefined ? undefined : loaded.indexes.elementBySpdxId.get(artifact.spdxId);
+  const element = index === undefined ? undefined : loaded.document.elements[index];
+  const name = artifact.name ?? element?.name;
+  return (
+    <div className="space-y-0.5 text-xs">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="w-20 shrink-0 text-slate-400 dark:text-slate-500">{artifact.role}</span>
+        {element ? (
+          <button
+            type="button"
+            onClick={() => selectTarget({ kind: 'element', elementId: element.id })}
+            className="min-w-0 text-left break-all text-accent-700 hover:underline dark:text-accent-400"
+          >
+            {name ?? element.spdxId}
+          </button>
+        ) : (
+          name && (
+            <span className="min-w-0 break-all text-slate-600 dark:text-slate-300">{name}</span>
+          )
+        )}
+        {artifact.purposes?.slice(0, ARTIFACT_LIST_CAP).map((purpose, i) => (
+          <span
+            key={i}
+            className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+            title={
+              artifact.marked
+                ? 'Additional purpose, marked as the BSI properties'
+                : 'Additional purpose'
+            }
+          >
+            {purpose}
+          </span>
+        ))}
+        <MoreCount total={artifact.purposes?.length ?? 0} />
+      </div>
+      {artifact.locators?.slice(0, ARTIFACT_LIST_CAP).map((locator, i) => (
+        <div key={i} className="flex items-baseline gap-2 pl-22">
+          <span className="min-w-0 font-mono break-all text-slate-600 dark:text-slate-300">
+            {locator}
+          </span>
+          <CopyButton text={locator} />
+        </div>
+      ))}
+      {(artifact.locators?.length ?? 0) > ARTIFACT_LIST_CAP && (
+        <p className="pl-22">
+          <MoreCount total={artifact.locators!.length} />
+        </p>
+      )}
+      {artifact.checksums?.slice(0, ARTIFACT_LIST_CAP).map((c, i) => (
+        <div key={i} className="flex items-baseline gap-2 pl-22 font-mono">
+          <span className="w-16 shrink-0 text-slate-400 dark:text-slate-500">{c.algorithm}</span>
+          <span className="min-w-0 break-all text-slate-600 dark:text-slate-300">{c.value}</span>
+          <CopyButton text={c.value} />
+        </div>
+      ))}
+      {(artifact.checksums?.length ?? 0) > ARTIFACT_LIST_CAP && (
+        <p className="pl-22">
+          <MoreCount total={artifact.checksums!.length} />
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "and N more" past ARTIFACT_LIST_CAP entries; nothing below it. */
+function MoreCount({ total }: { total: number }) {
+  if (total <= ARTIFACT_LIST_CAP) return null;
+  return (
+    <span className="text-slate-400 dark:text-slate-500">and {total - ARTIFACT_LIST_CAP} more</span>
   );
 }
 

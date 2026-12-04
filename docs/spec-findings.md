@@ -33,8 +33,8 @@ Findings carry a stable code with a `_SCHEMA_` infix, prefixed by the format:
 | Prefix | Format | Rules |
 |---|---|---|
 | `SPDX2_SCHEMA_*` | SPDX 2.x (JSON, YAML, tag-value) | 14 |
-| `SPDX3_SCHEMA_*` | SPDX 3.0.x (JSON-LD) | 8 |
-| `CDX_SCHEMA_*` | CycloneDX 1.x (JSON, XML) | 14 |
+| `SPDX3_SCHEMA_*` | SPDX 3.0.x (JSON-LD) | 12 |
+| `CDX_SCHEMA_*` | CycloneDX 1.x (JSON, XML) | 17 |
 | `CSAF_SCHEMA_*` | CSAF 2.0 and 2.1 advisories (the overlay, not the SBOM) | 9 |
 | `OCM_SCHEMA_*` | OCM component descriptors | 9 |
 
@@ -61,17 +61,46 @@ IRI nor a blank node, elements without `creationInfo`, `specVersion`, hash
 shape, relationships without `from`/`relationshipType`, relationship ends
 pointing at an id that is neither in the graph nor imported through an
 ExternalMap (the SPDX License List IRIs and the vocabulary individuals such as
-`NoAssertionLicense` count as known), and `LicenseExpression` elements whose
+`NoAssertionLicense` count as known), `LicenseExpression` elements whose
 expression does not parse in the 3.0.1 dialect (lower-case operators and
 `AdditionRef-` after WITH are legal there and are mapped to the 2.x
-spelling).
+spelling), a relationship `completeness` outside the vocabulary
+(`complete`, `incomplete`, `noAssertion`), and nodes of the abstract class
+`software_SoftwareArtifact`.
 
 **CycloneDX 1.x**: unknown `specVersion`, `serialNumber` that is not a
 `urn:uuid:`, non-positive `version`, component types outside the vocabulary,
 duplicate `bom-ref`s, hash shape, purls without a `pkg:` scheme, license
 entries that are malformed or carry both an `id` and a `name`, and a license
-`acknowledgement` outside the 1.6 vocabulary (`declared`, `concluded`). The XML
-serialization is mapped onto the JSON shape first, so both run the same rules.
+`acknowledgement` outside the 1.6 vocabulary (`declared`, `concluded`), a
+composition without an `aggregate` from the vocabulary, and a composition
+reference to a `bom-ref` that no component or service of the BOM carries. The
+XML serialization is mapped onto the JSON shape first, so both run the same
+rules.
+
+**Spellings from BSI TR-03183-2.** The mapping tables of the TR's appendix
+8.2 print some terms and shapes differently from the formats. SBOM Lens reads
+them where the meaning is unambiguous, so a document written from the tables
+keeps its creator contacts, identifiers and licences, and names each one,
+because a tool that follows the format may not find them:
+
+- `SPDX3_SCHEMA_NONSTANDARD_TERM`: `externalIdentifiers` (or the TR's
+  `externalIdentifers`) for `externalIdentifier`, `packageURL` for
+  `packageUrl`, a licensing profile prefix in another case
+  (`simpleLicensing_`) for `simplelicensing_`, `licenseExpression` for
+  `simplelicensing_licenseExpression` (when both are present and differ,
+  neither is read), a `binaryArtifact` property for an external reference of
+  that type, and `SourceArtifact` for `sourceArtifact`;
+- `SPDX3_SCHEMA_NONSTANDARD_SHAPE`: `rootElement` as one string where the
+  schema has a list;
+- `SPDX3_SCHEMA_ABSTRACT_TYPE`: a node of the abstract class
+  `software_SoftwareArtifact`, as the TR prints the source artifact. Such a
+  node is neither a package nor a file; it is read only as the artifact of
+  the package a relationship ties it to, and the finding says how many were
+  read that way;
+- `CDX_SCHEMA_NONSTANDARD_SHAPE`: `manufacturer` as a list where the format
+  has one object, an entity `url` as a string where the format has a list,
+  and `ref` where a composition has `bom-ref`.
 
 **CycloneDX CBOM** (`cryptoProperties`): a cryptographic asset without
 `assetType`, values outside the closed vocabularies (primitive, mode,

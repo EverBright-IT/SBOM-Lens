@@ -406,8 +406,8 @@ the last pre-release.
   online lookup; OCM Lens does not scan. Dependency graphs and cascades
   stay in SBOM Lens; files listed in SBOMs are counted, not listed, so a
   statement that names a product only by a file hash reaches a package
-  with that checksum, never a file entry (it then shows as a statement
-  without a package). SBOMs and VEX documents attached to images as OCI
+  with that checksum or with a distribution artifact of that hash, never a
+  file entry (it then shows as a statement without a package). SBOMs and VEX documents attached to images as OCI
   referrers are not read.
 - Stored images and charts are checked byte by byte: the resource digest
   covers the manifest or index, and every blob below it (the manifests an

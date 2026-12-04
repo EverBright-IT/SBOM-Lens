@@ -1,10 +1,12 @@
 import type {
+  ArtifactStatement,
   Checksum,
   ElementRef,
   ExternalDocumentRef,
   ExternalRef,
   Relationship,
   SbomElement,
+  VulnerabilityData,
 } from '../../model/document';
 import type { Diagnostic } from '../../model/diagnostics';
 import { diag } from '../../model/diagnostics';
@@ -14,6 +16,14 @@ import { asArray, asRecordArray, asString, asStringArray, isRecord } from '../..
 import type { ParseResult, SourceInput } from '../parser';
 import { dedupeBySpdxId } from '../spdx2/common';
 import { vocabularyTerm } from './individuals';
+import {
+  ARTIFACTS_PER_ELEMENT,
+  HASH_VALUE_MAX,
+  HASHES_PER_ARTIFACT,
+  LOCATORS_PER_ARTIFACT,
+  PURPOSES_PER_ARTIFACT,
+} from '../artifact-limits';
+import { hasTrPurposeMarker, identifierEntries, isPackageUrlType, isSourceArtifactNode, licenseExpressionOf, refLocators } from './terms';
 import { validateSpdx3Structure } from './validate';
 
 /**
@@ -113,7 +123,8 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       const type = nodeType(node);
       if (type.endsWith('NoAssertionLicense')) return 'NOASSERTION';
       if (type.endsWith('NoneLicense')) return 'NONE';
-      const expression = asString(node.simplelicensing_licenseExpression);
+      const expression = licenseExpressionOf(node, type);
+      if (expression === null) return undefined; // both spellings, different values: unreadable
       if (expression !== undefined) return upperCaseOperators(expression);
       if (type.endsWith('ListedLicense')) return iri !== undefined ? iriTail(iri) : undefined;
       if (type.endsWith('CustomLicense')) return customLicenseRef(iri ?? '', node);
@@ -195,7 +206,27 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
 
   // --- document identity ------------------------------------------------------
   const docNode = graph.find((n) => nodeType(n) === 'SpdxDocument');
-  const sbomNode = graph.find((n) => nodeType(n) === 'software_Sbom');
+  // A graph may carry several Sboms: TR-03183-2 appendix 8.2 (table 12)
+  // writes each referenced BOM as a software_Sbom of its own that describes
+  // the component it covers. This document's own Sbom is the one its
+  // SpdxDocument names as rootElement (table 10); a lone Sbom is its own.
+  const sbomNodes = graph.filter((n) => nodeType(n) === 'software_Sbom');
+  const docRootRefs = refList(docNode?.rootElement);
+  const docRootSet = new Set(docRootRefs);
+  const namedSbom = sbomNodes.find((n) => {
+    const id = nodeIdOf(n);
+    return id !== undefined && docRootSet.has(id);
+  });
+  const sbomNode = namedSbom ?? sbomNodes[0];
+  if (namedSbom === undefined && sbomNodes.length > 1) {
+    diagnostics.push(
+      diag(
+        'info',
+        'SPDX3_SBOM_AMBIGUOUS',
+        `${sbomNodes.length} software_Sbom elements, and the SpdxDocument names none of them as its rootElement; the first is read as this document's own.`,
+      ),
+    );
+  }
   const namespace = asString(docNode?.spdxId) ?? asString(sbomNode?.spdxId) ?? null;
   if (!docNode) {
     diagnostics.push(
@@ -274,7 +305,7 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       const kind = type === 'software_File' ? 'file' : 'package';
       const name = asString(node.name) ?? `(unnamed ${kind})`;
       const spdxId = asString(node.spdxId) ?? `SPDXRef-sbomlens-anonymous-${++anonCounter}`;
-      const identifiers = readExternalIdentifiers(node.externalIdentifier);
+      const identifiers = readExternalIdentifiers(identifierEntries(node));
       const links = readExternalRefs(node.externalRef);
       const externalRefs = identifiers || links ? [...(identifiers ?? []), ...(links ?? [])] : undefined;
       // SPDX 3.0.1 carries the purl as its own property on software_Package
@@ -334,8 +365,8 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       type === 'Person' ||
       type === 'Organization' ||
       type === 'Tool' ||
-      type.startsWith('simplelicensing_') ||
-      type.startsWith('expandedlicensing_') ||
+      // Either case: TR-03183-2 appendix 8.2 prints simpleLicensing_.
+      /^(simplelicensing|expandedlicensing)_/i.test(type) ||
       type === ''
     ) {
       continue;
@@ -354,9 +385,33 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
   const relationships: Relationship[] = [];
   const describes = new Set<string>();
   const licenseByElement = new Map<string, { declared?: string; concluded?: string }>();
-  const distributionArtifacts = new Map<string, string>();
+  /** element -> the targets of its hasDistributionArtifact relationships, in order. */
+  const distributionArtifacts = new Map<string, string[]>();
+  /** element -> the nodes that generate it (a source artifact when the node says it is source). */
+  const generatedBy = new Map<string, string[]>();
+  const append = (map: Map<string, string[]>, key: string, value: string) => {
+    const list = map.get(key);
+    if (list) list.push(value);
+    else map.set(key, [value]);
+  };
   let malformedRels = 0;
   let unmappedLicenses = 0;
+  // A describes names this document's primary only when it comes from the
+  // document or its own Sbom. One from a referenced BOM's Sbom (table 12) or
+  // from any other element stays an edge and is counted. A graph without
+  // either node keeps the old reading: every describes counts.
+  const ownIds = new Set<string>();
+  for (const node of [docNode, sbomNode]) {
+    const id = node ? nodeIdOf(node) : undefined;
+    if (id !== undefined) ownIds.add(id);
+  }
+  const sbomIds = new Set<string>();
+  for (const node of sbomNodes) {
+    const id = nodeIdOf(node);
+    if (id !== undefined) sbomIds.add(id);
+  }
+  let describesFromOtherSbom = 0;
+  let describesFromElsewhere = 0;
 
   for (const node of graph) {
     const relClass = nodeType(node);
@@ -372,6 +427,8 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
     }
     const scopeText = asString(node.scope);
     const scope = scopeText !== undefined ? iriTail(scopeText) : undefined;
+    const completenessText = asString(node.completeness);
+    const completeness = completenessText !== undefined ? iriTail(completenessText) : undefined;
     // License relationships fold into the element's license fields instead of
     // becoming tree edges (license expressions are not tree elements here).
     if (relType === 'hasDeclaredLicense' || relType === 'hasConcludedLicense') {
@@ -383,21 +440,40 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       licenseByElement.set(from, entry);
       continue;
     }
-    if (relType === 'hasDistributionArtifact') distributionArtifacts.set(from, targets[0]!);
+    if (relType === 'hasDistributionArtifact') for (const to of targets) append(distributionArtifacts, from, to);
+    if (relType === 'generates') for (const to of targets) append(generatedBy, to, from);
+    const describesOwn = relType === 'describes' && (ownIds.size === 0 || ownIds.has(from));
+    if (relType === 'describes' && !describesOwn) {
+      if (sbomIds.has(from)) describesFromOtherSbom += targets.length;
+      else describesFromElsewhere += targets.length;
+    }
     for (const to of targets) {
-      if (relType === 'describes' && !importedElements.has(to) && !specialElement(to)) describes.add(to);
+      if (describesOwn && !importedElements.has(to) && !specialElement(to)) describes.add(to);
       relationships.push({
         from: elementRef(from),
         type: camelToScreamingSnake(relType),
         to: elementRef(to),
         comment: asString(node.comment),
         ...(scope !== undefined ? { scope } : {}),
+        ...(completeness !== undefined ? { completeness } : {}),
       });
     }
   }
   if (malformedRels > 0) {
     diagnostics.push(
       diag('warning', 'REL_MALFORMED', `${malformedRels} relationship(s) without from/relationshipType/to skipped.`),
+    );
+  }
+  if (describesFromOtherSbom + describesFromElsewhere > 0) {
+    const sources: string[] = [];
+    if (describesFromOtherSbom > 0) sources.push(`${describesFromOtherSbom} from another software_Sbom, a referenced BOM`);
+    if (describesFromElsewhere > 0) sources.push(`${describesFromElsewhere} from other elements`);
+    diagnostics.push(
+      diag(
+        'info',
+        'SPDX3_DESCRIBES_NOT_ROOT',
+        `${describesFromOtherSbom + describesFromElsewhere} describes statement(s) do not come from this document or its own software_Sbom (${sources.join('; ')}); they stay relationships but name no primary component of this document.`,
+      ),
     );
   }
   if (unmappedLicenses > 0) {
@@ -426,15 +502,125 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
 
   // TR-03183-2 appendix 8.2: a package's filename is the name of the File it
   // reaches through hasDistributionArtifact. The edge stays in the tree.
-  for (const [spdxId, target] of distributionArtifacts) {
+  for (const [spdxId, targets] of distributionArtifacts) {
     const element = elementBySpdxId.get(spdxId);
-    const file = elementBySpdxId.get(target);
-    if (element && file?.kind === 'file' && element.fileName === undefined) element.fileName = file.name;
+    const file = targets.map((target) => elementBySpdxId.get(target)).find((target) => target?.kind === 'file');
+    if (element && file && element.fileName === undefined) element.fileName = file.name;
   }
 
-  for (const rootRef of [...asStringArray(docNode?.rootElement), ...asStringArray(sbomNode?.rootElement)]) {
-    // rootElement may point at the Sbom collection itself; only elements count.
+  // The artifacts a package states (TR-03183-2 5.2.2, 5.2.4, 5.2.5): its
+  // distribution artifacts (tables 9 and 11) with their hash, URI and BSI
+  // properties, and the source artifact that generates it (tables 11 and
+  // 12) with its hash and URI. A node of the abstract SoftwareArtifact class
+  // (as the TR prints the source artifact) is read here and only here: as
+  // the artifact of the package it is tied to, never as a component.
+  //
+  // One node can be named by any number of packages. Each node is read
+  // once per role, its lists are bounded, and every package that names it
+  // shares the one statement; reading it per package multiplied its size
+  // by theirs.
+  let artifactsCapped = false;
+  const readArtifact = (role: ArtifactStatement['role'], node: Record<string, unknown>, id: string): ArtifactStatement => {
+    const name = asString(node.name);
+    const hashes = readArtifactHashes(node.verifiedUsing);
+    if (hashes.capped) artifactsCapped = true;
+    let locators =
+      role === 'distribution'
+        ? [
+            ...refLocators(node, 'binaryArtifact', LOCATORS_PER_ARTIFACT + 1),
+            ...(Object.hasOwn(node, 'binaryArtifact') ? firstStrings(node.binaryArtifact, LOCATORS_PER_ARTIFACT + 1) : []),
+          ]
+        : refLocators(node, 'sourceArtifact', LOCATORS_PER_ARTIFACT + 1);
+    if (locators.length > LOCATORS_PER_ARTIFACT) {
+      artifactsCapped = true;
+      locators = locators.slice(0, LOCATORS_PER_ARTIFACT);
+    }
+    let purposes = role === 'distribution' ? firstStrings(node.software_additionalPurpose, PURPOSES_PER_ARTIFACT + 1) : [];
+    if (purposes.length > PURPOSES_PER_ARTIFACT) {
+      artifactsCapped = true;
+      purposes = purposes.slice(0, PURPOSES_PER_ARTIFACT);
+    }
+    return {
+      role,
+      spdxId: id,
+      ...(name !== undefined ? { name } : {}),
+      ...(locators.length > 0 ? { locators } : {}),
+      ...(hashes.checksums.length > 0 ? { checksums: hashes.checksums } : {}),
+      ...(purposes.length > 0 ? { purposes } : {}),
+      ...(role === 'distribution' && hasTrPurposeMarker(node) ? { marked: true as const } : {}),
+    };
+  };
+  const statementsByRole = { distribution: new Map<string, ArtifactStatement | null>(), source: new Map<string, ArtifactStatement | null>() };
+  const artifactOf = (role: ArtifactStatement['role'], id: string): ArtifactStatement | undefined => {
+    const known = statementsByRole[role].get(id);
+    if (known !== undefined) return known ?? undefined;
+    const node = byId.get(id);
+    const statement = node ? readArtifact(role, node, id) : null;
+    statementsByRole[role].set(id, statement);
+    return statement ?? undefined;
+  };
+  // Whether a generating node is source code, decided once per node.
+  const sourceNodes = new Map<string, boolean>();
+  const isSource = (id: string): boolean => {
+    let known = sourceNodes.get(id);
+    if (known === undefined) {
+      const node = byId.get(id);
+      known = node !== undefined && isSourceArtifactNode(node);
+      sourceNodes.set(id, known);
+    }
+    return known;
+  };
+  for (const element of elementBySpdxId.values()) {
+    const distribution = [...new Set(distributionArtifacts.get(element.spdxId) ?? [])];
+    const source = [...new Set(generatedBy.get(element.spdxId) ?? [])].filter(isSource);
+    const statements: ArtifactStatement[] = [];
+    for (const [role, ids] of [['distribution', distribution], ['source', source]] as const) {
+      for (const id of ids) {
+        if (statements.length >= ARTIFACTS_PER_ELEMENT) {
+          artifactsCapped = true;
+          break;
+        }
+        const statement = artifactOf(role, id);
+        if (statement) statements.push(statement);
+      }
+    }
+    if (statements.length > 0) element.artifacts = statements;
+  }
+  if (artifactsCapped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'SPDX3_ARTIFACTS_CAPPED',
+        `An element states more than ${ARTIFACTS_PER_ELEMENT} artifacts, or an artifact more than ${HASHES_PER_ARTIFACT} hashes, ${LOCATORS_PER_ARTIFACT} locations or ${PURPOSES_PER_ARTIFACT} purposes, or a hash value longer than ${HASH_VALUE_MAX} characters; the first were read and over-long hash values left out.`,
+      ),
+    );
+  }
+
+  // rootElement is a list in the SPDX JSON schema; TR-03183-2 table 10 writes
+  // a single value, which the lint names. The document's entry may point at
+  // its own Sbom, whose rootElement then names the primary; only elements count.
+  for (const rootRef of [...docRootRefs, ...refList(sbomNode?.rootElement)]) {
     if (elementBySpdxId.has(rootRef)) describes.add(rootRef);
+  }
+
+  const vulnerabilityScan = scanVulnerabilityData(asArray(root['@graph']));
+  const vulnerabilityData = vulnerabilityScan.data;
+  if (vulnerabilityScan.unreadable === 'depth') {
+    diagnostics.push(
+      diag(
+        'warning',
+        'SPDX3_VULNERABILITY_SCAN_CAPPED',
+        `The graph nests deeper than ${SECURITY_SCAN_DEPTH} levels; whether it carries vulnerability information (Security profile elements) could not be read.`,
+      ),
+    );
+  } else if (vulnerabilityScan.unreadable === 'type') {
+    diagnostics.push(
+      diag(
+        'warning',
+        'SPDX3_TYPE_UNREADABLE',
+        'A node carries a type that is neither a string nor a list of strings; whether the graph carries vulnerability information (Security profile elements) could not be read.',
+      ),
+    );
   }
 
   // Spec lint last: parser notes explain what could not be read, spec findings
@@ -456,6 +642,7 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
     externalDocumentRefs,
     elements: dedupeBySpdxId(elements, diagnostics),
     relationships,
+    vulnerabilityData,
     diagnostics,
     // software_Sbom.sbomType (design, source, build, analyzed, deployed,
     // runtime) - a list in the model; the first entry names the kind.
@@ -475,9 +662,123 @@ const PURPOSE_BY_PACKAGE_TYPE: Record<string, string> = {
   dataset_DatasetPackage: 'DATA',
 };
 
+/** Deeper than any real SPDX 3 graph nests; past it the scan cannot say "none". */
+const SECURITY_SCAN_DEPTH = 64;
+
+/**
+ * A type of the Security profile in any spelling JSON-LD allows: the term
+ * of the SPDX context (security_Vulnerability), the full IRI
+ * (.../terms/Security/Vulnerability) or a prefixed name
+ * (security:Vulnerability).
+ */
+function isSecurityType(type: string): boolean {
+  const lower = type.toLowerCase();
+  if (lower.startsWith('security_') || lower.startsWith('security:')) return true;
+  const slash = lower.lastIndexOf('/');
+  return slash > 0 && lower.slice(lower.lastIndexOf('/', slash - 1) + 1, slash) === 'security';
+}
+
+/**
+ * What a node's type says. `type` stands for `@type` in the SPDX context,
+ * and both may hold a list: one Security type in it is enough. A type that
+ * is neither a string nor a list of strings cannot be read.
+ */
+function securityTypeReading(node: Record<string, unknown>): 'security' | 'other' | 'unreadable' {
+  let reading: 'other' | 'unreadable' = 'other';
+  for (const key of ['type', '@type']) {
+    if (!Object.hasOwn(node, key)) continue;
+    const value = node[key];
+    const types: unknown[] = typeof value === 'string' ? [value] : Array.isArray(value) ? value : [value];
+    for (const type of types) {
+      if (typeof type !== 'string') reading = 'unreadable';
+      else if (isSecurityType(type)) return 'security';
+    }
+  }
+  return reading;
+}
+
+/**
+ * Vulnerability information in an SPDX 3 graph: elements of the Security
+ * profile, at the top level or inlined anywhere below another element. The
+ * walk takes own keys only, visits each object once (a YAML document can
+ * share one under many aliases) and stops at a depth no real document
+ * reaches. Past that depth, or with a type it cannot read, the answer is
+ * unreadable, never none.
+ */
+function scanVulnerabilityData(graph: unknown[]): { data: VulnerabilityData; unreadable?: 'depth' | 'type' } {
+  let entries = 0;
+  let unreadableType = false;
+  const seen = new WeakSet<object>();
+  const stack: [unknown, number][] = graph.map((node): [unknown, number] => [node, 0]);
+  while (stack.length > 0) {
+    const [value, depth] = stack.pop()!;
+    if (typeof value !== 'object' || value === null || seen.has(value)) continue;
+    seen.add(value);
+    if (depth > SECURITY_SCAN_DEPTH) return { data: { state: 'unreadable' }, unreadable: 'depth' };
+    if (Array.isArray(value)) {
+      for (const item of value) stack.push([item, depth + 1]);
+      continue;
+    }
+    if (!isRecord(value)) continue;
+    const reading = securityTypeReading(value);
+    if (reading === 'security') entries++;
+    else if (reading === 'unreadable') unreadableType = true;
+    for (const key of Object.keys(value)) stack.push([value[key], depth + 1]);
+  }
+  if (entries > 0) return { data: { state: 'present', entries } };
+  return unreadableType ? { data: { state: 'unreadable' }, unreadable: 'type' } : { data: { state: 'none' } };
+}
+
+function nodeIdOf(node: Record<string, unknown>): string | undefined {
+  return asString(node.spdxId) ?? asString(node['@id']);
+}
+
+/** A list of references, also when written as a single value. */
+function refList(value: unknown): string[] {
+  return typeof value === 'string' ? [value] : asStringArray(value);
+}
+
 function sbomType(sbomNode: Record<string, unknown> | undefined): string | undefined {
   if (!sbomNode) return undefined;
   return asString(sbomNode.software_sbomType) ?? asStringArray(sbomNode.software_sbomType)[0];
+}
+
+/** Up to `limit` strings of a value that may also be a single string. */
+function firstStrings(value: unknown, limit: number): string[] {
+  if (typeof value === 'string') return [value];
+  const out: string[] = [];
+  for (const entry of asArray(value)) {
+    if (typeof entry !== 'string') continue;
+    out.push(entry);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/**
+ * An artifact's hashes, read only as far as the bound: at most
+ * HASHES_PER_ARTIFACT, and no value longer than HASH_VALUE_MAX characters,
+ * which no digest is.
+ */
+function readArtifactHashes(value: unknown): { checksums: Checksum[]; capped: boolean } {
+  const checksums: Checksum[] = [];
+  let capped = false;
+  for (const entry of asArray(value)) {
+    if (!isRecord(entry)) continue;
+    const algorithm = asString(entry.algorithm);
+    const hashValue = asString(entry.hashValue);
+    if (!algorithm || !hashValue) continue;
+    if (hashValue.length > HASH_VALUE_MAX) {
+      capped = true;
+      continue;
+    }
+    if (checksums.length === HASHES_PER_ARTIFACT) {
+      capped = true;
+      break;
+    }
+    checksums.push({ algorithm: algorithm.toUpperCase().replace(/-/g, ''), value: hashValue.toLowerCase() });
+  }
+  return { checksums, capped };
 }
 
 /** SPDX 3 hash algorithm ids are lowercase ('sha256'); our display uppercases. */
@@ -493,13 +794,13 @@ function readHashes(value: unknown): Checksum[] | undefined {
   return hashes.length > 0 ? hashes : undefined;
 }
 
-function readExternalIdentifiers(value: unknown): ExternalRef[] | undefined {
+function readExternalIdentifiers(entries: Record<string, unknown>[]): ExternalRef[] | undefined {
   const refs: ExternalRef[] = [];
-  for (const entry of asRecordArray(value)) {
+  for (const entry of entries) {
     const type = asString(entry.externalIdentifierType);
     const identifier = asString(entry.identifier);
     if (!type || !identifier) continue;
-    if (type === 'packageUrl') refs.push({ category: 'PACKAGE-MANAGER', type: 'purl', locator: identifier });
+    if (isPackageUrlType(type)) refs.push({ category: 'PACKAGE-MANAGER', type: 'purl', locator: identifier });
     else if (type.startsWith('cpe')) refs.push({ category: 'SECURITY', type, locator: identifier });
     else refs.push({ category: 'OTHER', type, locator: identifier });
   }
@@ -538,7 +839,7 @@ function specialElement(ref: string): 'NONE' | 'NOASSERTION' | undefined {
 
 /** The contact an agent states: an email, else a urlScheme, else an http(s) identifier of type other. */
 function agentContact(node: Record<string, unknown>): string | undefined {
-  const identifiers = asRecordArray(node.externalIdentifier).flatMap((entry) => {
+  const identifiers = identifierEntries(node).flatMap((entry) => {
     const type = asString(entry.externalIdentifierType);
     const identifier = asString(entry.identifier);
     return type && identifier ? [{ type, identifier }] : [];
@@ -605,7 +906,11 @@ function idstring(text: string): string {
   return collapsed.slice(start, end);
 }
 
+/**
+ * The version a context URL names: its whole path segment, so a release
+ * candidate (`/rdf/3.1-rc1/`) stays one instead of reading as 3.1.
+ */
 function versionFromContext(root: Record<string, unknown>): string | undefined {
-  const match = /spdx\.org\/rdf\/(3\.[0-9.]*[0-9])/.exec(contextText(root['@context']));
+  const match = /spdx\.org\/rdf\/(3\.[^/\s"]*)/.exec(contextText(root['@context']));
   return match?.[1];
 }

@@ -10,11 +10,14 @@ import {
   PROFILE_SCHEMA_V3,
   PROFILE_SCHEMA_V4,
   PROFILE_SCHEMA_V5,
+  PROFILE_SCHEMA_V6,
   STRING_CRYPTO_FIELDS,
   STRING_PACKAGE_FIELDS,
   V4_DOCUMENT_FIELDS,
   V4_PACKAGE_FIELDS,
   V5_PACKAGE_FIELDS,
+  V6_DOCUMENT_FIELDS,
+  V6_PACKAGE_FIELDS,
 } from './model';
 
 /**
@@ -34,7 +37,7 @@ const MAX_AGE_DAYS = 36500;
 
 /** Modifiers that belong to one coverage type; on the other one they are a mistake, never silently dropped. */
 const CRYPTO_ONLY_KEYS = ['assetTypes', 'primitives', 'families'] as const;
-const PACKAGE_ONLY_KEYS = ['purposes', 'licenseIds', 'allowDeprecated', 'algorithms'] as const;
+const PACKAGE_ONLY_KEYS = ['purposes', 'licenseIds', 'allowDeprecated', 'algorithms', 'subject'] as const;
 
 const DOCUMENT_FIELDS: readonly DocumentField[] = [
   'name',
@@ -44,6 +47,7 @@ const DOCUMENT_FIELDS: readonly DocumentField[] = [
   'dataLicense',
   'comment',
   ...V4_DOCUMENT_FIELDS,
+  ...V6_DOCUMENT_FIELDS,
 ];
 const PACKAGE_FIELDS: readonly PackageField[] = [
   'version',
@@ -58,6 +62,7 @@ const PACKAGE_FIELDS: readonly PackageField[] = [
   'originator',
   ...V4_PACKAGE_FIELDS,
   ...V5_PACKAGE_FIELDS,
+  ...V6_PACKAGE_FIELDS,
 ];
 
 /** Schema generations, ordered; a feature introduced at level n needs schema >= n. */
@@ -67,6 +72,7 @@ const SCHEMA_LEVEL: Record<string, number> = {
   [PROFILE_SCHEMA_V3]: 3,
   [PROFILE_SCHEMA_V4]: 4,
   [PROFILE_SCHEMA_V5]: 5,
+  [PROFILE_SCHEMA_V6]: 6,
 };
 const KNOWN_SCHEMAS: readonly ComplianceProfile['schema'][] = [
   PROFILE_SCHEMA_V1,
@@ -74,6 +80,7 @@ const KNOWN_SCHEMAS: readonly ComplianceProfile['schema'][] = [
   PROFILE_SCHEMA_V3,
   PROFILE_SCHEMA_V4,
   PROFILE_SCHEMA_V5,
+  PROFILE_SCHEMA_V6,
 ];
 const isKnownSchema = (value: unknown): value is ComplianceProfile['schema'] =>
   typeof value === 'string' && (KNOWN_SCHEMAS as readonly string[]).includes(value);
@@ -182,6 +189,16 @@ function validateCheck(
   const pattern = validatePattern(entry.pattern, at, errors);
   const values = validateValues(entry.values, at, errors);
   const informational = validateInformational(entry.informational, entry.type, at, errors, level);
+  // v6 keys are refused where they do not apply: an unknown key is otherwise
+  // ignored, and a check would silently measure something else.
+  if (entry.absent !== undefined && entry.type !== 'document-field') {
+    errors.push(`${at}: "absent" only applies to the document field "vulnerabilityData"`);
+    return null;
+  }
+  if (entry.subject !== undefined && entry.type !== 'package-coverage' && entry.type !== 'crypto-coverage') {
+    errors.push(`${at}: "subject" only applies to "package-coverage"`);
+    return null;
+  }
 
   switch (entry.type) {
     case 'document-field': {
@@ -194,6 +211,29 @@ function validateCheck(
         errors.push(`${at}: document field "${field}" requires schema "${PROFILE_SCHEMA_V4}"`);
         return null;
       }
+      if (level < 6 && V6_DOCUMENT_FIELDS.includes(field)) {
+        errors.push(`${at}: document field "${field}" requires schema "${PROFILE_SCHEMA_V6}"`);
+        return null;
+      }
+      // v6: vulnerabilityData is checked for absence, and absence only on it.
+      if (entry.absent !== undefined || field === 'vulnerabilityData') {
+        if (level < 6) {
+          errors.push(`${at}: "absent" requires schema "${PROFILE_SCHEMA_V6}"`);
+          return null;
+        }
+        if (field !== 'vulnerabilityData') {
+          errors.push(`${at}: "absent" applies only to the field "vulnerabilityData"`);
+          return null;
+        }
+        if (entry.absent !== true) {
+          errors.push(`${at}: the field "vulnerabilityData" is checked with "absent": true only`);
+          return null;
+        }
+        if (pattern || values) {
+          errors.push(`${at}: pattern/values do not apply next to "absent"`);
+          return null;
+        }
+      }
       return {
         ...base,
         type: 'document-field',
@@ -201,6 +241,7 @@ function validateCheck(
         ...(pattern && { pattern }),
         ...(values && { values }),
         ...(informational && { informational }),
+        ...(entry.absent === true && { absent: true as const }),
       };
     }
     case 'relationships': {
@@ -243,6 +284,10 @@ function validateCheck(
         errors.push(`${at}: package field "${field}" requires schema "${PROFILE_SCHEMA_V5}"`);
         return null;
       }
+      if (level < 6 && V6_PACKAGE_FIELDS.includes(field)) {
+        errors.push(`${at}: package field "${field}" requires schema "${PROFILE_SCHEMA_V6}"`);
+        return null;
+      }
       if ((pattern || values) && !STRING_PACKAGE_FIELDS.includes(field)) {
         errors.push(`${at}: pattern/values do not apply to non-string field "${field}"`);
         return null;
@@ -258,6 +303,8 @@ function validateCheck(
       const algorithms = validateAlgorithms(entry.algorithms, field, at, errors, level);
       const licence = validateLicenseIds(entry.licenseIds, entry.allowDeprecated, field, at, errors, level);
       const purposes = validateStringList(entry.purposes, 'purposes', at, errors, level);
+      const subject = validateSubject(entry.subject, purposes, at, errors, level);
+      if (subject === null) return null;
       return {
         ...base,
         type: 'package-coverage',
@@ -269,6 +316,7 @@ function validateCheck(
         ...(licence?.licenseIds && { licenseIds: licence.licenseIds }),
         ...(licence?.allowDeprecated !== undefined && { allowDeprecated: licence.allowDeprecated }),
         ...(purposes && { purposes }),
+        ...(subject && { subject }),
       };
     }
     case 'crypto-coverage': {
@@ -383,6 +431,30 @@ function validateInformational(
   return raw ? true : undefined;
 }
 
+/** v6, package coverage only: `subject: "described"`; null when invalid (error recorded), undefined when absent. */
+function validateSubject(
+  raw: unknown,
+  purposes: string[] | undefined,
+  at: string,
+  errors: string[],
+  level: number,
+): 'described' | undefined | null {
+  if (raw === undefined) return undefined;
+  if (level < 6) {
+    errors.push(`${at}: "subject" requires schema "${PROFILE_SCHEMA_V6}"`);
+    return null;
+  }
+  if (raw !== 'described') {
+    errors.push(`${at}: "subject" must be "described"`);
+    return null;
+  }
+  if (purposes !== undefined) {
+    errors.push(`${at}: "subject" and "purposes" cannot be combined (the primary component is not narrowed by purpose)`);
+    return null;
+  }
+  return 'described';
+}
+
 /** v4, licence fields only: identifier validity against the SPDX License List. */
 function validateLicenseIds(
   rawIds: unknown,
@@ -458,8 +530,9 @@ function validateAlgorithms(
     errors.push(`${at}: "algorithms" requires schema "sbomlens-profile/v2" or later`);
     return undefined;
   }
-  if (field !== 'checksum') {
-    errors.push(`${at}: "algorithms" only applies to the "checksum" field`);
+  if (field === 'deployableChecksum' && level < 6) return undefined; // the field itself is refused below v6
+  if (field !== 'checksum' && field !== 'deployableChecksum') {
+    errors.push(`${at}: "algorithms" only applies to the "checksum" and "deployableChecksum" fields`);
     return undefined;
   }
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_ALGORITHMS) {

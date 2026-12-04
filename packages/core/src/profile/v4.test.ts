@@ -163,6 +163,21 @@ describe('v4 field extractors on SPDX 2.3', () => {
     expect(only(v4({ type: 'document-field', field: 'externalDocumentRefs' }), doc).pass).toBe(true);
     expect(only(v4({ type: 'document-field', field: 'sbomType' }), doc).pass).toBe(false);
   });
+
+  it('counts only described ids that are elements of the document', () => {
+    const ghost = spdx([], ['Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-ghost']);
+    const result = only(v4({ type: 'document-field', field: 'describes' }), ghost);
+    expect(result.pass).toBe(false);
+    expect(result.actual).toBe('1 described id is not an element of this document');
+
+    const mixed = spdx([], [
+      'Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-widget',
+      'Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-Package-ghost',
+    ]);
+    const passed = only(v4({ type: 'document-field', field: 'describes' }), mixed);
+    expect(passed.pass).toBe(true);
+    expect(passed.actual).toBe('SPDXRef-Package-widget');
+  });
 });
 
 describe('v4 field extractors on CycloneDX', () => {

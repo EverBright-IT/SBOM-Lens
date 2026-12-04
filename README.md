@@ -168,14 +168,17 @@ IDs, checksums, and licenses. A **CISA 2026 minimum elements** preset measures
 the same document against the [successor](https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom) published on 29 July 2026 by
 CISA, NSA, FBI and 16 international partners, which replaces the 2021 document,
 and a **[BSI TR-03183-2](https://www.bsi.bund.de/dok/TR-03183)** preset approximates the German technical
-requirement. Four further presets measure field coverage the same way:
+requirement, with the checks it requires in full of the primary component
+(dependencies, their completeness, distribution licence) and of the SBOM
+itself (no vulnerability information in it). Four further presets measure field coverage the same way:
 **[OpenChain Automotive SBOM v1.1](https://github.com/OpenChain-Project/Automotive-SBOM)**
 (the thirteen mandatory fields), **[FDA 524B cybersecurity (02/2026)](https://www.fda.gov/regulatory-information/search-fda-guidance-documents/cybersecurity-medical-devices-quality-management-system-considerations-and-content-premarket)**
 (the 2021 baseline plus level of support and end-of-support date),
 **[BSI TR-03183-2 licence fields (6.1)](https://www.bsi.bund.de/dok/TR-03183)**
-(distribution and original licence as SPDX identifiers checked against the
-SPDX License List, the effective-licence property by presence, all mapped
-as the TR's appendix 8.2 maps them), and the
+(the distribution licence, gated on the primary component, and the original
+licence as SPDX identifiers checked against the SPDX License List, the
+effective-licence property by presence, all mapped as the TR's appendix 8.2
+maps them), and the
 **[G7 SBOM for AI minimum elements](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/KI/SBOM-for-AI_minimum-elements.html)**
 (17 of the 50 elements measured, with model and dataset meters scoped to
 those components). A CycloneDX **CBOM** (cryptographic assets with their
@@ -199,7 +202,8 @@ a `csaf_downloader` mirror produces) next to your SBOMs and the viewer shows
 what the supplier communicates about known vulnerabilities: per-package
 statements with status, justification and remediations, a VEX column + status
 filter in the Inventory, and findings riding the exports. Matched by package
-URL, CPE or file hash, newest statement wins; it is a communication channel,
+URL, CPE or file hash (a package's own, or the hash of the form it is
+delivered in), newest statement wins; it is a communication channel,
 not a scanner. Each CSAF document is measured against the clauses of
 [BSI TR-03191](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TR03191/BSI-TR-03191.html)
 that a file can show (CVE and CVSS, profile, fixing versions, TLP, product
@@ -268,10 +272,10 @@ Known boundaries, stated plainly so nothing surprises you:
 
 - **Format scope.** SPDX 2.x in full; SPDX 3.0.x as JSON-LD with the
   core/software profiles mapped (other profiles are counted, not rendered);
-  CycloneDX 1.x as JSON or XML including CBOM cryptographic assets
-  (services, compositions and vulnerability data are not read: a BOM that
-  carries compositions or vulnerabilities says so in a notice, and a
-  standalone CycloneDX VEX document is refused with that reason; a
+  CycloneDX 1.x as JSON or XML including CBOM cryptographic assets and
+  compositions (services are not read as components; vulnerability entries
+  are counted, not read, and a BOM that carries them says so in a notice;
+  a standalone CycloneDX VEX document is refused with that reason; a
   YAML-serialized BOM is read tolerantly but is not a CycloneDX
   serialization). XML is read by a small built-in reader that
   refuses document type declarations (no entity expansion, no external

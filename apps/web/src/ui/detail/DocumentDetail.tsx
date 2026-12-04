@@ -1,6 +1,14 @@
 import { useMemo } from 'react';
-import type { DocumentId, LoadedDocument, ProfileCheckResult, WorkspaceState } from '@sbomlens/core';
+import type {
+  CompositionStatement,
+  DocumentId,
+  LoadedDocument,
+  ProfileCheckResult,
+  SbomDocument,
+  WorkspaceState,
+} from '@sbomlens/core';
 import {
+  coverageShare,
   documentIssues,
   evaluateProfile,
   isSpecFinding,
@@ -19,7 +27,7 @@ import {
 import { useAppStore } from '../../app/store';
 import { host } from '../../host/adapter';
 import { CheckIcon, CloseIcon } from '../icons';
-import { selectTarget } from '../navigate';
+import { revealElement, selectTarget } from '../navigate';
 import { formatBytes, formatCount } from '../nodeInfo';
 import { Chip, FieldRow, Section } from './FieldRow';
 import { OcmDocumentSections } from './OcmSections';
@@ -64,6 +72,7 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
           label="Contents"
           value={`${formatCount(loaded.indexes.packageCount)} package${loaded.indexes.packageCount === 1 ? '' : 's'} · ${formatCount(loaded.indexes.fileCount)} file${loaded.indexes.fileCount === 1 ? '' : 's'} · ${formatCount(doc.relationships.length)} relationship${doc.relationships.length === 1 ? '' : 's'}`}
         />
+        <FieldRow label="Vulnerability data" value={vulnerabilityDataLabel(doc)} />
         <FieldRow
           label="Source file"
           value={`${loaded.source.fileName} (${formatBytes(loaded.source.byteSize)})`}
@@ -104,10 +113,20 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
         >
           <div className="space-y-1.5">
             {doc.externalDocumentRefs.map((ref) => (
-              <ExternalRefRow key={ref.docRef} ws={ws} docId={doc.id} docRef={ref.docRef} uri={ref.uri} />
+              <ExternalRefRow
+                key={ref.docRef}
+                ws={ws}
+                docId={doc.id}
+                docRef={ref.docRef}
+                uri={ref.uri}
+              />
             ))}
           </div>
         </Section>
+      )}
+
+      {((doc.compositions?.length ?? 0) > 0 || doc.compositionsUnread) && (
+        <CompositionsSection loaded={loaded} />
       )}
 
       <QualitySection ws={ws} loaded={loaded} />
@@ -155,10 +174,18 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
   if (report.packagesTotal === 0) return null;
 
   const booleans = report.results.filter((r) => r.kind === 'boolean');
-  // Package meters and crypto-asset meters count different things; they
-  // render apart so a CBOM row is never read against the package count.
-  const packageMeters = report.results.filter((r) => r.coverage && r.subject !== 'crypto');
+  // Package meters, primary-component meters and crypto-asset meters count
+  // different things; they render apart so no row is read against the
+  // wrong total.
+  const primaryMeters = report.results.filter((r) => r.coverage && r.subject === 'described');
+  const packageMeters = report.results.filter((r) => r.coverage && r.subject === undefined);
   const cryptoMeters = report.results.filter((r) => r.coverage && r.subject === 'crypto');
+  // The note says why the primary component is missing or smaller than
+  // described; every primary meter carries the same one.
+  const primaryNotes = [
+    ...new Set(primaryMeters.flatMap((r) => (r.subjectNote ? [r.subjectNote] : []))),
+  ];
+  const primaryFailing = primaryMeters.some((r) => r.coverage!.threshold !== undefined && !r.pass);
   const issueParts = [
     issues.unresolvedStructuralRefs > 0 &&
       `${issues.unresolvedStructuralRefs} unresolved external reference(s)`,
@@ -186,7 +213,8 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
   // falls back to the model builtin, so the select must show that too
   // instead of rendering blank.
   const selectableIds = new Set([...extraBuiltins.map((b) => b.id), ...profiles.map((p) => p.id)]);
-  const selectValue = activeProfileId && selectableIds.has(activeProfileId) ? activeProfileId : 'builtin';
+  const selectValue =
+    activeProfileId && selectableIds.has(activeProfileId) ? activeProfileId : 'builtin';
   const sectionActions = (
     <>
       {(profiles.length > 0 || extraBuiltins.length > 0) && (
@@ -287,16 +315,37 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
           </div>
         ))}
       </div>
-      {packageMeters.length > 0 && (
-        <div className="mt-3 space-y-1.5">
-          {packageMeters.map((result) => (
-            <Meter key={result.id} result={result} />
+      {primaryMeters.length > 0 && (
+        <div className="mt-3">
+          <p className={GROUP_HEADING}>Primary component (what the document describes)</p>
+          <div className="space-y-1.5">
+            {primaryMeters.map((result) => (
+              <Meter key={result.id} result={result} />
+            ))}
+          </div>
+          {primaryNotes.map((note) => (
+            <p
+              key={note}
+              className={`mt-1 text-[11px] ${primaryFailing ? 'text-amber-700 dark:text-amber-400' : 'text-slate-400'}`}
+            >
+              {note.charAt(0).toUpperCase() + note.slice(1)}.
+            </p>
           ))}
+        </div>
+      )}
+      {packageMeters.length > 0 && (
+        <div className="mt-3">
+          {primaryMeters.length > 0 && <p className={GROUP_HEADING}>All components</p>}
+          <div className="space-y-1.5">
+            {packageMeters.map((result) => (
+              <Meter key={result.id} result={result} />
+            ))}
+          </div>
         </div>
       )}
       {cryptoMeters.length > 0 && (
         <div className="mt-3">
-          <p className="mb-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase">
+          <p className={GROUP_HEADING}>
             Cryptographic assets ({formatCount(report.cryptoAssetsTotal)})
           </p>
           <div className="space-y-1.5">
@@ -323,6 +372,8 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
   );
 }
 
+const GROUP_HEADING = 'mb-1 text-[10px] font-medium tracking-wide text-slate-400 uppercase';
+
 function Meter({ result }: { result: ProfileCheckResult }) {
   const { satisfied, total, percent, threshold } = result.coverage!;
   const gated = threshold !== undefined;
@@ -331,10 +382,10 @@ function Meter({ result }: { result: ProfileCheckResult }) {
   const stopped = result.actual !== undefined;
   const failing = (gated && !result.pass) || stopped;
   return (
-    <div className="grid grid-cols-[11rem_1fr_8rem] items-center gap-x-3 text-xs">
+    <div className="grid grid-cols-[11rem_1fr_10rem] items-center gap-x-3 text-xs">
       <span
         className={`truncate ${failing ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}
-        title={result.label}
+        title={result.subjectNote ? `${result.label}: ${result.subjectNote}` : result.label}
       >
         {result.label}
       </span>
@@ -354,11 +405,134 @@ function Meter({ result }: { result: ProfileCheckResult }) {
           'not evaluated'
         ) : (
           <>
-            {formatCount(satisfied)}/{formatCount(total)} · {total === 0 ? 'none in scope' : `${percent}%`}
+            {formatCount(satisfied)}/{formatCount(total)} · {coverageShare(result)}
             {gated ? ` · ≥${threshold}%` : ''}
           </>
         )}
       </span>
+    </div>
+  );
+}
+
+/**
+ * What the document carries where vulnerability information would go
+ * (TR-03183-2 3.1 asks an SBOM to carry none). SPDX 2 documents and OCM
+ * descriptors have no such place, so the row stays away there.
+ */
+function vulnerabilityDataLabel(doc: SbomDocument): string | undefined {
+  const data = doc.vulnerabilityData;
+  if (!data || doc.spec.model === 'spdx-2' || doc.spec.model === 'ocm') return undefined;
+  switch (data.state) {
+    case 'none':
+      return 'none';
+    case 'present':
+      return `${formatCount(data.entries)} ${data.entries === 1 ? 'entry' : 'entries'}`;
+    case 'unreadable':
+      return 'present, could not be read';
+  }
+}
+
+/** Compositions rendered; a document may state up to the reader's limit of 100,000. */
+const COMPOSITION_CAP = 50;
+/** Members named per list; the rest are counted. */
+const MEMBER_CAP = 8;
+
+/** CycloneDX compositions: how complete the document says its assemblies and dependencies are. */
+function CompositionsSection({ loaded }: { loaded: LoadedDocument }) {
+  const doc = loaded.document;
+  const compositions = doc.compositions ?? [];
+  return (
+    <Section title={`Compositions (${formatCount(compositions.length)})`}>
+      {doc.compositionsUnread && (
+        <p className="mb-1.5 text-xs text-amber-700 dark:text-amber-400">
+          {doc.compositionsUnread === 'malformed'
+            ? 'The compositions are not a list and could not be read.'
+            : 'The compositions were read up to the limit of this reader; the rest is neither shown nor counted.'}
+        </p>
+      )}
+      <div className="space-y-2">
+        {compositions.slice(0, COMPOSITION_CAP).map((composition, i) => (
+          <CompositionRow key={i} loaded={loaded} composition={composition} />
+        ))}
+      </div>
+      {compositions.length > COMPOSITION_CAP && (
+        <p className="pt-1 text-xs text-slate-400">
+          and {formatCount(compositions.length - COMPOSITION_CAP)} more
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function CompositionRow({
+  loaded,
+  composition,
+}: {
+  loaded: LoadedDocument;
+  composition: CompositionStatement;
+}) {
+  return (
+    <div className="space-y-0.5 text-xs">
+      <div className="flex flex-wrap items-baseline gap-1.5">
+        <Chip
+          tone={
+            composition.aggregate === 'complete' ? 'ok' : composition.aggregate ? 'neutral' : 'warn'
+          }
+        >
+          {composition.aggregate ?? 'no aggregate'}
+        </Chip>
+        {composition.bomRef && (
+          <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+            {composition.bomRef}
+          </span>
+        )}
+      </div>
+      <CompositionMembers label="Assemblies of" ids={composition.assemblies} loaded={loaded} />
+      <CompositionMembers label="Dependencies of" ids={composition.dependencies} loaded={loaded} />
+      {composition.unresolved > 0 && (
+        <p className="text-slate-400 dark:text-slate-500">
+          {formatCount(composition.unresolved)} reference{composition.unresolved === 1 ? '' : 's'}{' '}
+          to nothing among the components of this document
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CompositionMembers({
+  label,
+  ids,
+  loaded,
+}: {
+  label: string;
+  ids: string[];
+  loaded: LoadedDocument;
+}) {
+  if (ids.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-1.5">
+      <span className="text-slate-400 dark:text-slate-500">{label}</span>
+      {ids.slice(0, MEMBER_CAP).map((id) => {
+        const index = loaded.indexes.elementBySpdxId.get(id);
+        const element = index === undefined ? undefined : loaded.document.elements[index];
+        return element ? (
+          <button
+            key={id}
+            type="button"
+            onClick={() => revealElement(element.id)}
+            className="text-accent-700 hover:underline dark:text-accent-400"
+          >
+            {element.version ? `${element.name} ${element.version}` : element.name}
+          </button>
+        ) : (
+          <span key={id} className="font-mono text-slate-500">
+            {id}
+          </span>
+        );
+      })}
+      {ids.length > MEMBER_CAP && (
+        <span className="text-slate-400">and {formatCount(ids.length - MEMBER_CAP)} more</span>
+      )}
     </div>
   );
 }
@@ -399,7 +573,9 @@ function ExternalRefRow({
           {resolution!.status === 'resolved' ? `resolved · ${resolution!.method}` : ''}
         </Chip>
       ) : (
-        <Chip tone={resolution?.status === 'unresolved' && resolution.structural ? 'warn' : 'neutral'}>
+        <Chip
+          tone={resolution?.status === 'unresolved' && resolution.structural ? 'warn' : 'neutral'}
+        >
           {resolution?.status === 'unresolved' && !resolution.structural
             ? 'informational · not loaded'
             : 'not loaded'}
