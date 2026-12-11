@@ -476,6 +476,10 @@ real-world quirk the parser supports;
 validate against a private SBOM collection without committing it:
 `SBOM_CORPUS_DIR=~/my-sboms npm run check-corpus`.
 
+How both apps run in a browser tab and in a VS Code webview, and what the
+shared extension shell does:
+[docs/extension-architecture.md](docs/extension-architecture.md).
+
 ## How it compares
 
 Honest positioning, not a feature race:
@@ -496,13 +500,6 @@ host anything. It is the reading half of the SBOM workflow.
   field tooltips and external document maps (imports) landed in v0.20.0;
   loading 3.0.x JSON works since v0.15.0 (see
   [Supported formats](#supported-formats)).
-- **Chromium extension** ("Open in SBOM Lens" for raw SBOMs in the browser):
-  a thin shell around the same codebase, like the VS Code extension that now
-  lives in [apps/vscode](apps/vscode/README.md) ("Open with SBOM Lens",
-  workspace scanning; published on
-  [Open VSX](https://open-vsx.org/extension/everbright-it/sbomlens)).
-  Architecture:
-  [docs/extension-architecture.md](docs/extension-architecture.md).
 - **Provenance**: open an SBOM that arrives signed or wrapped, which today
   does not load at all: in-toto attestations in a DSSE envelope (what
   cosign, GitHub artifact attestations and `docker buildx --sbom` produce),
