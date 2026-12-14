@@ -3,6 +3,14 @@
 OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.2] - pre-release
+
+### Fixed
+- **OCM Lens opens again**, in the browser and in VS Code. 2.4.1 shipped
+  react 19.3.1 with react-dom 19.2.7, and React stops with an error when
+  the two differ, so the page and the panel stayed blank. react-dom is
+  19.3.1 now, and a test fails the build when the two versions differ.
+
 ## [2.4.1] - pre-release
 
 ### Security

@@ -1,6 +1,6 @@
 {
   "name": "@sbomlens/ocm-lens",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "OCM Lens 2.0 - understand an OCM delivery: component versions, artifacts, completeness, signatures.",
   "license": "Apache-2.0",
   "private": true,
@@ -17,7 +17,7 @@
     "@tanstack/react-virtual": "^3.14.5",
     "clsx": "^2.1.1",
     "react": "^19.3.1",
-    "react-dom": "^19.2.7",
+    "react-dom": "^19.3.1",
     "yaml": "^2.9.0",
     "zustand": "^5.0.14"
   },

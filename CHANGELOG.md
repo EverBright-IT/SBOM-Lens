@@ -4,6 +4,15 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.31.1] - 2026-12-14
+
+### Fixed
+- **The web app and the VS Code extension open again.** 0.31.0 shipped
+  react 19.3.1 with react-dom 19.2.7, and React stops with an error when
+  the two differ: the page and the extension's panel stayed blank.
+  react-dom is 19.3.1 now, and a test fails the build when the two
+  versions differ.
+
 ## [0.31.0] - 2026-12-14
 
 ### Added
