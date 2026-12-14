@@ -1,4 +1,6 @@
 import type { CryptoElementExt } from '../model/crypto';
+import type { AlgorithmIdentity } from '../analysis/crypto-identity';
+import { identifyAlgorithm } from '../analysis/crypto-identity';
 import type { DependencyFact } from '../analysis/dependencies';
 import { dependencyFacts } from '../analysis/dependencies';
 import type { Checksum, SbomDocument, SbomElement, VulnerabilityData } from '../model/document';
@@ -52,6 +54,12 @@ export interface ProfileCheckResult {
    * element). Fixed wording with counts, never text from the document.
    */
   subjectNote?: string;
+  /**
+   * v7 crypto meters: how many classes were read from the OID or the name
+   * of a 1.6 asset rather than stated (analysis/crypto-identity.ts). Fixed
+   * wording with counts, never text from the document.
+   */
+  scopeNote?: string;
 }
 
 export interface ProfileReport {
@@ -132,6 +140,29 @@ export function evaluateProfile(
   // v6: dependency statements and completeness per component, worked out
   // once per document and read per component by lookup.
   const context: PackageFieldContext = { dependencies: () => dependencyFacts(doc) };
+  // v7: the class of each algorithm asset, the algorithms cipher suites use,
+  // and the assets a stated relationship names, each worked out once per
+  // report and only when a check asks.
+  const identities = new Map<string, AlgorithmIdentity | undefined>();
+  const identityOf = (el: CryptoElement): AlgorithmIdentity | undefined => {
+    if (!identities.has(el.id)) identities.set(el.id, identifyAlgorithm(el.name, el.crypto));
+    return identities.get(el.id);
+  };
+  let suiteRefs: ReadonlySet<string> | undefined;
+  const suiteAlgorithmRefs = (): ReadonlySet<string> =>
+    (suiteRefs ??= new Set(cryptoElements.flatMap((el) => (el.crypto.protocol?.cipherSuites ?? []).flatMap((suite) => suite.algorithms ?? []))));
+  let linked: ReadonlySet<string> | undefined;
+  const cryptoContext: CryptoFieldContext = {
+    identifiedFamily: (el) => {
+      const identity = identityOf(el);
+      return identity?.identified ? identity.family : undefined;
+    },
+    linked: () => (linked ??= linkedSpdxIds(doc)),
+  };
+  const readNotStated = (el: CryptoElement): boolean => {
+    const identity = identityOf(el);
+    return identity?.identified === true && identity.source !== 'stated';
+  };
   const stopped = (check: { pattern?: string }) => check.pattern !== undefined && work.exhausted === true;
 
   // Preconditions gate FIRST: a requirement source that only accepts a
@@ -247,21 +278,38 @@ export function evaluateProfile(
         // by asset type, primitive and family; the total is what is in scope.
         // `values` compare case-insensitively here, like the filters do: the
         // vocabulary is the BOM author's spelling, not the profile's.
+        // v7: the class identified from a stated family, the OID or the name,
+        // and the algorithms a cipher suite lists.
         const scope = cryptoElements.filter(
           (el) =>
             matchesFilter(el.crypto.assetType, check.assetTypes) &&
             matchesFilter(el.crypto.algorithm?.primitive, check.primitives) &&
-            matchesFilter(el.crypto.algorithm?.family, check.families),
+            matchesFilter(el.crypto.algorithm?.family, check.families) &&
+            (check.identifiedAs === undefined || matchesFilter(cryptoContext.identifiedFamily(el), check.identifiedAs)) &&
+            (check.inCipherSuites !== true ||
+              (el.crypto.assetType?.toLowerCase() === 'algorithm' && suiteAlgorithmRefs().has(el.spdxId))),
         );
         let satisfied = 0;
+        let satisfiedByReading = 0;
         for (const el of scope) {
-          const value = extractCryptoField(el, check.field, cryptoByRef);
+          const value = extractCryptoField(el, check.field, cryptoByRef, cryptoContext);
           const present = typeof value === 'boolean' ? value : Boolean(value);
-          if (present && matchesModifiers(value, work, check.pattern, check.values, { caseInsensitiveValues: true })) satisfied++;
+          if (present && matchesModifiers(value, work, check.pattern, check.values, { caseInsensitiveValues: true })) {
+            satisfied++;
+            if (check.field === 'identifiedFamily' && readNotStated(el)) satisfiedByReading++;
+          }
         }
         const total = scope.length;
         const percent = total === 0 ? 100 : Math.round((satisfied / total) * 100);
         const pass = check.threshold === undefined || satisfied * 100 >= check.threshold * total;
+        // Say how much of the meter rests on a class read rather than stated.
+        const scopeByReading = check.identifiedAs !== undefined ? scope.filter(readNotStated).length : 0;
+        const scopeNote =
+          scopeByReading > 0
+            ? `${scopeByReading} of ${total} in scope identified from the OID or the name, not from a stated algorithmFamily`
+            : satisfiedByReading > 0
+              ? `${satisfiedByReading} of ${satisfied} identified from the OID or the name, not from a stated algorithmFamily`
+              : undefined;
         return {
           id,
           label,
@@ -269,6 +317,7 @@ export function evaluateProfile(
           subject: 'crypto',
           pass: pass && !stopped(check),
           ...(stopped(check) ? { actual: PATTERN_WORK_NOTE } : {}),
+          ...(scopeNote !== undefined ? { scopeNote } : {}),
           coverage: { satisfied, total, percent, threshold: check.threshold },
         };
       }
@@ -327,9 +376,19 @@ function extractCryptoField(
   el: CryptoElement,
   field: CryptoField,
   byRef: ReadonlyMap<string, CryptoElementExt>,
+  context: CryptoFieldContext,
 ): string | boolean | undefined {
   const c = el.crypto;
   switch (field) {
+    // v7
+    case 'identifiedFamily':
+      return context.identifiedFamily(el);
+    case 'occurrences':
+      // What the BOM states, not what the reader kept: an asset whose
+      // occurrences all fell to a bound still says where it is used.
+      return (el.occurrencesStated ?? el.occurrences?.length ?? 0) > 0;
+    case 'linked':
+      return context.linked().has(el.spdxId);
     case 'name':
       return el.name;
     case 'assetType':
@@ -382,6 +441,31 @@ function extractCryptoField(
     case 'oid':
       return c.oid;
   }
+}
+
+/** v7: what some crypto fields read beyond the asset itself, worked out once per report. */
+interface CryptoFieldContext {
+  identifiedFamily: (el: CryptoElement) => string | undefined;
+  linked: () => ReadonlySet<string>;
+}
+
+/**
+ * v7 `linked`: the assets a stated relationship names. An asset a component
+ * provides (PROVIDES), and either end of a dependency or containment the
+ * document states. A containment the parser derived from a flat components
+ * list does not count, and neither does an explicit "no dependencies":
+ * neither says where the asset is used.
+ */
+function linkedSpdxIds(doc: SbomDocument): ReadonlySet<string> {
+  const linked = new Set<string>();
+  for (const rel of doc.relationships) {
+    const provides = rel.type === 'PROVIDES';
+    if (!provides && !isDependencyRelationship(rel)) continue;
+    if (rel.to.kind === 'special') continue;
+    if (rel.to.kind === 'local') linked.add(rel.to.spdxId);
+    if (!provides && rel.from.kind === 'local') linked.add(rel.from.spdxId);
+  }
+  return linked;
 }
 
 /** Mirrors documentQuality's document block. */

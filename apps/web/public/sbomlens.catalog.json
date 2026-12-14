@@ -48,6 +48,14 @@
         "examples/cdx/acme-web.cdx.json",
         "examples/cdx/acme-auth.cdx.json"
       ]
+    },
+    {
+      "label": "ACME crypto inventories (CBOM)",
+      "description": "Two CycloneDX CBOMs: a source scanner's 1.6 output, where the algorithm class is read from the OID and the name and every asset says where in the code it was found, and a 1.7 inventory with a certificate, a key and TLS cipher suites. Pick a crypto preset in the quality section.",
+      "urls": [
+        "examples/cdx/acme-payments.cbom.json",
+        "examples/cdx/acme-vpn.cbom.json"
+      ]
     }
   ],
   "profiles": [

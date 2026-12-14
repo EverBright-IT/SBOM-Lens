@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { emptyFacets } from '../graph/search';
-import { loadFixtureDocument, loadedFromText } from '../test-fixtures';
+import { loadFixture, loadFixtureDocument, loadedFromText } from '../test-fixtures';
 import type { WorkspaceState } from '../workspace/workspace';
 import { addDocument, emptyWorkspace } from '../workspace/workspace';
 import { findVersionConflicts, packageKey } from './conflicts';
 import { diffCascades, diffToMarkdown, reachableDocs } from './diff';
-import { inventoryRows, inventoryToCsv, sortInventory } from './inventory';
+import { inventoryRows, inventoryToCsv, inventoryToJson, sortInventory } from './inventory';
 import { documentQuality } from './quality';
 
 function loadAll(...names: string[]): WorkspaceState {
@@ -79,6 +79,11 @@ describe('inventory', () => {
     expect(lines).toContain("'-2+3,'+1,,,,,SPDXRef-P2,package,hostile");
     expect(lines).toContain('left-pad,1.3.0,,,,pkg:npm/left-pad@1.3.0,SPDXRef-P3,package,hostile');
 
+    // A scope whose parts read as cells: text, like any formula.
+    const cells = loadedFromText('cells.spdx', tagValueDoc('cells', [['@a1/b1', '1.0.0'], ['@A1-B2.5/C1', '1.0.0']]));
+    const cellLines = inventoryToCsv(inventoryRows(addDocument(emptyWorkspace, cells).workspace, '', emptyFacets)).split('\r\n');
+    expect(cellLines.filter((line) => line.startsWith("'@a1/b1,1.0.0,") || line.startsWith("'@A1-B2.5/C1,1.0.0,"))).toHaveLength(2);
+
     // The VEX overlay columns come from another untrusted document.
     const leftPad = rows.find((r) => r.element.name === 'left-pad')!;
     const finding = {
@@ -91,6 +96,45 @@ describe('inventory', () => {
     } as const;
     const withVex = inventoryToCsv([leftPad], new Map([[leftPad.element.id, [finding]]])).split('\r\n');
     expect(withVex[1]).toBe("left-pad,1.3.0,,,,pkg:npm/left-pad@1.3.0,SPDXRef-P3,package,hostile,affected,'=1+1 (affected)");
+  });
+
+  it('carries occurrences: a count column in CSV and the list in JSON, only when a row has them', () => {
+    const cbom = loadedFromText('cbomkit-style.cbom.json', loadFixture('cdx/cbomkit-style.cbom.json'));
+    const rows = inventoryRows(addDocument(emptyWorkspace, cbom).workspace, '', emptyFacets);
+    const lines = inventoryToCsv(rows).split('\r\n');
+    expect(lines[0]).toBe('name,version,license,supplier,purpose,purl,spdxId,kind,document,occurrences');
+    expect(lines.find((line) => line.startsWith('AES,'))).toMatch(/,3$/);
+    const json = JSON.parse(inventoryToJson(rows)) as { name: string; occurrences?: { location: string; line?: number }[] }[];
+    expect(json.find((row) => row.name === 'RSA-2048')!.occurrences).toEqual([
+      { location: 'core/src/main/java/com/acme/payments/jwt/JwkParser.java', line: 136, offset: 28, additionalContext: 'java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;' },
+      { location: 'core/src/main/java/com/acme/payments/jwt/KeyRotation.java', line: 64, offset: 40, additionalContext: 'java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;' },
+    ]);
+    // An SBOM without occurrences keeps its columns as they were.
+    const plain = inventoryRows(loadAll('syft-style.spdx.json'), '', emptyFacets);
+    expect(inventoryToCsv(plain).split('\r\n')[0]).toBe('name,version,license,supplier,purpose,purl,spdxId,kind,document');
+    expect(JSON.parse(inventoryToJson(plain))[0]).not.toHaveProperty('occurrences');
+  });
+
+  it('carries the value of key material in no export', () => {
+    // relatedCryptoMaterialProperties.value may be a private key; the reader copies it into no field.
+    const secret = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC';
+    const bom = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.7',
+      version: 1,
+      components: [
+        {
+          type: 'cryptographic-asset',
+          'bom-ref': 'key',
+          name: 'signing key',
+          cryptoProperties: { assetType: 'related-crypto-material', relatedCryptoMaterialProperties: { type: 'private-key', value: secret } },
+        },
+      ],
+    });
+    const rows = inventoryRows(addDocument(emptyWorkspace, loadedFromText('key.cbom.json', bom)).workspace, '', emptyFacets);
+    expect(rows.map((row) => row.element.name)).toEqual(['signing key']);
+    expect(inventoryToCsv(rows)).not.toContain(secret);
+    expect(inventoryToJson(rows)).not.toContain(secret);
   });
 });
 

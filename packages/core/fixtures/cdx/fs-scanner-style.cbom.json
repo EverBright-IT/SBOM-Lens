@@ -1,0 +1,178 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:7d4e5f60-1a2b-4c3d-8e9f-a0b1c2d3e4f5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T08:00:00Z",
+    "tools": { "components": [{ "type": "application", "name": "ecme-crypto-scanner", "version": "1.0.0" }] },
+    "properties": [
+      { "name": "scanner_files_total", "value": "3" },
+      { "name": "scanner_sources_errors", "value": "0" }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/rsa-4096@6f1e2d3c-4b5a-4968-8776-655443322110",
+      "name": "RSA-4096",
+      "evidence": {
+        "occurrences": [
+          { "location": "filesystem:///srv/ecme/tls/server.pem" },
+          { "location": "container://docker/registry.ecme.example/gateway:2.1//etc/ssl/server.pem" },
+          { "location": "tcp://gateway.ecme.example:443" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "signature", "parameterSetIdentifier": "4096", "executionEnvironment": "software-plain-ram", "cryptoFunctions": ["verify"] },
+        "oid": "1.2.840.113549.1.1.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/sha256withrsa@0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d",
+      "name": "SHA256withRSA",
+      "evidence": {
+        "occurrences": [{ "location": "filesystem:///srv/ecme/tls/server.pem" }]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "signature", "cryptoFunctions": ["verify"] },
+        "oid": "1.2.840.113549.1.1.11"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-dsa-65@1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9",
+      "name": "ML-DSA-65",
+      "properties": [
+        { "name": "ilm:component:algorithm:pqc:private_key_size", "value": "4032" },
+        { "name": "ilm:component:algorithm:pqc:public_key_size", "value": "1952" },
+        { "name": "ilm:component:algorithm:pqc:signature_size", "value": "3309" }
+      ],
+      "evidence": {
+        "occurrences": [{ "location": "filesystem:///srv/ecme/pqc/signing.pem" }]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "parameterSetIdentifier": "65",
+          "executionEnvironment": "software-plain-ram",
+          "certificationLevel": ["none"],
+          "cryptoFunctions": ["sign"],
+          "classicalSecurityLevel": 192,
+          "nistQuantumSecurityLevel": 3
+        },
+        "oid": "2.16.840.1.101.3.4.3.18"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ml-kem-768@2c3d4e5f-6071-4829-93a4-b5c6d7e8f9a0",
+      "name": "ML-KEM-768",
+      "evidence": {
+        "occurrences": [{ "location": "filesystem:///srv/ecme/pqc/kem.pem" }]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "kem", "parameterSetIdentifier": "768", "cryptoFunctions": ["encapsulate", "decapsulate"], "nistQuantumSecurityLevel": 3 },
+        "oid": "2.16.840.1.101.3.4.4.2"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/aes-256-gcm@3d4e5f60-7182-493a-a4b5-c6d7e8f9a0b1",
+      "name": "AES-256-GCM",
+      "evidence": {
+        "occurrences": [{ "location": "tcp://gateway.ecme.example:443" }]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "ae", "parameterSetIdentifier": "256", "mode": "gcm", "cryptoFunctions": ["encrypt", "decrypt"] },
+        "oid": "2.16.840.1.101.3.4.1.46"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/ecdh@4e5f6071-8293-4a4b-b5c6-d7e8f9a0b1c2",
+      "name": "ECDH",
+      "evidence": {
+        "occurrences": [{ "location": "tcp://gateway.ecme.example:443" }]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "key-agree", "curve": "secp384r1" }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/certificate/gateway@5f607182-93a4-4b5c-86d7-e8f9a0b1c2d3",
+      "name": "gateway.ecme.example",
+      "evidence": {
+        "occurrences": [
+          { "location": "filesystem:///srv/ecme/tls/server.pem" },
+          { "location": "container://docker/registry.ecme.example/gateway:2.1//etc/ssl/server.pem" },
+          { "location": "tcp://gateway.ecme.example:443" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=gateway.ecme.example",
+          "issuerName": "CN=ECME Issuing CA",
+          "notValidBefore": "2026-03-01T00:00:00Z",
+          "notValidAfter": "2027-03-01T00:00:00Z",
+          "certificateFormat": "X.509",
+          "certificateExtension": "pem",
+          "signatureAlgorithmRef": "crypto/algorithm/sha256withrsa@0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d",
+          "subjectPublicKeyRef": "crypto/key/rsa-4096@6071a2b3-c4d5-4e6f-8790-a1b2c3d4e5f6"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/key/rsa-4096@6071a2b3-c4d5-4e6f-8790-a1b2c3d4e5f6",
+      "name": "key@6071a2b3-c4d5-4e6f-8790-a1b2c3d4e5f6",
+      "evidence": {
+        "occurrences": [{ "location": "filesystem:///srv/ecme/tls/server.pem" }]
+      },
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": {
+          "type": "public-key",
+          "size": 4096,
+          "format": "PEM",
+          "algorithmRef": "crypto/algorithm/rsa-4096@6f1e2d3c-4b5a-4968-8776-655443322110"
+        }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/protocol/tls@718293a4-b5c6-4d7e-98f9-a0b1c2d3e4f5",
+      "name": "TLS 1.2",
+      "evidence": {
+        "occurrences": [{ "location": "tcp://gateway.ecme.example:443" }]
+      },
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2",
+          "cipherSuites": [
+            {
+              "name": "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+              "algorithms": [
+                "crypto/algorithm/ecdh@4e5f6071-8293-4a4b-b5c6-d7e8f9a0b1c2",
+                "crypto/algorithm/aes-256-gcm@3d4e5f60-7182-493a-a4b5-c6d7e8f9a0b1"
+              ],
+              "identifiers": ["0xC0", "0x30"]
+            }
+          ],
+          "cryptoRefArray": ["crypto/certificate/gateway@5f607182-93a4-4b5c-86d7-e8f9a0b1c2d3"]
+        }
+      }
+    }
+  ]
+}

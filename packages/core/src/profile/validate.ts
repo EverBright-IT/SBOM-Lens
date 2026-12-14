@@ -11,6 +11,7 @@ import {
   PROFILE_SCHEMA_V4,
   PROFILE_SCHEMA_V5,
   PROFILE_SCHEMA_V6,
+  PROFILE_SCHEMA_V7,
   STRING_CRYPTO_FIELDS,
   STRING_PACKAGE_FIELDS,
   V4_DOCUMENT_FIELDS,
@@ -18,6 +19,7 @@ import {
   V5_PACKAGE_FIELDS,
   V6_DOCUMENT_FIELDS,
   V6_PACKAGE_FIELDS,
+  V7_CRYPTO_FIELDS,
 } from './model';
 
 /**
@@ -36,7 +38,7 @@ const MAX_ID = 64;
 const MAX_AGE_DAYS = 36500;
 
 /** Modifiers that belong to one coverage type; on the other one they are a mistake, never silently dropped. */
-const CRYPTO_ONLY_KEYS = ['assetTypes', 'primitives', 'families'] as const;
+const CRYPTO_ONLY_KEYS = ['assetTypes', 'primitives', 'families', 'identifiedAs', 'inCipherSuites'] as const;
 const PACKAGE_ONLY_KEYS = ['purposes', 'licenseIds', 'allowDeprecated', 'algorithms', 'subject'] as const;
 
 const DOCUMENT_FIELDS: readonly DocumentField[] = [
@@ -73,6 +75,7 @@ const SCHEMA_LEVEL: Record<string, number> = {
   [PROFILE_SCHEMA_V4]: 4,
   [PROFILE_SCHEMA_V5]: 5,
   [PROFILE_SCHEMA_V6]: 6,
+  [PROFILE_SCHEMA_V7]: 7,
 };
 const KNOWN_SCHEMAS: readonly ComplianceProfile['schema'][] = [
   PROFILE_SCHEMA_V1,
@@ -81,6 +84,7 @@ const KNOWN_SCHEMAS: readonly ComplianceProfile['schema'][] = [
   PROFILE_SCHEMA_V4,
   PROFILE_SCHEMA_V5,
   PROFILE_SCHEMA_V6,
+  PROFILE_SCHEMA_V7,
 ];
 const isKnownSchema = (value: unknown): value is ComplianceProfile['schema'] =>
   typeof value === 'string' && (KNOWN_SCHEMAS as readonly string[]).includes(value);
@@ -329,6 +333,10 @@ function validateCheck(
         errors.push(`${at}: unknown crypto field "${String(entry.field)}"`);
         return null;
       }
+      if (level < 7 && V7_CRYPTO_FIELDS.includes(field)) {
+        errors.push(`${at}: crypto field "${field}" requires schema "${PROFILE_SCHEMA_V7}"`);
+        return null;
+      }
       if ((pattern || values) && !STRING_CRYPTO_FIELDS.includes(field)) {
         errors.push(`${at}: pattern/values do not apply to non-string crypto field "${field}"`);
         return null;
@@ -344,6 +352,18 @@ function validateCheck(
       const assetTypes = validateStringList(entry.assetTypes, 'assetTypes', at, errors, level);
       const primitives = validateStringList(entry.primitives, 'primitives', at, errors, level);
       const families = validateStringList(entry.families, 'families', at, errors, level);
+      // v7 scopes: an older engine would ignore them and measure every asset.
+      for (const key of ['identifiedAs', 'inCipherSuites'] as const) {
+        if (entry[key] !== undefined && level < 7) {
+          errors.push(`${at}: "${key}" requires schema "${PROFILE_SCHEMA_V7}"`);
+          return null;
+        }
+      }
+      const identifiedAs = validateStringList(entry.identifiedAs, 'identifiedAs', at, errors, level);
+      if (entry.inCipherSuites !== undefined && entry.inCipherSuites !== true) {
+        errors.push(`${at}: "inCipherSuites" must be true`);
+        return null;
+      }
       return {
         ...base,
         type: 'crypto-coverage',
@@ -354,6 +374,8 @@ function validateCheck(
         ...(assetTypes && { assetTypes }),
         ...(primitives && { primitives }),
         ...(families && { families }),
+        ...(identifiedAs && { identifiedAs }),
+        ...(entry.inCipherSuites === true && { inCipherSuites: true as const }),
       };
     }
     default:

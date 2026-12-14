@@ -128,6 +128,8 @@ describe('spec lint, end to end', () => {
       'cdx/parity.cdx.xml',
       'cdx/crypto.cdx.json',
       'cdx/crypto.cdx.xml',
+      'cdx/cbomkit-style.cbom.json',
+      'cdx/fs-scanner-style.cbom.json',
       'ocm/cd-v2.yaml',
     ]) {
       expect(await findings(fixture), `${fixture} must produce no spec findings`).toEqual([]);

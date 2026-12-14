@@ -65,6 +65,8 @@ export interface CryptoMaterial {
   size?: number;
   format?: string;
   securedBy?: { mechanism?: string; algorithmRef?: string };
+  /** 1.7: a hash of the material. The material's `value` itself is copied into no field here: it may be a secret. */
+  fingerprint?: { algorithm?: string; value?: string };
 }
 
 export interface CryptoCipherSuite {
@@ -73,6 +75,10 @@ export interface CryptoCipherSuite {
   algorithms?: string[];
   /** IANA identifiers such as 0xC0,0x2F. */
   identifiers?: string[];
+  /** 1.7: TLS named groups for the key exchange (x25519, X25519MLKEM768, ...), verbatim. */
+  tlsGroups?: string[];
+  /** 1.7: TLS signature schemes (rsa_pss_rsae_sha256, ...), verbatim. */
+  tlsSignatureSchemes?: string[];
 }
 
 export interface CryptoProtocol {

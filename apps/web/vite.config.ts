@@ -40,7 +40,7 @@ export default defineConfig(({ mode }) => {
               name: 'SBOM Lens',
               short_name: 'SBOM Lens',
               description:
-                'A fast, minimal viewer for SPDX SBOMs — including cascading document hierarchies.',
+                'A fast, minimal viewer for SPDX and CycloneDX SBOMs and CBOMs, including cascading document hierarchies.',
               start_url: '.',
               display: 'standalone',
               theme_color: '#0284c7',

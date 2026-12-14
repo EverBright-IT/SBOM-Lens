@@ -59,7 +59,7 @@ export function profileReportToMarkdown(
       const verdict = c.threshold === undefined ? 'info' : result.pass ? 'pass' : '**fail**';
       // A meter whose pattern was not evaluated, or a primary component that
       // is missing or smaller than described, says so next to its verdict.
-      const notes = [result.actual, result.subjectNote].filter((n): n is string => n !== undefined);
+      const notes = [result.actual, result.subjectNote, result.scopeNote].filter((n): n is string => n !== undefined);
       const note = notes.length > 0 ? ` (${notes.join('; ')})` : '';
       const percent = c.total === 0 ? (result.subject === 'described' ? 'no primary' : 'none in scope') : `${c.percent}%`;
       lines.push(`| ${result.label} | ${c.satisfied}/${c.total} | ${percent} | ${threshold} | ${verdict}${note} |`);

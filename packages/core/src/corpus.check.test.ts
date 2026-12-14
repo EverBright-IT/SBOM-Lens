@@ -3,6 +3,14 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseDocument } from './parse/parser';
+import { CRYPTO_BSI_TR02102_PROFILE } from './profile/crypto-bsi-tr02102';
+import { CRYPTO_DORA_PROFILE } from './profile/crypto-dora';
+import { CRYPTO_EU_ROADMAP_PROFILE } from './profile/crypto-eu-roadmap';
+import { CRYPTO_PCI_PROFILE } from './profile/crypto-pci';
+import { evaluateProfile } from './profile/evaluate';
+import type { ComplianceProfile } from './profile/model';
+import { loadedFromText } from './test-fixtures';
+import { addDocument, emptyWorkspace } from './workspace/workspace';
 
 /**
  * Optional check against a private SBOM corpus that must never be committed.
@@ -52,6 +60,38 @@ describe.skipIf(!corpusDir)('private corpus', () => {
       Object.fromEntries([...diagnosticCodes.entries()].sort((a, b) => b[1] - a[1])),
     );
     expect(stats.failed, stats.failed.join('\n')).toEqual([]);
+  });
+
+  it('reads the CBOMs in the corpus: rows with assets in scope, against the stated family only', () => {
+    const presets = [CRYPTO_EU_ROADMAP_PROFILE, CRYPTO_PCI_PROFILE, CRYPTO_BSI_TR02102_PROFILE, CRYPTO_DORA_PROFILE];
+    // The same rows scoped by the stated 1.7 family alone: identification may widen a row, never narrow it.
+    const statedOnly = (profile: ComplianceProfile): ComplianceProfile => ({
+      ...profile,
+      checks: profile.checks.map((check) =>
+        check.type === 'crypto-coverage' && check.identifiedAs ? { ...check, families: check.identifiedAs, identifiedAs: undefined } : check,
+      ),
+    });
+    const inScope = (report: ReturnType<typeof evaluateProfile>) => report.results.filter((r) => (r.coverage?.total ?? 0) > 0).length;
+    let cboms = 0;
+    for (const file of walk(corpusDir!).filter((f) => /\.(json|xml)$/i.test(f))) {
+      let loaded: ReturnType<typeof loadedFromText>;
+      try {
+        loaded = loadedFromText(file.split('/').pop()!, readFileSync(file, 'utf8'));
+      } catch {
+        continue; // not an SBOM; the first test accounts for such files
+      }
+      if (!loaded.document.elements.some((e) => e.crypto !== undefined)) continue;
+      cboms++;
+      const ws = addDocument(emptyWorkspace, loaded).workspace;
+      const parts = presets.map((profile) => {
+        const read = inScope(evaluateProfile(ws, loaded, profile));
+        const stated = inScope(evaluateProfile(ws, loaded, statedOnly(profile)));
+        expect(read, `${file}: ${profile.name}`).toBeGreaterThanOrEqual(stated);
+        return `${profile.name.split(':')[0]} ${stated}->${read}`;
+      });
+      console.log(`${file.split('/').pop()}: ${parts.join(' | ')}`);
+    }
+    console.log(`cbom: ${cboms} CBOM(s) in the corpus`);
   });
 });
 

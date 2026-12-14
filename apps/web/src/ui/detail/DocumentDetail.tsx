@@ -353,6 +353,12 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
               <Meter key={result.id} result={result} />
             ))}
           </div>
+          {cryptoMeters.some((result) => result.scopeNote) && (
+            <p className="mt-1 text-[11px] text-slate-400">
+              Rows marked (read) count assets whose algorithm class was read from the OID or the name, because the BOM states no
+              algorithmFamily; hover a row for the numbers.
+            </p>
+          )}
         </div>
       )}
       <p className="mt-2 text-[11px] text-slate-400">
@@ -381,13 +387,21 @@ function Meter({ result }: { result: ProfileCheckResult }) {
   // instead of drawing a share the document does not have.
   const stopped = result.actual !== undefined;
   const failing = (gated && !result.pass) || stopped;
+  // Why the primary is missing, or how many classes were read from the OID or the name.
+  const notes = [result.subjectNote, result.scopeNote].filter((note): note is string => note !== undefined);
   return (
     <div className="grid grid-cols-[11rem_1fr_10rem] items-center gap-x-3 text-xs">
+      {/* The marker sits beside the label, not inside it: a long label is cut off, the marker never is. */}
       <span
-        className={`truncate ${failing ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}
-        title={result.subjectNote ? `${result.label}: ${result.subjectNote}` : result.label}
+        className={`flex min-w-0 items-baseline ${failing ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400'}`}
+        title={notes.length > 0 ? `${result.label}: ${notes.join('; ')}` : result.label}
       >
-        {result.label}
+        <span className="truncate">{result.label}</span>
+        {result.scopeNote && (
+          <span className="ml-1 shrink-0 text-[10px] text-slate-400" aria-hidden="true">
+            (read)
+          </span>
+        )}
       </span>
       <span className="h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
         <span

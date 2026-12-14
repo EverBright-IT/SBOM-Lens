@@ -17,7 +17,8 @@ import { asArray, asRecordArray, asString, asStringArray, isRecord } from '../..
 import type { ParseResult, SourceInput } from '../parser';
 import { ARTIFACTS_PER_ELEMENT, HASH_VALUE_MAX, HASHES_PER_ARTIFACT } from '../artifact-limits';
 import { COMPOSITION_LIMITS, readCompositions } from './compositions';
-import { CDX_MAX_NESTING } from './limits';
+import { CDX_MAX_NESTING, CRYPTO_LIST_MAX } from './limits';
+import { OCCURRENCE_LIMITS, newOccurrenceBudget, readOccurrences } from './occurrences';
 import { validateCdxStructure } from './validate';
 
 /**
@@ -123,6 +124,8 @@ export function parseCdxJson(
   let nestingCapped = false;
   let assetsWithoutProperties = 0;
   const artifactsCapped = { hit: false };
+  const occurrenceBudget = newOccurrenceBudget();
+  const cryptoRead: CryptoReadState = { listsCapped: false, unread: new Map() };
   const addComponent = (node: Record<string, unknown>, parentSpdxId?: string, depth = 0, derived = false): void => {
     if (depth > CDX_MAX_NESTING) {
       nestingCapped = true;
@@ -151,6 +154,7 @@ export function parseCdxJson(
     }
     const type = asString(node.type)?.toLowerCase() ?? '';
     const isFile = type === 'file';
+    const occurrences = readOccurrences(node.evidence, occurrenceBudget);
     elements.push({
       id: makeElementId(documentId, spdxId),
       documentId,
@@ -177,7 +181,9 @@ export function parseCdxJson(
       externalRefs: readExternalRefs(node),
       artifacts: readArtifacts(node, artifactsCapped),
       properties: readProperties(node.properties),
-      ...(isRecord(node.cryptoProperties) ? { crypto: readCryptoProperties(node.cryptoProperties) } : {}),
+      ...(occurrences.occurrences ? { occurrences: occurrences.occurrences } : {}),
+      ...(occurrences.stated !== undefined ? { occurrencesStated: occurrences.stated } : {}),
+      ...(isRecord(node.cryptoProperties) ? { crypto: readCryptoProperties(node.cryptoProperties, cryptoRead) } : {}),
       raw: { kind: 'json', value: node },
     });
     if (type === 'cryptographic-asset' && !isRecord(node.cryptoProperties)) assetsWithoutProperties++;
@@ -336,6 +342,30 @@ export function parseCdxJson(
         `${assetsWithoutProperties} cryptographic-asset component(s) carry no cryptoProperties and are listed without algorithm, certificate, key or protocol data.`,
       ),
     );
+  }
+  if (occurrenceBudget.capped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_OCCURRENCES_CAPPED',
+        `Occurrences were left out: at most ${OCCURRENCE_LIMITS.perElement.toLocaleString('en-US')} are kept per component and ${OCCURRENCE_LIMITS.perDocument.toLocaleString('en-US')} per document, a location longer than ${OCCURRENCE_LIMITS.locationMax.toLocaleString('en-US')} characters is not kept, and a symbol or context longer than ${OCCURRENCE_LIMITS.textMax} is omitted. The components that lost some say how many they state.`,
+      ),
+    );
+  }
+  if (cryptoRead.listsCapped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_CRYPTO_LISTS_CAPPED',
+        `A cryptoProperties list holds more than ${CRYPTO_LIST_MAX} entries (cipher suites, algorithms, identifiers, groups, functions, states or related assets); the first ${CRYPTO_LIST_MAX} of each were read.`,
+      ),
+    );
+  }
+  if (cryptoRead.unread.size > 0) {
+    const named = UNREAD_CRYPTO_FIELDS.filter((field) => cryptoRead.unread.has(field)).map(
+      (field) => `${field} (${cryptoRead.unread.get(field)!})`,
+    );
+    diagnostics.push(diag('info', 'CDX_CRYPTO_FIELDS_NOT_READ', `Fields present in this BOM that this version does not read: ${named.join(', ')}.`));
   }
 
   // Present in the BOM but not read in this version: said, not dropped.
@@ -706,16 +736,42 @@ function uniqueId(candidate: string, pool: IdPool): string {
   return claimId(candidate.replace(/[^A-Za-z0-9.-]/g, '-'), pool);
 }
 
+/** What reading the cryptoProperties of one document left out or did not read. */
+interface CryptoReadState {
+  /** A list was longer than CRYPTO_LIST_MAX. */
+  listsCapped: boolean;
+  /** Fields present but not read, by name, with the number of assets carrying them. */
+  unread: Map<string, number>;
+}
+
+const UNREAD_KEY_VALUE = 'value of key material';
+/** The fields the reader leaves aside, in the order the note names them. */
+const UNREAD_CRYPTO_FIELDS = ['certificateExtensions', 'ikev2TransformTypes', UNREAD_KEY_VALUE] as const;
+
 /**
  * `cryptoProperties` (CBOM, 1.6 and 1.7) into the crypto extension. Tolerant
  * of both generations: 1.6 `curve` and the per-field refs, 1.7
  * `ellipticCurve`, `algorithmFamily` and `relatedCryptographicAssets`. The
  * XML mapper produces the same object shape, so one reader serves both.
+ * Every list is bounded by CRYPTO_LIST_MAX. Three fields are noted, not
+ * read: the certificate extension list and the IKEv2 transform types (1.7),
+ * and the value of key material, which may be a secret: no field of the
+ * extension carries it, so no detail row, report or export does. The
+ * element's `raw` node still holds the component as the file wrote it,
+ * which is what the source view shows.
  */
-function readCryptoProperties(cp: Record<string, unknown>): CryptoElementExt {
+function readCryptoProperties(cp: Record<string, unknown>, state: CryptoReadState): CryptoElementExt {
+  const cap = <T>(list: T[]): T[] => {
+    if (list.length <= CRYPTO_LIST_MAX) return list;
+    state.listsCapped = true;
+    return list.slice(0, CRYPTO_LIST_MAX);
+  };
+  const noteUnread = (node: Record<string, unknown>, key: string, name: (typeof UNREAD_CRYPTO_FIELDS)[number]) => {
+    if (Object.hasOwn(node, key) && node[key] !== undefined && node[key] !== null) state.unread.set(name, (state.unread.get(name) ?? 0) + 1);
+  };
   const related: CryptoRelatedAsset[] = [];
   const collectRelated = (node: Record<string, unknown>) => {
-    for (const entry of asRecordArray(node.relatedCryptographicAssets)) {
+    for (const entry of cap(asRecordArray(node.relatedCryptographicAssets))) {
       const ref = asString(entry.ref);
       if (ref) related.push({ type: asString(entry.type) ?? 'related', ref });
     }
@@ -734,10 +790,10 @@ function readCryptoProperties(cp: Record<string, unknown>): CryptoElementExt {
       curve: asString(ap.curve),
       executionEnvironment: asString(ap.executionEnvironment),
       implementationPlatform: asString(ap.implementationPlatform),
-      certificationLevel: nonEmpty(strings(ap.certificationLevel)),
+      certificationLevel: nonEmpty(cap(strings(ap.certificationLevel))),
       mode: asString(ap.mode),
       padding: asString(ap.padding),
-      cryptoFunctions: nonEmpty(strings(ap.cryptoFunctions)),
+      cryptoFunctions: nonEmpty(cap(strings(ap.cryptoFunctions))),
       classicalSecurityLevel: asInteger(ap.classicalSecurityLevel),
       nistQuantumSecurityLevel: asInteger(ap.nistQuantumSecurityLevel),
     });
@@ -755,10 +811,12 @@ function readCryptoProperties(cp: Record<string, unknown>): CryptoElementExt {
       fileExtension: asString(cert.certificateFileExtension) ?? asString(cert.certificateExtension),
       // Pre-defined states carry `state`, custom ones `name` (1.7).
       states: nonEmpty(
-        asRecordArray(cert.certificateState)
-          .map((s) => asString(s.state) ?? asString(s.name))
-          .filter((s): s is string => s !== undefined && s !== '')
-          .concat(strings(cert.certificateState)),
+        cap(
+          asRecordArray(cert.certificateState)
+            .map((s) => asString(s.state) ?? asString(s.name))
+            .filter((s): s is string => s !== undefined && s !== '')
+            .concat(strings(cert.certificateState)),
+        ),
       ),
       creationDate: asString(cert.creationDate),
       activationDate: asString(cert.activationDate),
@@ -775,10 +833,15 @@ function readCryptoProperties(cp: Record<string, unknown>): CryptoElementExt {
       if (ref) related.push({ type, ref });
     }
     collectRelated(cert);
+    noteUnread(cert, 'certificateExtensions', 'certificateExtensions');
   }
   const mat = isRecord(cp.relatedCryptoMaterialProperties) ? cp.relatedCryptoMaterialProperties : undefined;
   if (mat) {
     const securedBy = isRecord(mat.securedBy) ? mat.securedBy : undefined;
+    const materialFingerprint = isRecord(mat.fingerprint) ? mat.fingerprint : undefined;
+    // `value` holds the material itself (a public key, or a private one):
+    // counted for the note, copied into no field of the extension.
+    noteUnread(mat, 'value', UNREAD_KEY_VALUE);
     ext.material = compact({
       type: asString(mat.type),
       id: asString(mat.id),
@@ -792,6 +855,9 @@ function readCryptoProperties(cp: Record<string, unknown>): CryptoElementExt {
       securedBy: securedBy
         ? nonEmptyObject(compact({ mechanism: asString(securedBy.mechanism), algorithmRef: asString(securedBy.algorithmRef) }))
         : undefined,
+      fingerprint: materialFingerprint
+        ? nonEmptyObject(compact({ algorithm: asString(materialFingerprint.alg), value: asString(materialFingerprint.content) }))
+        : undefined,
     });
     const ref = asString(mat.algorithmRef);
     if (ref) related.push({ type: 'algorithm', ref });
@@ -803,23 +869,26 @@ function readCryptoProperties(cp: Record<string, unknown>): CryptoElementExt {
       type: asString(proto.type),
       version: asString(proto.version),
       cipherSuites: nonEmpty(
-        asRecordArray(proto.cipherSuites)
+        cap(asRecordArray(proto.cipherSuites))
           .map((suite) =>
             nonEmptyObject(
               compact({
                 name: asString(suite.name),
-                algorithms: nonEmpty(strings(suite.algorithms)),
-                identifiers: nonEmpty(strings(suite.identifiers)),
+                algorithms: nonEmpty(cap(strings(suite.algorithms))),
+                identifiers: nonEmpty(cap(strings(suite.identifiers))),
+                tlsGroups: nonEmpty(cap(strings(suite.tlsGroups))),
+                tlsSignatureSchemes: nonEmpty(cap(strings(suite.tlsSignatureSchemes))),
               }),
             ),
           )
           .filter((suite): suite is NonNullable<typeof suite> => suite !== undefined),
       ),
     });
-    for (const ref of strings(proto.cryptoRefArray)) related.push({ type: 'protocolCrypto', ref });
+    for (const ref of cap(strings(proto.cryptoRefArray))) related.push({ type: 'protocolCrypto', ref });
     collectRelated(proto);
+    noteUnread(proto, 'ikev2TransformTypes', 'ikev2TransformTypes');
   }
-  if (related.length > 0) ext.related = related;
+  if (related.length > 0) ext.related = cap(related);
   return ext;
 }
 

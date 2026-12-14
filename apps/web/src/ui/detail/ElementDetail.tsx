@@ -1,14 +1,16 @@
 import type {
   ArtifactStatement,
   LoadedDocument,
+  Occurrence,
   SbomElement,
   WorkspaceState,
 } from '@sbomlens/core';
-import { collectElementSubtree, dependencyFacts, makeElementId } from '@sbomlens/core';
+import { OCCURRENCE_LIMITS, collectElementSubtree, dependencyFacts, makeElementId } from '@sbomlens/core';
 import { HAS_DELIVERIES } from '../../app/brand';
 import { useAppStore } from '../../app/store';
 import { revealElement, selectTarget } from '../navigate';
 import { RevealIcon } from '../icons';
+import { formatCount } from '../nodeInfo';
 import { CopyButton, FieldRow, Section } from './FieldRow';
 import { CryptoSection } from './CryptoSection';
 import { OcmElementSections } from './OcmSections';
@@ -83,7 +85,7 @@ export function ElementDetail({
 
       <VexElementSection elementId={element.id} />
       {isFile && <AcceptanceElementSection elementId={element.id} />}
-      {element.crypto && <CryptoSection crypto={element.crypto} loaded={loaded} />}
+      {element.crypto && <CryptoSection name={element.name} crypto={element.crypto} loaded={loaded} />}
 
       {element.purl && (
         <Section title="Package URL">
@@ -135,6 +137,10 @@ export function ElementDetail({
             ))}
           </div>
         </Section>
+      )}
+
+      {(element.occurrences !== undefined || element.occurrencesStated !== undefined) && (
+        <OccurrencesSection occurrences={element.occurrences ?? []} stated={element.occurrencesStated} />
       )}
 
       {HAS_DELIVERIES && <OcmElementSections element={element} />}
@@ -310,4 +316,45 @@ function filesContained(loaded: LoadedDocument, element: SbomElement): SbomEleme
     if (target.kind === 'file') files.push(target);
   }
   return files;
+}
+
+/**
+ * Where the BOM says the component was found (CycloneDX evidence.occurrences):
+ * a path with line and offset, or a URI such as filesystem:///..., container://
+ * or tcp://host:port. Shown as text, never as a link: the location comes from
+ * the document. `stated` is set when the BOM states more than the reader
+ * kept, which may be none of them: the section then still says how many.
+ */
+function OccurrencesSection({ occurrences, stated }: { occurrences: Occurrence[]; stated: number | undefined }) {
+  const count = stated !== undefined ? `${formatCount(occurrences.length)} of ${formatCount(stated)}` : formatCount(occurrences.length);
+  return (
+    <Section title={`Occurrences (${count})`}>
+      {occurrences.length > 0 && (
+        <div className="max-h-64 space-y-1 overflow-auto">
+          {occurrences.map((occurrence, i) => (
+            <div key={i} className="text-xs">
+              <span className="font-mono break-all text-slate-600 dark:text-slate-300">
+                {occurrence.location}
+                {occurrence.line !== undefined ? `:${occurrence.line}` : ''}
+                {occurrence.offset !== undefined ? `:${occurrence.offset}` : ''}
+              </span>
+              {(occurrence.symbol !== undefined || occurrence.additionalContext !== undefined) && (
+                <div className="font-mono text-[11px] break-all text-slate-400 dark:text-slate-500">
+                  {[occurrence.symbol, occurrence.additionalContext].filter(Boolean).join(' · ')}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {stated !== undefined && (
+        <p className="pt-1 text-xs text-slate-400">
+          The BOM states {formatCount(stated)}; {occurrences.length === 0 ? 'none is' : `${formatCount(occurrences.length)} ${occurrences.length === 1 ? 'is' : 'are'}`}{' '}
+          shown. The reader keeps at most {formatCount(OCCURRENCE_LIMITS.perElement)} per component and{' '}
+          {formatCount(OCCURRENCE_LIMITS.perDocument)} per document, and leaves out a location longer than{' '}
+          {formatCount(OCCURRENCE_LIMITS.locationMax)} characters.
+        </p>
+      )}
+    </Section>
+  );
 }

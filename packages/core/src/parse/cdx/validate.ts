@@ -137,6 +137,7 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
   const cryptoDeprecated = createTally();
   const deprecationApplies = specAtLeast(specVersion, 1, 7);
   const nonstandardShape = createTally();
+  const occurrenceWithoutLocation = createTally();
 
   // TR-03183-2 appendix 8.2 prints the manufacturer as a list and its url
   // as a string (tables 8 and 9); the format has one object and a list. The
@@ -236,6 +237,17 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
 
     visitCrypto(name, isRecord(component.cryptoProperties) ? component.cryptoProperties : undefined);
 
+    // evidence.occurrences: location is the one required field of an
+    // occurrence; the reader keeps nothing of an entry without it.
+    const evidence = isRecord(component.evidence) ? component.evidence : undefined;
+    const occurrences = evidence && Array.isArray(evidence.occurrences) ? evidence.occurrences : [];
+    let withoutLocation = 0;
+    for (const occurrence of occurrences) {
+      const location = isRecord(occurrence) ? asString(occurrence.location) : undefined;
+      if (location === undefined || location === '') withoutLocation++;
+    }
+    if (withoutLocation > 0) occurrenceWithoutLocation.add(`${name} (${withoutLocation})`);
+
     for (const entry of asRecordArray(component.licenses)) {
       const expression = asString(entry.expression);
       if (expression !== undefined) {
@@ -316,6 +328,11 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     'CDX_SCHEMA_BAD_ACKNOWLEDGEMENT',
     badAcknowledgement,
     (count, list) => `${count} license acknowledgement(s) outside the CycloneDX 1.6 vocabulary (declared, concluded): ${list}.`,
+  );
+  lint.warnTally(
+    'CDX_SCHEMA_OCCURRENCE_NO_LOCATION',
+    occurrenceWithoutLocation,
+    (count, list) => `${count} component(s) list occurrences without the required location: ${list}.`,
   );
   lint.warnTally(
     'CDX_SCHEMA_COMPOSITION_BAD_AGGREGATE',

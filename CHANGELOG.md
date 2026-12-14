@@ -4,6 +4,69 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.31.0] - 2026-12-14
+
+### Added
+- **CBOMs are read the way generators write them.** Generators that still
+  write CycloneDX 1.6 cannot state an algorithm family and name the
+  algorithm only through its OID and its component name. SBOM Lens now
+  reads the class from both: an OID only as a whole string from a table of
+  98 registered OIDs, each cited; a name only when the whole name is one of
+  a closed set of forms; the two must agree, and a stated primitive must
+  fit the class. Parameter sets, curves and modes come only from their
+  fields. The detail pane says what an algorithm is identified as and from
+  where, or why it is not. [docs/cbom.md](docs/cbom.md) has the rules.
+- **Where a component was found.** `evidence.occurrences` (a path with line
+  and offset, or a location such as `filesystem:///...` or
+  `tcp://host:port`) is read for every component, in JSON and XML, and
+  shown in the component detail as text. The inventory export carries a
+  count column in CSV and the list in JSON when a row has occurrences.
+- **Profile schema v7.** `crypto-coverage` gains the scopes `identifiedAs`
+  (the class from a stated family, the OID or the name) and
+  `inCipherSuites` (the algorithms a cipher suite lists), and the fields
+  `identifiedFamily`, `occurrences` and `linked`. A meter says how many of
+  its assets had their class read rather than stated. SBOM Lens before
+  0.31.0 rejects a v7 profile outright.
+- **More of a CBOM is read**: the fingerprint of key material and the TLS
+  groups and signature schemes of a cipher suite (1.7). The certificate
+  extension list and the IKEv2 transform types are named in a note, not
+  read.
+- **The VS Code extension opens `cbom.json`**, `*.cbom.json`, `cbom.xml`
+  and `*.cbom.xml` from the editor picker, the explorer menu and the
+  workspace scan.
+- **A CBOM demo** in the catalog: a source scanner's 1.6 output and a 1.7
+  inventory with a certificate, a key and TLS cipher suites.
+- A spec finding names an occurrence without its required `location`.
+
+### Changed
+- **The BSI TR-02102-1 preset reads the class of a 1.6 asset.** Its rows on
+  a parameter set, mode or curve read "none in scope" on every CycloneDX
+  1.6 CBOM, because they needed the 1.7 `algorithmFamily`. They now scope
+  by the identified class, and a row marked "(read)" says how many classes
+  it read from the OID or the name.
+- **The EU PQC roadmap preset** adds rows for the identified class, for
+  where each asset is used, and for whether a stated relationship ties it
+  to a component. That last row replaces a document-wide relationships
+  fact, which did not count PROVIDES although its label said so.
+- **The PCI DSS 12.3.3 preset** counts only the algorithms a cipher suite
+  lists, as its description always said; it counted every algorithm. Its
+  protocols gain rows for where they are used and how they relate to a
+  component.
+
+### Security
+- The lists the CycloneDX reader reads from a CBOM are bounded: at most 256
+  entries per `cryptoProperties` list, and at most 256 occurrences per
+  component and 250,000 per document, with over-long strings left out. The
+  value of key material is copied into no field, so no detail row, report
+  or export carries it; the Source tab shows the file as it was written.
+- **A package name that a spreadsheet reads as arithmetic on cells gets
+  the quote in CSV exports.** An npm scope kept its name unquoted in the
+  inventory and licence list exports; a name such as `@a1/b1`
+  has that shape too, and a spreadsheet opening the file computed it from
+  other cells. A scope now keeps its name only when no part of it reads as
+  a cell reference or a number, so `@types/node` stays as it is and
+  `@aws-sdk/client-s3` gets the quote.
+
 ## [0.30.0] - 2026-12-04
 
 ### Added

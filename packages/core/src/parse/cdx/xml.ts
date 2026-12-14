@@ -244,6 +244,9 @@ function readComponent(el: XmlElement): Record<string, unknown> {
       case 'cryptoProperties':
         out.cryptoProperties = readCryptoProperties(child);
         break;
+      case 'evidence':
+        out.evidence = readEvidence(child);
+        break;
       case 'name':
       case 'version':
       case 'description':
@@ -388,6 +391,23 @@ function readDependencies(el: XmlElement): Record<string, unknown>[] {
 }
 
 /**
+ * `<evidence>` in the JSON shape: `<occurrences><occurrence>` becomes the
+ * occurrences list the JSON reader takes (an occurrence's bom-ref attribute
+ * rides along unread); identity, callstack, licenses and copyright keep the
+ * generic form for the source view.
+ */
+function readEvidence(el: XmlElement): Record<string, unknown> {
+  const value = generic(el);
+  const out: Record<string, unknown> = isPlainObject(value) ? value : {};
+  const wrapper = Object.hasOwn(out, 'occurrences') ? out.occurrences : undefined;
+  if (isPlainObject(wrapper) && Object.hasOwn(wrapper, 'occurrence')) {
+    const inner = wrapper.occurrence;
+    setOwn(out, 'occurrences', Array.isArray(inner) ? inner : [inner]);
+  }
+  return out;
+}
+
+/**
  * `<cryptoProperties>` into the JSON shape: the generic reader, with the
  * XML list wrappers (`<cryptoFunctions><cryptoFunction>`, `<cipherSuites>
  * <cipherSuite>`, `<relatedCryptographicAssets><relatedCryptographicAsset>`,
@@ -405,6 +425,8 @@ function readCryptoProperties(el: XmlElement): Record<string, unknown> {
     cipherSuites: 'cipherSuite',
     algorithms: 'algorithm',
     identifiers: 'identifier',
+    tlsGroups: 'group',
+    tlsSignatureSchemes: 'signatureScheme',
   };
   // Elements the XSD repeats directly, without a wrapper; one occurrence
   // must read as a one-element list.

@@ -1,14 +1,29 @@
-import type { CryptoElementExt, LoadedDocument } from '@sbomlens/core';
+import type { CryptoElementExt, IdentitySource, LoadedDocument } from '@sbomlens/core';
+import { identifyAlgorithm } from '@sbomlens/core';
+import { formatCount } from '../nodeInfo';
 import { selectTarget } from '../navigate';
 import { FieldRow, Section } from './FieldRow';
+
+/** How the class of an algorithm was read, in the words the detail pane shows. */
+const IDENTITY_SOURCE: Record<IdentitySource, string> = {
+  stated: 'stated in the BOM (algorithmFamily)',
+  oid: 'read from the OID',
+  name: 'read from the name',
+  'oid and name': 'read from the OID and the name',
+};
+
+/** Entries shown per list (cipher suites, related assets); the parser keeps up to 256. */
+const DISPLAY_LIST_MAX = 64;
 
 /**
  * CBOM detail: what a CycloneDX cryptographic asset states, rendered only
  * when the parser attached `crypto`. Field names follow cryptoProperties;
  * nothing here judges an algorithm, that is the crypto profiles' job and
- * they cite their sources.
+ * they cite their sources. "Identified as" says which class the profiles
+ * read for an algorithm, and from where, or why none.
  */
-export function CryptoSection({ crypto, loaded }: { crypto: CryptoElementExt; loaded: LoadedDocument }) {
+export function CryptoSection({ name, crypto, loaded }: { name: string; crypto: CryptoElementExt; loaded: LoadedDocument }) {
+  const identity = identifyAlgorithm(name, crypto);
   const a = crypto.algorithm;
   const c = crypto.certificate;
   const m = crypto.material;
@@ -38,6 +53,12 @@ export function CryptoSection({ crypto, loaded }: { crypto: CryptoElementExt; lo
       <Section title={`Cryptographic asset: ${crypto.assetType ?? 'kind not stated'}`}>
         <FieldRow label="Asset type" value={crypto.assetType} />
         <FieldRow label="OID" value={crypto.oid} mono copyable />
+        {identity && (
+          <FieldRow
+            label="Identified as"
+            value={identity.identified ? `${identity.family}, ${IDENTITY_SOURCE[identity.source]}` : `not identified: ${identity.reason}`}
+          />
+        )}
         {a && (
           <>
             <FieldRow label="Primitive" value={a.primitive} />
@@ -89,6 +110,7 @@ export function CryptoSection({ crypto, loaded }: { crypto: CryptoElementExt; lo
             <FieldRow label="Activated" value={m.activationDate} />
             <FieldRow label="Expires" value={m.expirationDate} />
             <FieldRow label="Secured by" value={m.securedBy ? [m.securedBy.mechanism, m.securedBy.algorithmRef ? `algorithm ${nameOf(m.securedBy.algorithmRef)}` : undefined].filter(Boolean).join(' · ') : undefined} />
+            <FieldRow label="Fingerprint" value={m.fingerprint ? `${m.fingerprint.algorithm ?? ''} ${m.fingerprint.value ?? ''}`.trim() : undefined} mono copyable />
           </>
         )}
         {p && (
@@ -100,9 +122,9 @@ export function CryptoSection({ crypto, loaded }: { crypto: CryptoElementExt; lo
       </Section>
 
       {p?.cipherSuites && p.cipherSuites.length > 0 && (
-        <Section title={`Cipher suites (${p.cipherSuites.length})`}>
+        <Section title={`Cipher suites (${formatCount(p.cipherSuites.length)})`}>
           <div className="space-y-1">
-            {p.cipherSuites.map((suite, i) => (
+            {p.cipherSuites.slice(0, DISPLAY_LIST_MAX).map((suite, i) => (
               <div key={i} className="text-xs">
                 <span className="font-mono text-slate-700 dark:text-slate-200">{suite.name ?? '(unnamed suite)'}</span>
                 {suite.identifiers && suite.identifiers.length > 0 && (
@@ -115,24 +137,41 @@ export function CryptoSection({ crypto, loaded }: { crypto: CryptoElementExt; lo
                     ))}
                   </div>
                 )}
+                {suite.tlsGroups && suite.tlsGroups.length > 0 && (
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    groups <span className="font-mono">{suite.tlsGroups.join(', ')}</span>
+                  </div>
+                )}
+                {suite.tlsSignatureSchemes && suite.tlsSignatureSchemes.length > 0 && (
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    signature schemes <span className="font-mono">{suite.tlsSignatureSchemes.join(', ')}</span>
+                  </div>
+                )}
               </div>
             ))}
+            <MoreNote shown={DISPLAY_LIST_MAX} total={p.cipherSuites.length} />
           </div>
         </Section>
       )}
 
       {crypto.related && crypto.related.length > 0 && (
-        <Section title={`Related cryptographic assets (${crypto.related.length})`}>
+        <Section title={`Related cryptographic assets (${formatCount(crypto.related.length)})`}>
           <div className="space-y-1">
-            {crypto.related.map((rel, i) => (
+            {crypto.related.slice(0, DISPLAY_LIST_MAX).map((rel, i) => (
               <div key={i} className="flex items-baseline gap-2 text-xs">
                 <span className="shrink-0 text-slate-400 dark:text-slate-500">{rel.type}</span>
                 <span className="min-w-0 break-all">{refLink(rel.ref)}</span>
               </div>
             ))}
+            <MoreNote shown={DISPLAY_LIST_MAX} total={crypto.related.length} />
           </div>
         </Section>
       )}
     </>
   );
+}
+
+function MoreNote({ shown, total }: { shown: number; total: number }) {
+  if (total <= shown) return null;
+  return <p className="pt-1 text-xs text-slate-400">{formatCount(total - shown)} more not shown</p>;
 }

@@ -10,6 +10,7 @@ import { profileReportToMarkdown } from '../../profile/markdown';
 import { validateProfile } from '../../profile/validate';
 import { canonicalCurve, isKnownCryptoFamily, isKnownCurve, resolveCryptoFamily } from '../../spec/cdx-crypto-registry';
 import { parseDocument } from '../parser';
+import { CRYPTO_LIST_MAX } from './limits';
 
 /**
  * CBOM ingestion: cryptoProperties become the crypto extension from JSON and
@@ -56,14 +57,36 @@ describe('cryptoProperties mapping', () => {
       ],
     });
     expect(e['key-server']!.crypto).toMatchObject({
-      material: { type: 'private-key', state: 'active', size: 3072, securedBy: { mechanism: 'HSM', algorithmRef: 'alg-aes' } },
+      material: {
+        type: 'private-key',
+        state: 'active',
+        size: 3072,
+        securedBy: { mechanism: 'HSM', algorithmRef: 'alg-aes' },
+        fingerprint: { algorithm: 'SHA-256', value: 'ccdd00112233445566778899aabbccddeeff00112233445566778899aabbccdd' },
+      },
       related: [{ type: 'algorithm', ref: 'alg-rsa' }],
     });
     expect(e['proto-tls']!.crypto).toMatchObject({
-      protocol: { type: 'tls', version: '1.3', cipherSuites: [{ name: 'TLS_AES_256_GCM_SHA384', algorithms: ['alg-aes'], identifiers: ['0x13', '0x02'] }] },
+      protocol: {
+        type: 'tls',
+        version: '1.3',
+        cipherSuites: [
+          {
+            name: 'TLS_AES_256_GCM_SHA384',
+            algorithms: ['alg-aes'],
+            identifiers: ['0x13', '0x02'],
+            tlsGroups: ['x25519', 'X25519MLKEM768'],
+            tlsSignatureSchemes: ['rsa_pss_rsae_sha384'],
+          },
+        ],
+      },
       related: [{ type: 'certificate', ref: 'cert-server' }],
     });
     expect(e['lib-openssl']!.crypto).toBeUndefined();
+    expect(e['alg-aes']!.occurrences).toEqual([
+      { location: 'src/tunnel/cipher.c', line: 214, offset: 9, symbol: 'tunnel_encrypt', additionalContext: 'EVP_aes_256_gcm()' },
+      { location: 'src/tunnel/rekey.c', line: 88 },
+    ]);
   });
 
   it('turns dependencies[].provides into PROVIDES relationships', () => {
@@ -77,8 +100,10 @@ describe('cryptoProperties mapping', () => {
     const json = load('cdx/crypto.cdx.json').loaded.document;
     const xml = load('cdx/crypto.cdx.xml').loaded.document;
     expect(xml.spec.serialization).toBe('xml');
-    const cryptoOf = (doc: typeof json) => doc.elements.map((e) => [e.spdxId, e.purpose, e.originator, e.crypto]);
+    const cryptoOf = (doc: typeof json) => doc.elements.map((e) => [e.spdxId, e.purpose, e.originator, e.crypto, e.occurrences]);
     expect(cryptoOf(xml)).toEqual(cryptoOf(json));
+    expect(byRef(xml)['key-server']!.crypto!.material?.fingerprint?.value).toMatch(/^ccdd/);
+    expect(byRef(xml)['proto-tls']!.crypto!.protocol?.cipherSuites?.[0]?.tlsGroups).toEqual(['x25519', 'X25519MLKEM768']);
     expect(xml.relationships.filter((r) => r.type === 'PROVIDES')).toHaveLength(5);
     expect(byRef(xml)['alg-aes']!.crypto!.algorithm?.certificationLevel).toEqual(['fips140-3-l1']);
     expect(byRef(xml)['cert-server']!.crypto!.certificate?.fingerprint).toEqual({ algorithm: 'SHA-256', value: SHA });
@@ -159,6 +184,70 @@ describe('cryptoProperties mapping', () => {
     expect(finding.message).toContain('TLS-PRF (in the registry, not in the 1.7 JSON-schema enum)');
   });
 
+  it('keeps at most the list bound per cryptoProperties list and says so', () => {
+    const suites = Array.from({ length: CRYPTO_LIST_MAX + 10 }, (_, i) => ({ name: `TLS_SUITE_${i}`, identifiers: ['0x00', `0x${i}`] }));
+    const bom = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.7',
+      version: 1,
+      components: [
+        {
+          type: 'cryptographic-asset',
+          'bom-ref': 'tls',
+          name: 'TLS',
+          cryptoProperties: {
+            assetType: 'protocol',
+            protocolProperties: { type: 'tls', version: '1.2', cipherSuites: suites },
+          },
+        },
+      ],
+    });
+    const result = parseDocument({ fileName: 'suites.cdx.json', text: bom, sha1: '3'.repeat(40), byteSize: bom.length });
+    expect(byRef(result.document!)['tls']!.crypto?.protocol?.cipherSuites).toHaveLength(CRYPTO_LIST_MAX);
+    expect(result.diagnostics.find((d) => d.code === 'CDX_CRYPTO_LISTS_CAPPED')?.severity).toBe('warning');
+  });
+
+  it('names the fields it does not read, and copies the value of key material into no field', () => {
+    const secret = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC';
+    const bom = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.7',
+      version: 1,
+      components: [
+        {
+          type: 'cryptographic-asset',
+          'bom-ref': 'key',
+          name: 'key',
+          cryptoProperties: { assetType: 'related-crypto-material', relatedCryptoMaterialProperties: { type: 'private-key', value: secret } },
+        },
+        {
+          type: 'cryptographic-asset',
+          'bom-ref': 'cert',
+          name: 'cert',
+          cryptoProperties: { assetType: 'certificate', certificateProperties: { subjectName: 'CN=x', certificateExtensions: [{ commonExtensionName: 'basicConstraints', commonExtensionValue: 'CA:false' }] } },
+        },
+        {
+          type: 'cryptographic-asset',
+          'bom-ref': 'ike',
+          name: 'IKEv2',
+          cryptoProperties: { assetType: 'protocol', protocolProperties: { type: 'ike', ikev2TransformTypes: { encr: ['enc-ref'] } } },
+        },
+      ],
+    });
+    const result = parseDocument({ fileName: 'unread.cdx.json', text: bom, sha1: '4'.repeat(40), byteSize: bom.length });
+    const note = result.diagnostics.find((d) => d.code === 'CDX_CRYPTO_FIELDS_NOT_READ')!;
+    expect(note.severity).toBe('info');
+    expect(note.message).toContain('certificateExtensions (1)');
+    expect(note.message).toContain('ikev2TransformTypes (1)');
+    expect(note.message).toContain('value of key material (1)');
+    expect(note.message).not.toContain('never');
+    expect(JSON.stringify(result.document!.elements.map((e) => e.crypto))).not.toContain(secret);
+    // The element keeps its source node, as every element does: the Source
+    // tab shows the file as it was written, the value included. The reader
+    // promises no more than that no field, report or export carries it.
+    expect(JSON.stringify(result.document!.elements[0]!.raw)).toContain(secret);
+  });
+
   it('keeps the 1.6 fields that 1.7 deprecated, without a finding on a 1.6 BOM', () => {
     const bom = JSON.stringify({
       bomFormat: 'CycloneDX',
@@ -193,6 +282,39 @@ describe('cryptoProperties mapping', () => {
   });
 });
 
+/**
+ * Synthetic CBOMs in the shape two kinds of generator write: a source-code
+ * scanner (CycloneDX 1.6, flat assets without a subject, generated key names,
+ * file and line occurrences) and a filesystem, container and port scanner
+ * (CycloneDX 1.6, URI occurrences, per-field refs, tool properties).
+ */
+describe('generator-shaped CBOMs', () => {
+  it('loads a source-scanner CBOM: flat 1.6 assets, no subject, generated key names', () => {
+    const { loaded } = load('cdx/cbomkit-style.cbom.json');
+    const doc = loaded.document;
+    expect(doc.spec.version).toBe('CycloneDX-1.6');
+    expect(doc.describes).toEqual([]);
+    expect(doc.elements).toHaveLength(18);
+    expect(doc.elements.every((e) => e.crypto !== undefined)).toBe(true);
+    expect(doc.elements.filter((e) => e.name.startsWith('key@'))).toHaveLength(2);
+    expect(doc.elements.filter((e) => e.crypto?.algorithm?.family !== undefined)).toEqual([]);
+  });
+
+  it('loads a scanner CBOM with URI locations, per-field refs and tool properties', () => {
+    const { loaded } = load('cdx/fs-scanner-style.cbom.json');
+    const e = byRef(loaded.document);
+    expect(loaded.document.elements).toHaveLength(9);
+    expect(e['crypto/certificate/gateway@5f607182-93a4-4b5c-86d7-e8f9a0b1c2d3']!.crypto?.related).toEqual([
+      { type: 'signatureAlgorithm', ref: 'crypto/algorithm/sha256withrsa@0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d' },
+      { type: 'subjectPublicKey', ref: 'crypto/key/rsa-4096@6071a2b3-c4d5-4e6f-8790-a1b2c3d4e5f6' },
+    ]);
+    expect(e['crypto/protocol/tls@718293a4-b5c6-4d7e-98f9-a0b1c2d3e4f5']!.crypto?.related).toEqual([
+      { type: 'protocolCrypto', ref: 'crypto/certificate/gateway@5f607182-93a4-4b5c-86d7-e8f9a0b1c2d3' },
+    ]);
+    expect(e['crypto/algorithm/ml-dsa-65@1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9']!.properties).toHaveLength(3);
+  });
+});
+
 describe('cryptography registry', () => {
   it('knows families exactly and resolves casing for messages', () => {
     expect(isKnownCryptoFamily('AES')).toBe(true);
@@ -217,7 +339,7 @@ describe('cryptography registry', () => {
 describe('crypto profiles', () => {
   const all = [CRYPTO_EU_ROADMAP_PROFILE, CRYPTO_DORA_PROFILE, CRYPTO_PCI_PROFILE, CRYPTO_BSI_TR02102_PROFILE];
 
-  it.each(all.map((p) => [p.name, p] as const))('%s is a valid v5 profile with unique ids', (_name, profile) => {
+  it.each(all.map((p) => [p.name, p] as const))('%s is a valid profile with unique ids', (_name, profile) => {
     const result = validateProfile(profile);
     expect(result.ok, result.ok ? '' : (result as { errors: string[] }).errors.join('; ')).toBe(true);
     expect(profile.requires).toEqual({ spec: 'cdx-1.6' });
@@ -229,6 +351,10 @@ describe('crypto profiles', () => {
     const r = Object.fromEntries(report.results.map((x) => [x.id, x]));
     expect(r['format-baseline']!.pass).toBe(true);
     expect(r['algorithm-family']!.coverage).toMatchObject({ satisfied: 5, total: 5 });
+    expect(r['algorithm-identified']!.coverage).toMatchObject({ satisfied: 5, total: 5 });
+    expect(r['algorithm-identified']!.scopeNote).toBeUndefined(); // every family is stated
+    expect(r['occurrences']!.coverage).toMatchObject({ satisfied: 1, total: 8 });
+    expect(r['linked']!.coverage).toMatchObject({ satisfied: 6, total: 8 });
     expect(r['algorithm-security-level']!.coverage).toMatchObject({ satisfied: 2, total: 5 });
     expect(r['quantum-safe-kem']!.coverage).toMatchObject({ satisfied: 1, total: 2 }); // ML-KEM yes, ECDH no
     expect(r['quantum-safe-signature']!.coverage).toMatchObject({ satisfied: 0, total: 1 });
@@ -245,6 +371,11 @@ describe('crypto profiles', () => {
     const pci = Object.fromEntries(evaluateProfile(ws, loaded, CRYPTO_PCI_PROFILE).results.map((x) => [x.id, x]));
     expect(pci['protocol-version']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(pci['protocol-related']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
+    expect(pci['protocol-linked']!.coverage).toMatchObject({ satisfied: 1, total: 1 }); // the application depends on it
+    expect(pci['protocol-occurrences']!.coverage).toMatchObject({ satisfied: 0, total: 1 });
+    // Only the algorithm the cipher suite lists (AES), not all five.
+    expect(pci['suite-algorithm-identified']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
+    expect(pci['suite-algorithm-parameter-set']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
   });
 
   it('cites TR-02102-1 tables and counts matches without rating', () => {
@@ -274,7 +405,7 @@ describe('crypto profiles', () => {
     }
   });
 
-  it('reads names where 1.6 has no family field, and family rows say none in scope there', () => {
+  it('reads names where 1.6 has no family field, and rows on the class read it from the name', () => {
     const bom = JSON.stringify({
       bomFormat: 'CycloneDX',
       specVersion: '1.6',
@@ -290,7 +421,12 @@ describe('crypto profiles', () => {
     const ws = addDocument(emptyWorkspace, loaded).workspace;
     const report = evaluateProfile(ws, loaded, CRYPTO_BSI_TR02102_PROFILE);
     const r = Object.fromEntries(report.results.map((x) => [x.id, x]));
-    expect(r['aes-key-length']!.coverage).toMatchObject({ satisfied: 0, total: 0 }); // the families filter needs 1.7 algorithmFamily
+    // The class comes from the whole name where 1.6 has no algorithmFamily; the parameter from its field.
+    expect(r['aes-key-length']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
+    expect(r['aes-key-length']!.scopeNote).toBe('1 of 1 in scope identified from the OID or the name, not from a stated algorithmFamily');
+    expect(r['rsa-modulus']!.coverage).toMatchObject({ satisfied: 0, total: 1 });
+    expect(r['ml-kem-parameter-set']!.coverage).toMatchObject({ satisfied: 0, total: 1 }); // mlkem768 states no parameterSetIdentifier
+    expect(r['hash-length']!.coverage).toMatchObject({ satisfied: 0, total: 1 });
     expect(r['block-cipher-aes']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(r['key-agreement-quantum-safe']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(r['pq-kem-parameter-set']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
@@ -303,6 +439,28 @@ describe('crypto profiles', () => {
     const eu = Object.fromEntries(evaluateProfile(ws, loaded, CRYPTO_EU_ROADMAP_PROFILE).results.map((x) => [x.id, x]));
     expect(eu['quantum-safe-kem']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
     expect(eu['algorithm-family']!.coverage).toMatchObject({ satisfied: 0, total: 4 });
+    expect(eu['algorithm-identified']!.coverage).toMatchObject({ satisfied: 4, total: 4 });
+  });
+
+  it('reads the TR-02102 rows on a source scanner 1.6 CBOM through OID and name', () => {
+    const { ws, loaded } = load('cdx/cbomkit-style.cbom.json');
+    const r = Object.fromEntries(evaluateProfile(ws, loaded, CRYPTO_BSI_TR02102_PROFILE).results.map((x) => [x.id, x]));
+    expect(r['rsa-modulus']!.coverage).toMatchObject({ satisfied: 0, total: 2 }); // RSA-2048, RSASSA-PSS
+    expect(r['ec-order']!.coverage).toMatchObject({ satisfied: 2, total: 3 }); // two curves stated, ECDH without one
+    expect(r['aes-key-length']!.coverage).toMatchObject({ satisfied: 3, total: 3 });
+    expect(r['aes-mode']!.coverage).toMatchObject({ satisfied: 2, total: 3 });
+    expect(r['hash-length']!.coverage).toMatchObject({ satisfied: 1, total: 1 }); // SHA256; SHA1 is SHA-1
+    expect(r['ec-order']!.scopeNote).toBe('3 of 3 in scope identified from the OID or the name, not from a stated algorithmFamily');
+  });
+
+  it('reads the TR-02102 rows on a scanner 1.6 CBOM, and leaves out an asset whose primitive does not fit', () => {
+    const { ws, loaded } = load('cdx/fs-scanner-style.cbom.json');
+    const r = Object.fromEntries(evaluateProfile(ws, loaded, CRYPTO_BSI_TR02102_PROFILE).results.map((x) => [x.id, x]));
+    expect(r['rsa-modulus']!.coverage).toMatchObject({ satisfied: 1, total: 2 }); // RSA-4096; SHA256withRSA by its OID
+    expect(r['ml-kem-parameter-set']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
+    expect(r['ml-dsa-parameter-set']!.coverage).toMatchObject({ satisfied: 0, total: 0 }); // primitive "ae" refuses ML-DSA
+    expect(r['aes-key-length']!.coverage).toMatchObject({ satisfied: 1, total: 1 });
+    expect(r['ec-order']!.coverage).toMatchObject({ satisfied: 1, total: 1 }); // ECDH on secp384r1
   });
 
   it('compares crypto values case-insensitively and accepts an algorithm-typed signature link', () => {
@@ -368,12 +526,12 @@ describe('crypto profiles', () => {
     expect(eu['quantum-safe-signature']!.coverage).toMatchObject({ satisfied: 4, total: 5 });
   });
 
-  it('splits package and crypto meters in the Markdown export and marks informational facts', () => {
+  it('splits package and crypto meters in the Markdown export and marks meters without a threshold', () => {
     const { ws, loaded } = load('cdx/crypto.cdx.json');
     const md = profileReportToMarkdown(evaluateProfile(ws, loaded, CRYPTO_PCI_PROFILE), { docName: 'x' });
     expect(md).toContain('## Cryptographic asset coverage (8 assets)');
     expect(md).not.toContain('## Package coverage');
-    expect(md).toContain('(informational)');
+    expect(md).toContain('| - | info |');
   });
 
   it('reads none in scope on an SBOM without cryptographic assets', () => {

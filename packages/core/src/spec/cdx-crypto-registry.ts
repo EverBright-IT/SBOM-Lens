@@ -899,10 +899,16 @@ export function canonicalCurve(spelling: string): string | undefined {
   return CURVE_BY_SPELLING.get(spelling) ?? CURVE_BY_SPELLING.get(spelling.toLowerCase()) ?? lowerLookup(spelling);
 }
 
+/** Lowercase spelling -> canonical value, built on first use: one lookup per name instead of a scan over every spelling. */
+let curveByLower: ReadonlyMap<string, string> | undefined;
 function lowerLookup(spelling: string): string | undefined {
-  const wanted = spelling.toLowerCase();
-  for (const [key, value] of CURVE_BY_SPELLING) if (key.toLowerCase() === wanted) return value;
-  return undefined;
+  if (curveByLower === undefined) {
+    const index = new Map<string, string>();
+    // The first spelling wins, as the scan it replaces returned the first match.
+    for (const [key, value] of CURVE_BY_SPELLING) if (!index.has(key.toLowerCase())) index.set(key.toLowerCase(), value);
+    curveByLower = index;
+  }
+  return curveByLower.get(spelling.toLowerCase());
 }
 
 export const CRYPTO_FAMILY_COUNT = 98;

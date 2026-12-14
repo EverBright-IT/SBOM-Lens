@@ -48,6 +48,13 @@ on [Open VSX](https://open-vsx.org/extension/everbright-it/sbomlens).
 - **Answers questions, not just files.** Beyond browsing: an exportable
   cross-cascade inventory, version-conflict detection, release-to-release
   diffs, and a per-document NTIA quality report.
+- **Reads CBOMs as generators write them.** A CycloneDX CBOM lists the
+  cryptographic assets of a product. Where a CycloneDX 1.6 generator does not
+  state the family of an algorithm, SBOM Lens reads the class from its
+  registered OID and its name under fixed rules, shows where an asset was
+  found when the BOM says so, and counts what the inventory states against
+  BSI TR-02102-1, the EU PQC roadmap, DORA and PCI DSS 12.3.3 without rating
+  an algorithm. [docs/cbom.md](docs/cbom.md) has the rules.
 - **Useful for Cyber Resilience Act work.** Search every loaded SBOM by name,
   purl or CPE to answer the first question of an Article 14 early warning:
   which of our products contain the exploited component? A purl or CPE
@@ -187,7 +194,11 @@ lint against the CycloneDX Cryptography Registry, and four presets that
 count what the inventory states against the EU PQC roadmap, the DORA
 certificate register, PCI DSS 12.3.3 and the parameter tables of
 BSI TR-02102-1 (2026-01), each row citing its source and none of them
-rating an algorithm. Every report names
+rating an algorithm. CBOMs are read the way generators write them today: on
+a CycloneDX 1.6 CBOM the class of an algorithm comes from its registered OID
+and its name under fixed rules, and a component shows where it was found (a
+file and line, or a location) when the BOM says so;
+[docs/cbom.md](docs/cbom.md) has the rules. Every report names
 its requirement source and links it, so the mapping can be checked against the
 standard rather than trusted. None of them states conformance.
 Factual numbers, no invented score. Organizations can go further with
@@ -252,7 +263,8 @@ conformance verdict: for authoritative validation use
 - **CycloneDX 1.x** as JSON or XML: components (including nested
   assemblies), dependencies (an entry without targets states that a
   component has none), purl and CPE identity, hashes, licenses,
-  cryptographic assets (CBOM), and BOM-Links. A reference of type `bom`
+  cryptographic assets (CBOM), where a component was found
+  (`evidence.occurrences`), and BOM-Links. A reference of type `bom`
   (`urn:cdx:...`) resolves across loaded BOMs through the same cascade
   machinery. Read-only viewing, no conversion.
 - **Trivy-native JSON**: recognized with a pointer to the right conversion

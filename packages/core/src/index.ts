@@ -19,6 +19,7 @@ export type {
   RawFields,
   Relationship,
   ArtifactStatement,
+  Occurrence,
   CompositionStatement,
   SbomDocument,
   SbomElement,
@@ -28,6 +29,9 @@ export type {
 } from './model/document';
 export type { DependencyFact } from './analysis/dependencies';
 export { dependencyFacts } from './analysis/dependencies';
+export type { AlgorithmIdentity, IdentitySource } from './analysis/crypto-identity';
+export { identifyAlgorithm } from './analysis/crypto-identity';
+export { OCCURRENCE_LIMITS } from './parse/cdx/occurrences';
 
 export type { ParseResult, SourceInput } from './parse/parser';
 export { parseDocument } from './parse/parser';
@@ -158,6 +162,7 @@ export {
   PROFILE_SCHEMA_V4,
   PROFILE_SCHEMA_V5,
   PROFILE_SCHEMA_V6,
+  PROFILE_SCHEMA_V7,
 } from './profile/model';
 export type { ProfileValidation } from './profile/validate';
 export { sniffProfile, validateProfile } from './profile/validate';

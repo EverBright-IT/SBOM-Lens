@@ -14,6 +14,21 @@
   <components>
     <component type="cryptographic-asset" bom-ref="alg-aes">
       <name>AES-256-GCM</name>
+      <evidence>
+        <occurrences>
+          <occurrence bom-ref="occ-aes-1">
+            <location>src/tunnel/cipher.c</location>
+            <line>214</line>
+            <offset>9</offset>
+            <symbol>tunnel_encrypt</symbol>
+            <additionalContext>EVP_aes_256_gcm()</additionalContext>
+          </occurrence>
+          <occurrence>
+            <location>src/tunnel/rekey.c</location>
+            <line>88</line>
+          </occurrence>
+        </occurrences>
+      </evidence>
       <cryptoProperties>
         <assetType>algorithm</assetType>
         <algorithmProperties>
@@ -122,6 +137,7 @@
             <mechanism>HSM</mechanism>
             <algorithmRef>alg-aes</algorithmRef>
           </securedBy>
+          <fingerprint alg="SHA-256">ccdd00112233445566778899aabbccddeeff00112233445566778899aabbccdd</fingerprint>
           <relatedCryptographicAssets>
             <relatedCryptographicAsset><type>algorithm</type><ref>alg-rsa</ref></relatedCryptographicAsset>
           </relatedCryptographicAssets>
@@ -145,6 +161,13 @@
                 <identifier>0x13</identifier>
                 <identifier>0x02</identifier>
               </identifiers>
+              <tlsGroups>
+                <group>x25519</group>
+                <group>X25519MLKEM768</group>
+              </tlsGroups>
+              <tlsSignatureSchemes>
+                <signatureScheme>rsa_pss_rsae_sha384</signatureScheme>
+              </tlsSignatureSchemes>
             </cipherSuite>
           </cipherSuites>
           <relatedCryptographicAssets>

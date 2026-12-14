@@ -9,15 +9,28 @@
  *
  * npm scopes (`@types/node`) are names and stay as they are. Their pattern
  * leaves no room for a parenthesis, a pipe or a sheet reference, so no
- * function call, DDE link or external reference fits in one.
+ * function call, DDE link or external reference fits in one. What does fit
+ * is arithmetic: `/`, `-` and `.` are name characters too, so `@a1/b1` is a
+ * valid npm name and divides two cells once a spreadsheet opens the file.
+ * A scope keeps its name only when none of its parts, split at those three
+ * characters, reads as a cell reference (A1 or R1C1 style) or a number;
+ * otherwise it gets the quote like any formula. What remains can only name
+ * a range a fresh workbook does not define.
  */
 
 const FORMULA_START = /^[=+\-@\t\r\n＝＋－＠]/;
 const NPM_SCOPED_NAME = /^@[a-z0-9][\w.-]*\/[\w.-]+$/i;
+/** A part a spreadsheet reads as a cell reference (A1: one to three letters and a row; R1C1) or a number. */
+const CELL_OR_NUMBER = /^(?:[a-z]{1,3}\d+|r\d*(?:c\d*)?|c\d*|\d.*)$/i;
 /** Comma and semicolon (the list separator of many locales), tab, quotes, line breaks. */
 const NEEDS_QUOTES = /[",;\t\n\r]/;
 
+/** An npm scope none of whose parts reads as a cell or a number. Linear: one split, anchored patterns. */
+function isPlainScope(value: string): boolean {
+  return NPM_SCOPED_NAME.test(value) && !value.slice(1).split(/[/.-]/).some((part) => CELL_OR_NUMBER.test(part));
+}
+
 export function csvCell(value: string): string {
-  const text = FORMULA_START.test(value) && !NPM_SCOPED_NAME.test(value) ? `'${value}` : value;
+  const text = FORMULA_START.test(value) && !isPlainScope(value) ? `'${value}` : value;
   return NEEDS_QUOTES.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }

@@ -131,6 +131,13 @@ export interface SbomElement {
   validUntil?: string;
   /** CycloneDX `properties[]` (name/value), verbatim; SPDX has no equivalent. */
   properties?: { name: string; value: string }[];
+  /**
+   * CycloneDX evidence.occurrences: where the component was found (a file
+   * and line, or a URI). Verbatim and bounded (parse/cdx/occurrences.ts).
+   */
+  occurrences?: Occurrence[];
+  /** How many occurrences the element states, when more than `occurrences` holds (which may be none of them). */
+  occurrencesStated?: number;
   /** OCM artifact extras (type, relation, access, digest, labels). */
   ocm?: OcmElementExt;
   /** CycloneDX cryptoProperties (CBOM): present on cryptographic-asset components. */
@@ -249,6 +256,16 @@ export interface SbomDocument {
   diagnostics: Diagnostic[];
   /** OCM component-descriptor extras (provider, labels, contexts, signatures). */
   ocm?: OcmDocumentExt;
+}
+
+/** Where a component was found, as CycloneDX evidence.occurrences states it; fields are absent when not stated. */
+export interface Occurrence {
+  /** A path or URI (filesystem:///..., container://..., tcp://host:port), verbatim. */
+  location: string;
+  line?: number;
+  offset?: number;
+  symbol?: string;
+  additionalContext?: string;
 }
 
 /** One artifact statement of an element; fields are absent when not stated. */

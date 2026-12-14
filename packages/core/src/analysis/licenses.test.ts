@@ -116,6 +116,9 @@ describe('licenseInventory', () => {
       unparseable: 0,
     });
     expect(csv.split('\n')[1]).toBe(`"'=HYPERLINK(""http://example.org/?""&A1,""click"")",unknown,1,0,1,1`);
+
+    const cells = licenseInventoryToCsv({ rows: [{ id: '@a1/b1', ...row }], packagesTotal: 1, withoutDeclared: 0, withoutConcluded: 1, unparseable: 0 });
+    expect(cells.split('\n')[1]).toBe("'@a1/b1,unknown,1,0,1,1");
   });
 });
 

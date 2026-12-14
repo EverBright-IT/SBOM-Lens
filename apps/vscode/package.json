@@ -2,8 +2,8 @@
   "name": "sbomlens",
   "displayName": "SBOM Lens",
   "icon": "icon.png",
-  "description": "View SPDX and CycloneDX SBOMs, including cascading document hierarchies, right in your editor.",
-  "version": "0.30.0",
+  "description": "View SPDX and CycloneDX SBOMs and CBOMs, including cascading document hierarchies, right in your editor.",
+  "version": "0.31.0",
   "publisher": "everbright-it",
   "license": "Apache-2.0",
   "private": true,
@@ -41,6 +41,11 @@
     "compliance",
     "cbom",
     "cryptography bill of materials",
+    "cryptography",
+    "post-quantum cryptography",
+    "pqc",
+    "cryptographic inventory",
+    "bsi tr-02102",
     "csaf",
     "cyclonedx xml",
     "fda 524b",
@@ -90,6 +95,18 @@
           },
           {
             "filenamePattern": "*.bom.xml"
+          },
+          {
+            "filenamePattern": "cbom.json"
+          },
+          {
+            "filenamePattern": "*.cbom.json"
+          },
+          {
+            "filenamePattern": "cbom.xml"
+          },
+          {
+            "filenamePattern": "*.cbom.xml"
           }
         ],
         "priority": "option"
@@ -113,7 +130,7 @@
       "explorer/context": [
         {
           "command": "sbomlens.openWith",
-          "when": "!explorerResourceIsFolder && resourceFilename =~ /(\\.(spdx|spdx\\.json|spdx3\\.json|spdx\\.jsonld|spdx\\.ya?ml|cdx\\.json|cdx\\.xml)|(^|\\.)bom\\.(json|xml))$/",
+          "when": "!explorerResourceIsFolder && resourceFilename =~ /(\\.(spdx|spdx\\.json|spdx3\\.json|spdx\\.jsonld|spdx\\.ya?ml|cdx\\.json|cdx\\.xml)|(^|\\.)c?bom\\.(json|xml))$/",
           "group": "navigation@50"
         },
         {

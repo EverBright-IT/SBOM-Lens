@@ -38,6 +38,28 @@ describe('csvCell', () => {
     expect(csvCell('@types/lodash.merge')).toBe('@types/lodash.merge');
   });
 
+  it('quotes a scope whose parts a spreadsheet reads as a cell reference or a number', () => {
+    // `@a1/b1` is a valid npm name and, opened in a spreadsheet, divides two cells.
+    for (const value of [
+      '@A1/B1',
+      '@a1/b1',
+      '@A1-B2.5/C1',
+      '@a1-b2.5/c1',
+      '@A1/B1.C1',
+      '@a1/b1.c1',
+      '@XFD1048576/a',
+      '@r1c1/x',
+      '@x/rc',
+      '@x/1',
+      '@1/x',
+      '@x/y.1e5',
+      '@babel/preset-es2015',
+      '@aws-sdk/client-s3',
+    ]) {
+      expect(csvCell(value), value).toBe(`'${value}`);
+    }
+  });
+
   it('does not take a formula for a scope', () => {
     expect(csvCell('@SUM(A1)/2')).toBe("'@SUM(A1)/2");
     expect(csvCell('@a/b|c')).toBe("'@a/b|c");

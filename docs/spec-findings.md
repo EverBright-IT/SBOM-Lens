@@ -120,6 +120,10 @@ profiles still count such assets by name; a family the registry lists but
 the 1.7 JSON-schema enum does not (a few key-derivation families) is named
 as such, because a schema validator would reject it.
 
+**CycloneDX evidence**: an occurrence (`evidence.occurrences`) without its
+required `location`, on any component (`CDX_SCHEMA_OCCURRENCE_NO_LOCATION`).
+The reader keeps nothing of such an entry.
+
 Findings of one kind are aggregated into a single entry per rule, with a count
 and the first three subjects, so a BOM with thousands of components stays
 readable and the cost of checking does not grow with the number of offenders.

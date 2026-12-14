@@ -9,7 +9,7 @@ Markdown export; nothing else in the app changes.
 Profiles are pure data. There is no code execution, and license checks stay
 field-level (presence, patterns): SBOM Lens does not do legal interpretation.
 
-## Format (`sbomlens-profile/v1` to `v6`)
+## Format (`sbomlens-profile/v1` to `v7`)
 
 ```json
 {
@@ -39,7 +39,7 @@ field-level (presence, patterns): SBOM Lens does not do legal interpretation.
 | `relationships` | the document states at least `minCount` (default 1) dependency relationships (`DEPENDS_ON`, `CONTAINS` and their variants; a lone `DESCRIBES`, or the containment derived from a flat CycloneDX list, does not count) | - |
 | `created-recency` | `created` parses and is at most `maxAgeDays` old (boundary inclusive) | - |
 | `package-coverage` | the share of packages satisfying the field (and modifiers) reaches `threshold` %; v6: with `subject: "described"`, over the primary component only | `version`, `supplier`, `purl`, `uniqueId`, `checksum`, `license`, `downloadLocation`, `purpose`, `copyright`, `originator`; v4: `fileName`, `supportLevel`, `validUntil`, `licenseDeclared`, `licenseConcluded`, `properties`; v5: `description`; v6: `dependencies`, `dependencyCompleteness`, `deployableChecksum`, `executableProperty`, `archiveProperty`, `structuredProperty`, `sourceUri`, `deployableUri`, `securityTxt` |
-| `crypto-coverage` | v5: the share of cryptographic assets in scope (CycloneDX `cryptoProperties`, filtered by `assetTypes`, `primitives`, `families`) satisfying the field (and modifiers) reaches `threshold` % | `name`, `assetType`, `primitive`, `family`, `parameterSet`, `curve`, `mode`, `padding`, `executionEnvironment`, `securityLevel`, `certificateSubject`, `certificateIssuer`, `certificateValidity`, `certificateState`, `certificateSignature`, `materialState`, `materialExpiration`, `materialSecuredBy`, `protocolVersion`, `cipherSuites`, `related`, `oid` |
+| `crypto-coverage` | v5: the share of cryptographic assets in scope (CycloneDX `cryptoProperties`, filtered by `assetTypes`, `primitives`, `families`; v7: `identifiedAs`, `inCipherSuites`) satisfying the field (and modifiers) reaches `threshold` % | `name`, `assetType`, `primitive`, `family`, `parameterSet`, `curve`, `mode`, `padding`, `executionEnvironment`, `securityLevel`, `certificateSubject`, `certificateIssuer`, `certificateValidity`, `certificateState`, `certificateSignature`, `materialState`, `materialExpiration`, `materialSecuredBy`, `protocolVersion`, `cipherSuites`, `related`, `oid`; v7: `identifiedFamily`, `occurrences`, `linked` |
 
 ### Modifiers and semantics
 
@@ -222,8 +222,9 @@ silently. v4 includes everything from v3.
   (`values` compare case-insensitively here, like the filters); `threshold`
   gates like package coverage. `family` and the `families` filter read the
   CycloneDX 1.7 `algorithmFamily`; a 1.6 CBOM has no such field, so a
-  family-filtered row reads none in scope there, and a row that must work
-  on both generations reads `name`. `certificateSignature` is satisfied by
+  family-filtered row reads none in scope there. Schema v7 adds
+  `identifiedAs`, which also reads the class from the OID and the name of a
+  1.6 asset (see below). `certificateSignature` is satisfied by
   a `signatureAlgorithm` link or by an `algorithm` link to a signature
   primitive. The report lists these meters apart from the package meters,
   with the number of cryptographic assets. It measures what a BOM states
@@ -325,6 +326,57 @@ author meant the primary component, without `absent` it would read
 presence where the author meant absence. **An SBOM Lens before 0.30.0
 therefore rejects a v6 profile outright** with an error, instead of
 evaluating half of it. v6 includes everything from v5.
+
+### Schema v7: crypto meters for CycloneDX 1.6 CBOMs
+
+`sbomlens-profile/v7` adds to `crypto-coverage` what a CBOM written in
+CycloneDX 1.6 can say:
+
+- **`identifiedAs`**: a scope by the class of an algorithm, as
+  [cbom.md](cbom.md) describes it: the stated 1.7 `algorithmFamily`, or the
+  class read from a registered OID and a whole-name form of a 1.6 asset (a
+  registry family, or `RSA` and `EC` for the key types). Case-insensitive. An
+  asset that is not identified is never in scope. `families` keeps its
+  meaning: the stated family only.
+- **`inCipherSuites: true`**: only algorithm assets that a protocol's cipher
+  suite lists by bom-ref.
+- **Field `identifiedFamily`**: the identified class (a string, so `pattern`
+  and `values` apply).
+- **Field `occurrences`**: the asset states where it was found
+  (`evidence.occurrences` with at least one location). It counts what the
+  BOM states, also when the reader kept none of it under its bounds.
+- **Field `linked`**: a stated relationship ties the asset to another
+  element: a component provides it (PROVIDES), or it is either end of a
+  dependency or containment the document states. A containment the parser
+  derives from a flat components list does not count, and neither does an
+  explicit "no dependencies".
+
+A meter that scopes by `identifiedAs`, or reads `identifiedFamily`, says in
+the report how many of its assets had their class read from the OID or the
+name rather than stated.
+
+A threshold on a row scoped by `identifiedAs` gates only what was
+identified: an algorithm whose class cannot be read is in no such row, and
+a row with nothing in scope passes, as every coverage row does. A profile
+that gates this way should also gate `identifiedFamily` over all
+algorithms, so that an asset nobody could classify fails a row instead of
+leaving one.
+
+```json
+{ "schema": "sbomlens-profile/v7", "name": "RSA moduli and suite algorithms",
+  "requires": { "spec": "cdx-1.6" },
+  "checks": [
+    { "type": "crypto-coverage", "field": "identifiedFamily", "assetTypes": ["algorithm"], "threshold": 100,
+      "label": "Every algorithm: class identified" },
+    { "type": "crypto-coverage", "field": "parameterSet", "identifiedAs": ["RSA", "RSASSA-PSS", "RSAES-OAEP"],
+      "pattern": "^(3[0-9]{3}|[4-9][0-9]{3})$", "threshold": 100, "label": "RSA modulus of at least 3000 bits" },
+    { "type": "crypto-coverage", "field": "identifiedFamily", "inCipherSuites": true,
+      "label": "Cipher suite algorithms: class identified" } ] }
+```
+
+Every new key demands the `v7` id and is rejected below it, because an older
+engine would ignore a scope and measure every asset. v7 includes everything
+from v6.
 
 ### Validation is fail-closed
 
@@ -464,20 +516,23 @@ component essentials for component descriptors), the dropdown offers:
   states that its elements are not mandatory and create no requirements,
   standards, or legislation, and the report does not turn them into a
   verdict.
-- **Four CBOM presets** (schema v5, CycloneDX 1.6 or later as the format
-  baseline, every check a meter over the cryptographic assets):
+- **Four CBOM presets** (the EU roadmap, PCI DSS and BSI TR-02102-1 presets
+  in schema v7, the DORA preset in v5; CycloneDX 1.6 or later as the format
+  baseline, every check a meter over the cryptographic assets; how the class
+  of a 1.6 asset is read is in [cbom.md](cbom.md)):
   **[EU PQC roadmap: cryptographic inventory](https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography)**
   (how complete the inventory is that the Coordinated Implementation Roadmap
   of 11 June 2025 asks Member States to start with by the end of 2026, plus
-  the quantum-safe share of KEMs and signatures),
+  the quantum-safe share of KEMs and signatures, where each asset is used and
+  whether a stated relationship ties it to a component),
   **[DORA RTS Article 7(4): certificate register](https://eur-lex.europa.eu/eli/reg_del/2024/1774/oj/eng)**
   (whether certificates and keys carry what a register under Article 7(4)
   of Commission Delegated Regulation (EU) 2024/1774 needs, with the renewal
   duty of Article 7(5) in mind: subject, issuer, validity end, state,
   signature algorithm, storage mechanism),
   **[PCI DSS 12.3.3: cipher suite and protocol inventory](https://www.pcisecuritystandards.org/document_library/)**
-  (protocols with version and cipher suites, algorithms with family and
-  parameter set), and
+  (protocols with version, cipher suites and where they are used; the
+  algorithms a cipher suite lists, with their class and parameter set), and
   **[BSI TR-02102-1 (2026-01): recommended parameters](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.html)**
   (per mechanism class, how many assets state a parameter the TR
   recommends, each row citing its table: RSA, DLIES and DH moduli of at
@@ -487,8 +542,9 @@ component essentials for component descriptors), the dropdown offers:
   quoted: sole classical key agreement until the end of 2031, classical
   signatures until the end of 2035). Rows on the scheme itself read the
   asset name, so CycloneDX 1.6 and 1.7 BOMs both count; rows on a parameter
-  set, mode or curve need the 1.7 `algorithmFamily` and read none in scope
-  on a 1.6 BOM. A match means the stated parameter is within the cited
+  set, mode or curve read the class of the algorithm, the stated 1.7
+  `algorithmFamily` or, on a 1.6 BOM, the class read from the OID and the
+  name, and say how many were read that way. A match means the stated parameter is within the cited
   recommendation, nothing more; an unmatched asset is outside the cited
   table and nothing more is said about it, and nothing gates except the
   format baseline.

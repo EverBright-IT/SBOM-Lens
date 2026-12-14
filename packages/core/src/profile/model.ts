@@ -52,6 +52,16 @@ export const PROFILE_SCHEMA_V5 = 'sbomlens-profile/v5';
  * id; this engine rejects both keys below v6.
  */
 export const PROFILE_SCHEMA_V6 = 'sbomlens-profile/v6';
+/**
+ * v7 = v6 plus crypto meters that read what a CycloneDX 1.6 CBOM can say:
+ * the `identifiedAs` scope (the class identified from a stated family, the
+ * OID or the name, analysis/crypto-identity.ts), the `inCipherSuites` scope
+ * (the algorithms a protocol's cipher suites use), and the crypto fields
+ * identifiedFamily, occurrences and linked. An older engine would ignore a
+ * scope and measure every asset, hence the id; this engine refuses the keys
+ * below v7.
+ */
+export const PROFILE_SCHEMA_V7 = 'sbomlens-profile/v7';
 
 /** Profiles larger than this are never sniffed or imported. */
 export const MAX_PROFILE_BYTES = 65536;
@@ -186,7 +196,14 @@ export type CryptoField =
   | 'protocolVersion'
   | 'cipherSuites'
   | 'related'
-  | 'oid';
+  | 'oid'
+  // v7
+  | 'identifiedFamily'
+  | 'occurrences'
+  | 'linked';
+
+/** Crypto fields that exist only from schema v7 on. */
+export const V7_CRYPTO_FIELDS: readonly CryptoField[] = ['identifiedFamily', 'occurrences', 'linked'];
 
 export const CRYPTO_FIELDS: readonly CryptoField[] = [
   'name',
@@ -211,10 +228,12 @@ export const CRYPTO_FIELDS: readonly CryptoField[] = [
   'cipherSuites',
   'related',
   'oid',
+  ...V7_CRYPTO_FIELDS,
 ];
 
 /** Crypto fields whose extracted value is a string (pattern/values apply). */
 export const STRING_CRYPTO_FIELDS: readonly CryptoField[] = [
+  'identifiedFamily',
   'name',
   'assetType',
   'primitive',
@@ -324,6 +343,15 @@ export type ProfileCheck =
       primitives?: string[];
       /** Registry family names (AES, ML-KEM, RSASSA-PSS, ...), matched case-insensitively against what the BOM states. */
       families?: string[];
+      /**
+       * v7: classes as analysis/crypto-identity.ts identifies them: a
+       * stated algorithmFamily, or the class read from the OID and the name
+       * of a 1.6 asset (a registry family, or RSA / EC for the key types).
+       * Case-insensitive; an asset that is not identified is never in scope.
+       */
+      identifiedAs?: string[];
+      /** v7: only algorithm assets that a protocol's cipher suite lists by bom-ref. */
+      inCipherSuites?: true;
       /** 0..100. Absent = informational meter, never gates. */
       threshold?: number;
       pattern?: string;
@@ -357,7 +385,8 @@ export interface ComplianceProfile {
     | typeof PROFILE_SCHEMA_V3
     | typeof PROFILE_SCHEMA_V4
     | typeof PROFILE_SCHEMA_V5
-    | typeof PROFILE_SCHEMA_V6;
+    | typeof PROFILE_SCHEMA_V6
+    | typeof PROFILE_SCHEMA_V7;
   name: string;
   description?: string;
   /**

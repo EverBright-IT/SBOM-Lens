@@ -1,0 +1,289 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:3c1d2b4a-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-11-30T09:00:00Z",
+    "properties": [
+      { "name": "gitUrl", "value": "https://git.acme.example/acme/payments" },
+      { "name": "revision", "value": "main" },
+      { "name": "commit", "value": "0a1b2c3" }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0001-4a00-8000-000000000001",
+      "name": "AES",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/crypto/CipherFactory.java", "line": 41, "offset": 28, "additionalContext": "javax.crypto.KeyGenerator#getInstance(Ljava/lang/String;)Ljavax/crypto/KeyGenerator;" },
+          { "location": "core/src/main/java/com/acme/payments/crypto/CipherFactory.java", "line": 77, "offset": 31, "additionalContext": "javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;" },
+          { "location": "core/src/main/java/com/acme/payments/vault/TokenVault.java", "line": 112, "offset": 24, "additionalContext": "javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "other", "parameterSetIdentifier": "128", "cryptoFunctions": ["keygen"] },
+        "oid": "2.16.840.1.101.3.4.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0002-4a00-8000-000000000002",
+      "name": "AES128-GCM",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/vault/TokenVault.java", "line": 118, "offset": 24, "additionalContext": "javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "ae", "parameterSetIdentifier": "128", "mode": "gcm", "cryptoFunctions": ["encrypt", "decrypt"] },
+        "oid": "2.16.840.1.101.3.4.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0003-4a00-8000-000000000003",
+      "name": "AES128-CBC-PKCS5",
+      "evidence": {
+        "occurrences": [
+          { "location": "legacy/src/main/java/com/acme/payments/legacy/FileExport.java", "line": 59, "offset": 33, "additionalContext": "javax.crypto.Cipher#getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "block-cipher", "parameterSetIdentifier": "128", "mode": "cbc", "padding": "pkcs5", "cryptoFunctions": ["encrypt"] },
+        "oid": "2.16.840.1.101.3.4.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0004-4a00-8000-000000000004",
+      "name": "RSA-2048",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/JwkParser.java", "line": 136, "offset": 28, "additionalContext": "java.security.KeyFactory#getInstance(Ljava/lang/String;)Ljava/security/KeyFactory;" },
+          { "location": "core/src/main/java/com/acme/payments/jwt/KeyRotation.java", "line": 64, "offset": 40, "additionalContext": "java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "pke", "parameterSetIdentifier": "2048", "cryptoFunctions": ["keygen"] },
+        "oid": "1.2.840.113549.1.1.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0005-4a00-8000-000000000005",
+      "name": "RSASSA-PSS",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/Signer.java", "line": 52, "offset": 26, "additionalContext": "java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "signature", "cryptoFunctions": ["sign"] },
+        "oid": "1.2.840.113549.1.1.10"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0006-4a00-8000-000000000006",
+      "name": "EC-secp256r1",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/KeyRotation.java", "line": 81, "offset": 40, "additionalContext": "java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "pke", "curve": "secp256r1", "cryptoFunctions": ["keygen"] },
+        "oid": "1.2.840.10045.2.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0007-4a00-8000-000000000007",
+      "name": "EC-secp384r1",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/KeyRotation.java", "line": 88, "offset": 40, "additionalContext": "java.security.KeyPairGenerator#getInstance(Ljava/lang/String;)Ljava/security/KeyPairGenerator;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "pke", "curve": "secp384r1", "cryptoFunctions": ["keygen"] },
+        "oid": "1.2.840.10045.2.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0008-4a00-8000-000000000008",
+      "name": "ECDH",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/session/KeyAgreementService.java", "line": 47, "offset": 32, "additionalContext": "javax.crypto.KeyAgreement#getInstance(Ljava/lang/String;)Ljavax/crypto/KeyAgreement;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "key-agree", "cryptoFunctions": ["keygen"] },
+        "oid": "1.3.132.1.12"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0009-4a00-8000-000000000009",
+      "name": "Ed25519",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/Signer.java", "line": 71, "offset": 26, "additionalContext": "java.security.Signature#getInstance(Ljava/lang/String;)Ljava/security/Signature;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "signature", "curve": "Edwards25519", "cryptoFunctions": ["sign"] },
+        "oid": "1.3.101.112"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0010-4a00-8000-000000000010",
+      "name": "SHA256",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/util/Digests.java", "line": 22, "offset": 37, "additionalContext": "java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "hash", "parameterSetIdentifier": "256", "cryptoFunctions": ["digest"] },
+        "oid": "2.16.840.1.101.3.4.2.1"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0011-4a00-8000-000000000011",
+      "name": "SHA1",
+      "evidence": {
+        "occurrences": [
+          { "location": "legacy/src/main/java/com/acme/payments/legacy/Checksums.java", "line": 30, "offset": 37, "additionalContext": "java.security.MessageDigest#getInstance(Ljava/lang/String;)Ljava/security/MessageDigest;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "hash", "parameterSetIdentifier": "160", "cryptoFunctions": ["digest"] },
+        "oid": "1.3.14.3.2.26"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0012-4a00-8000-000000000012",
+      "name": "HMAC-SHA256",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/webhook/SignatureCheck.java", "line": 39, "offset": 21, "additionalContext": "javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "mac", "cryptoFunctions": ["tag"] },
+        "oid": "1.2.840.113549.2.9"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0013-4a00-8000-000000000013",
+      "name": "MGF1",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/Signer.java", "line": 54, "offset": 46, "additionalContext": "java.security.spec.MGF1ParameterSpec#<init>(Ljava/lang/String;)V" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "other" },
+        "oid": "1.2.840.113549.1.1.8"
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0014-4a00-8000-000000000014",
+      "name": "RAW",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/JwkParser.java", "line": 149, "offset": 18, "additionalContext": "java.security.spec.X509EncodedKeySpec#<init>([B)V" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "other" }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "a1f0c2d4-0015-4a00-8000-000000000015",
+      "name": "HMACSHA2",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/webhook/SignatureCheck.java", "line": 33, "offset": 21, "additionalContext": "javax.crypto.Mac#getInstance(Ljava/lang/String;)Ljavax/crypto/Mac;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": { "primitive": "other" }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "b2e1d3c5-0101-4b00-9000-000000000101",
+      "name": "key@b2e1d3c5-0101-4b00-9000-000000000101",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/vault/TokenVault.java", "line": 104, "offset": 39, "additionalContext": "javax.crypto.KeyGenerator#generateKey()Ljavax/crypto/SecretKey;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": { "type": "secret-key", "size": 128 }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "b2e1d3c5-0102-4b00-9000-000000000102",
+      "name": "key@b2e1d3c5-0102-4b00-9000-000000000102",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/jwt/KeyRotation.java", "line": 66, "offset": 40, "additionalContext": "java.security.KeyPairGenerator#generateKeyPair()Ljava/security/KeyPair;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "related-crypto-material",
+        "relatedCryptoMaterialProperties": { "type": "private-key", "size": 2048 }
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "c3f2e4d6-0201-4c00-a000-000000000201",
+      "name": "TLS",
+      "evidence": {
+        "occurrences": [
+          { "location": "core/src/main/java/com/acme/payments/http/ClientFactory.java", "line": 58, "offset": 29, "additionalContext": "javax.net.ssl.SSLContext#getInstance(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;" }
+        ]
+      },
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": { "type": "tls" }
+      }
+    }
+  ],
+  "dependencies": [
+    { "ref": "b2e1d3c5-0101-4b00-9000-000000000101", "dependsOn": ["a1f0c2d4-0001-4a00-8000-000000000001"] },
+    { "ref": "b2e1d3c5-0102-4b00-9000-000000000102", "dependsOn": ["a1f0c2d4-0004-4a00-8000-000000000004"] },
+    { "ref": "a1f0c2d4-0005-4a00-8000-000000000005", "dependsOn": ["a1f0c2d4-0013-4a00-8000-000000000013", "a1f0c2d4-0010-4a00-8000-000000000010"] }
+  ]
+}

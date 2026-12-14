@@ -58,7 +58,7 @@ const SBOM: Branding = {
   name: 'SBOM Lens',
   namePrefix: 'SBOM',
   nameAccent: 'Lens',
-  tagline: 'a fast, minimal viewer for SPDX SBOMs',
+  tagline: 'a fast, minimal viewer for SPDX and CycloneDX SBOMs and CBOMs',
   emptyStateHint:
     'Drop SPDX files or folders anywhere in this window: cascading documents ' +
     'link up automatically.',

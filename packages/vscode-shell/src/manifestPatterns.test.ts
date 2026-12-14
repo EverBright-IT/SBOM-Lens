@@ -46,8 +46,12 @@ const opens = [
   'bom.xml',
   'app.bom.json',
   'app.bom.xml',
+  'cbom.json',
+  'cbom.xml',
+  'app.cbom.json',
+  'app.cbom.xml',
 ];
-const staysOut = ['package.json', 'sbom.json', 'mybom.json', 'bom.json.bak', 'tsconfig.json', 'pom.xml', 'notes.yaml'];
+const staysOut = ['package.json', 'sbom.json', 'mybom.json', 'mycbom.json', 'bom.json.bak', 'cbom.json.bak', 'tsconfig.json', 'pom.xml', 'notes.yaml'];
 
 describe('SBOM Lens extension file names', () => {
   it.each(opens)('%s opens from the editor picker, the explorer menu and the scans alike', (name) => {

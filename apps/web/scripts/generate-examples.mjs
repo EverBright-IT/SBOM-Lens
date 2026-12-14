@@ -386,3 +386,17 @@ const ctf = readFileSync(
 mkdirSync(new URL('ocm/', outDir), { recursive: true });
 writeFileSync(new URL('ocm/acme-delivery.ctf.tar', outDir), ctf);
 console.log(`ocm/acme-delivery.ctf.tar  (${ctf.length} bytes, copied from core fixtures)`);
+
+// --- CBOM demo: two core fixtures double as examples -------------------------
+// A source scanner's CycloneDX 1.6 output (classes read from OID and name,
+// occurrences in the code) and a 1.7 inventory with a certificate, a key and
+// TLS cipher suites. Bytes are owned by packages/core and only copied here.
+mkdirSync(new URL('cdx/', outDir), { recursive: true });
+for (const [fixture, example] of [
+  ['cbomkit-style.cbom.json', 'acme-payments.cbom.json'],
+  ['crypto.cdx.json', 'acme-vpn.cbom.json'],
+]) {
+  const bytes = readFileSync(new URL(`../../../packages/core/fixtures/cdx/${fixture}`, import.meta.url));
+  writeFileSync(new URL(`cdx/${example}`, outDir), bytes);
+  console.log(`cdx/${example}  (${bytes.length} bytes, copied from core fixtures)`);
+}

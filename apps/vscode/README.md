@@ -3,8 +3,8 @@
 [![Open VSX Version](https://img.shields.io/open-vsx/v/everbright-it/sbomlens?label=Open%20VSX)](https://open-vsx.org/extension/everbright-it/sbomlens)
 [![VS Marketplace](https://img.shields.io/visual-studio-marketplace/v/everbright-it.sbomlens?label=VS%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=everbright-it.sbomlens)
 
-View SPDX and CycloneDX SBOMs, including cascading document hierarchies,
-right in your editor. The full [SBOM Lens](https://sbom-lens.everbright-it.de/) viewer as a
+View SPDX and CycloneDX SBOMs and CBOMs, including cascading document
+hierarchies, right in your editor. The full [SBOM Lens](https://sbom-lens.everbright-it.de/) viewer as a
 custom editor: Explore tree, document map, inventory, version conflicts,
 release diff, and quality reports.
 
@@ -14,8 +14,9 @@ release diff, and quality reports.
 
 - **Open with SBOM Lens**: right-click a `.spdx`, `.spdx.json`,
   `.spdx3.json`, `.spdx.jsonld`, `.spdx.yaml`, `.cdx.json` or `.cdx.xml`
-  file, or one named `bom.json` or `bom.xml` (also `*.bom.json` and
-  `*.bom.xml`), in the explorer (or use *Reopen editor with...*).
+  file, or one named `bom.json`, `bom.xml`, `cbom.json` or `cbom.xml` (also
+  `*.bom.json`, `*.bom.xml`, `*.cbom.json` and `*.cbom.xml`), in the explorer
+  (or use *Reopen editor with...*).
   Multi-select several files and they open together in one panel, with
   cross-document references resolved between them.
 - **Any other file name**: open the file, then run *Open with SBOM Lens*
@@ -49,7 +50,9 @@ release diff, and quality reports.
   (model and dataset meters scoped to those components), or, for a
   CycloneDX CBOM, the cryptographic inventory the EU PQC roadmap asks for,
   the DORA certificate register, PCI DSS 12.3.3 and the parameter tables of
-  BSI TR-02102-1 (2026-01).
+  BSI TR-02102-1 (2026-01). A CycloneDX 1.6 CBOM is read the way generators
+  write it: the class of an algorithm comes from its OID and its name, and
+  a component shows where it was found in the code when the BOM says so.
   Each report links its requirement source; none states conformance.
 - **Your own compliance rules.** Drop a `.sbomlens/profile.json` into the
   workspace and every panel picks it up as a quality profile: thresholds,

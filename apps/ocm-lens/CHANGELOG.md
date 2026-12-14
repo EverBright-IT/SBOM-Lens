@@ -3,6 +3,21 @@
 OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.1] - pre-release
+
+### Security
+- **Inherited from the shared core (SBOM Lens 0.31.0).** The CycloneDX
+  reader bounds the lists it reads from an SBOM in a delivery: at most 256
+  entries per `cryptoProperties` list, and at most 256 occurrences per
+  component and 250,000 per document; the value of key material is copied
+  into no field. OCM Lens shows none of this, so its views and reports stay
+  as they were.
+- **Inherited from the shared core (SBOM Lens 0.31.0).** In the CSV export
+  of the package list, a package name that a spreadsheet reads as
+  arithmetic on cells (`@a1/b1`) gets the leading quote; an npm scope
+  keeps its name only when no part of it reads as a cell reference or a
+  number.
+
 ## [2.4.0] - pre-release
 
 ### Changed

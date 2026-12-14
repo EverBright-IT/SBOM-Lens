@@ -76,7 +76,7 @@ describe('schema v6 validation: subject', () => {
   });
 
   it('still rejects a newer schema id', () => {
-    expect(errorsOf({ ...v6(versionOfPrimary), schema: 'sbomlens-profile/v7' }).join(' ')).toContain('unsupported profile schema');
+    expect(errorsOf({ ...v6(versionOfPrimary), schema: 'sbomlens-profile/v8' }).join(' ')).toContain('unsupported profile schema');
   });
 });
 

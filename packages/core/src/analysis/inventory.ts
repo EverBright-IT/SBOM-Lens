@@ -100,9 +100,26 @@ function vexCells(findings: readonly VexFinding[] | undefined): [status: string,
   ];
 }
 
+/**
+ * Where a component was found (CycloneDX evidence.occurrences) rides the
+ * exports only when a row has occurrences: a count column in CSV (what the
+ * BOM states, which may be more than were kept), the kept list in JSON.
+ */
+function hasOccurrences(rows: readonly InventoryRow[]): boolean {
+  return rows.some((row) => row.element.occurrences !== undefined || row.element.occurrencesStated !== undefined);
+}
+
+function occurrenceCount(element: InventoryRow['element']): string {
+  const count = element.occurrencesStated ?? element.occurrences?.length;
+  return count === undefined ? '' : String(count);
+}
+
 export function inventoryToCsv(rows: readonly InventoryRow[], vex?: VexOverlay): string {
   const withVex = vex !== undefined && vex.size > 0;
-  const lines = [[...CSV_COLUMNS, ...(withVex ? ['vex_status', 'vex_vulnerabilities'] : [])].join(',')];
+  const withOccurrences = hasOccurrences(rows);
+  const lines = [
+    [...CSV_COLUMNS, ...(withOccurrences ? ['occurrences'] : []), ...(withVex ? ['vex_status', 'vex_vulnerabilities'] : [])].join(','),
+  ];
   for (const row of rows) {
     lines.push(
       [
@@ -115,6 +132,7 @@ export function inventoryToCsv(rows: readonly InventoryRow[], vex?: VexOverlay):
         row.element.spdxId,
         row.element.kind,
         row.docName,
+        ...(withOccurrences ? [occurrenceCount(row.element)] : []),
         ...(withVex ? vexCells(vex.get(row.element.id)) : []),
       ]
         .map(csvCell)
@@ -141,6 +159,8 @@ export function inventoryToJson(rows: readonly InventoryRow[], vex?: VexOverlay)
           kind: row.element.kind,
           document: row.docName,
           documentId: row.docId,
+          ...(row.element.occurrences ? { occurrences: row.element.occurrences } : {}),
+          ...(row.element.occurrencesStated !== undefined ? { occurrencesStated: row.element.occurrencesStated } : {}),
           ...(findings && findings.length > 0
             ? {
                 vexStatus: worstVexStatus(findings),
