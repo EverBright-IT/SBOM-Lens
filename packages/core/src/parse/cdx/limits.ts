@@ -15,3 +15,17 @@ export const CDX_MAX_NESTING = 64;
  * detail pane, so past the bound the reader keeps the first ones and says so.
  */
 export const CRYPTO_LIST_MAX = 256;
+
+/**
+ * Characters of an address country (CycloneDX 1.6+ `address.country`: a
+ * country name or a two-letter ISO 3166-1 code). The longest country name is
+ * far shorter; a longer value is not copied into a field.
+ */
+export const COUNTRY_MAX = 128;
+
+/**
+ * Organizations read from one manufacturer list (the TR-03183-2 shape, where
+ * the format has one object): the first ones name the creator, with their
+ * countries; the rest is not copied into a field.
+ */
+export const ENTITIES_PER_LIST = 16;

@@ -1,6 +1,8 @@
 import type { CpeMatchKey } from '../analysis/cpe';
 import { cpeCovers, cpeMatchKey, elementCpeKeys } from '../analysis/cpe';
 import { splitPurl } from '../analysis/purl';
+import type { SupplierRole } from '../analysis/suppliers';
+import { NO_SUPPLIER, statedName } from '../analysis/suppliers';
 import type { SbomDocument, SbomElement } from '../model/document';
 import { effectiveLicense } from '../model/document';
 import type { LicenseExpressionOptions } from '../parse/spec-lint';
@@ -18,6 +20,11 @@ export interface SearchFacets {
    * element matches when its declared or concluded expression names one.
    */
   licenseIds: ReadonlySet<string> | null;
+  /**
+   * Suppliers or originators as the supplier list groups them (the Suppliers
+   * view drills down with these); NO_SUPPLIER ('') stands for none stated.
+   */
+  suppliers: { role: SupplierRole; names: ReadonlySet<string> } | null;
 }
 
 export const emptyFacets: SearchFacets = {
@@ -26,6 +33,7 @@ export const emptyFacets: SearchFacets = {
   purposes: null,
   licenses: null,
   licenseIds: null,
+  suppliers: null,
 };
 
 export interface SearchHit {
@@ -128,6 +136,7 @@ export function searchWorkspace(
         if (!license || !facets.licenses.has(license)) continue;
       }
       if (facets.licenseIds && !namesLicenseId(element, facets.licenseIds, dialect)) continue;
+      if (facets.suppliers && !facets.suppliers.names.has(statedName(element, facets.suppliers.role) ?? NO_SUPPLIER)) continue;
 
       if (q === '') {
         hits.push({ element, docId, score: 0 });

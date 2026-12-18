@@ -34,13 +34,13 @@ export function OpenMenu() {
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-30 mt-1 w-56 overflow-hidden rounded-md border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
             <button type="button" className={item} onClick={() => { setOpen(false); filesRef.current?.click(); }}>
-              Files…
+              Files...
             </button>
             <button type="button" className={item} onClick={() => { setOpen(false); folderRef.current?.click(); }}>
-              Folder…
+              Folder...
             </button>
             <button type="button" className={item} onClick={() => { setOpen(false); actions.openUrlDialog(); }}>
-              From URL…
+              From URL...
             </button>
             <button
               type="button"
@@ -48,7 +48,7 @@ export function OpenMenu() {
               title="Import a sbomlens-profile/v1 JSON with your own minimum-elements checks"
               onClick={() => { setOpen(false); profileRef.current?.click(); }}
             >
-              Compliance profile…
+              Compliance profile...
             </button>
             {canCheckDelivery && (
               <button
@@ -57,7 +57,7 @@ export function OpenMenu() {
                 title="Pick the delivered files or folder; their digests are checked against the SBOM's file checksums"
                 onClick={() => { setOpen(false); deliveryRef.current?.click(); }}
               >
-                Check delivery…
+                Check delivery...
               </button>
             )}
             {catalog && (

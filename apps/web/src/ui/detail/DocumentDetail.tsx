@@ -31,6 +31,7 @@ import { revealElement, selectTarget } from '../navigate';
 import { formatBytes, formatCount } from '../nodeInfo';
 import { Chip, FieldRow, Section } from './FieldRow';
 import { OcmDocumentSections } from './OcmSections';
+import { PropertiesSection } from './PropertiesSection';
 import { VexDocumentsSection } from './VexSection';
 import { AcceptanceReportSection } from './AcceptanceSection';
 import { docsFor } from './specDocs';
@@ -66,6 +67,8 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
           value={doc.creators.join(' · ') || undefined}
           info={D.creators}
         />
+        <FieldRow label="Supplier" value={doc.describedSupplier?.name} />
+        <FieldRow label="Supplier country" value={doc.describedSupplier?.country} />
         <FieldRow label="Data license" value={doc.dataLicense} info={D.dataLicense} />
         <FieldRow label="Comment" value={doc.comment} info={D.comment} />
         <FieldRow
@@ -129,6 +132,21 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
         <CompositionsSection loaded={loaded} />
       )}
 
+      {doc.documentProperties?.metadata && (
+        <PropertiesSection
+          title="Metadata properties"
+          properties={doc.documentProperties.metadata.entries}
+          stated={doc.documentProperties.metadata.stated}
+        />
+      )}
+      {doc.documentProperties?.bom && (
+        <PropertiesSection
+          title="Top-level properties"
+          properties={doc.documentProperties.bom.entries}
+          stated={doc.documentProperties.bom.stated}
+        />
+      )}
+
       <QualitySection ws={ws} loaded={loaded} />
 
       <VexDocumentsSection />
@@ -156,7 +174,7 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
           onClick={() => actions.requestRemoval([doc.id])}
           className="rounded border border-slate-200 px-2 py-1 text-xs text-slate-500 hover:border-red-300 hover:text-red-700 dark:border-slate-700 dark:text-slate-400 dark:hover:border-red-800 dark:hover:text-red-400"
         >
-          Remove from workspace…
+          Remove from workspace...
         </button>
       </div>
     </div>
@@ -288,7 +306,7 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
               rel="noreferrer"
               className="mt-1 inline-block text-xs text-accent-600 hover:underline dark:text-accent-400"
             >
-              Requirement source ↗
+              Requirement source
             </a>
           )}
         </details>

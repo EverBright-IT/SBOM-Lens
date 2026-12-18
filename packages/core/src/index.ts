@@ -21,10 +21,13 @@ export type {
   ArtifactStatement,
   Occurrence,
   CompositionStatement,
+  Property,
+  PropertyList,
   SbomDocument,
   SbomElement,
   Serialization,
   SpecInfo,
+  StatedOrganization,
   VulnerabilityData,
 } from './model/document';
 export type { DependencyFact } from './analysis/dependencies';
@@ -32,6 +35,10 @@ export { dependencyFacts } from './analysis/dependencies';
 export type { AlgorithmIdentity, IdentitySource } from './analysis/crypto-identity';
 export { identifyAlgorithm } from './analysis/crypto-identity';
 export { OCCURRENCE_LIMITS } from './parse/cdx/occurrences';
+export { PROPERTY_LIMITS } from './parse/cdx/properties';
+export { COUNTRY_MAX } from './parse/cdx/limits';
+export type { GroupedProperties, PropertyGroup } from './analysis/properties';
+export { groupProperties } from './analysis/properties';
 
 export type { ParseResult, SourceInput } from './parse/parser';
 export { parseDocument } from './parse/parser';
@@ -183,6 +190,24 @@ export { profileReportToMarkdown } from './profile/markdown';
 export { licenseIdsInExpression } from './parse/spec-lint';
 export type { LicenseIdKind, LicenseIdRow, LicenseInventory } from './analysis/licenses';
 export { kindOf as licenseIdKind, licenseInventory, licenseInventoryToCsv, licenseInventoryToMarkdown } from './analysis/licenses';
+export type {
+  CountedValue,
+  FormatWithoutCountryField,
+  SupplierList,
+  SupplierListJsonMeta,
+  SupplierListOptions,
+  SupplierRole,
+  SupplierRow,
+} from './analysis/suppliers';
+export {
+  NO_SUPPLIER,
+  statedName,
+  statedOriginator,
+  statedSupplier,
+  supplierList,
+  supplierListToCsv,
+  supplierListToJson,
+} from './analysis/suppliers';
 export {
   SPDX_LICENSE_LIST_SOURCE,
   isDeprecatedExceptionId,

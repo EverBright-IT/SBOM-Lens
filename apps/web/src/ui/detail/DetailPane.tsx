@@ -19,7 +19,7 @@ export function DetailPane() {
   if (!selection) {
     return (
       <div className="grid h-full place-items-center text-sm text-slate-400 dark:text-slate-600">
-        Select a node to inspect it — or press / to search.
+        Select a node to inspect it, or press / to search.
       </div>
     );
   }
@@ -113,7 +113,7 @@ function OverviewBody({ hasTreePath }: { hasTreePath: boolean }) {
         <div>
           <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
             External documents referenced by <strong>{loaded.document.name}</strong> without any
-            relationship — typically scan reports or attestations.
+            relationship, typically scan reports or attestations.
           </p>
           <DocumentDetail ws={ws} loaded={loaded} />
         </div>

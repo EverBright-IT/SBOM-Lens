@@ -58,8 +58,8 @@ signature verification work exactly as for a local file.
   not downloaded; their resources show without content, and OCM Lens says how
   many were skipped. The component descriptor itself is always fetched.
 - **Version mapping**: OCI tags cannot contain `+`, so build metadata appears
-  as `.build-` in tags (`1.0.0+7` ⇄ `1.0.0.build-7`); OCM Lens maps both ways
-  automatically.
+  as `.build-` in tags (`1.0.0+7` becomes `1.0.0.build-7`); OCM Lens maps
+  both ways automatically.
 
 Handy recipe the other way around: `ocm transfer componentversion
 ghcr.io/acme/ocm//acme.org/app:1.0.0 ./delivery.ctf` writes a transport

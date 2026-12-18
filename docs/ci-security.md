@@ -23,9 +23,9 @@ both steps below are done.
 
 1. **Bot token**: create a project (or group) access token with the `api` and
    `write_repository` scopes and the Developer role. Store it under
-   *Settings → CI/CD → Variables* as `RENOVATE_TOKEN` (masked; protected only
+   *Settings > CI/CD > Variables* as `RENOVATE_TOKEN` (masked; protected only
    if the schedule runs on a protected branch).
-2. **Schedule**: *Build → Pipeline schedules → New*: cron e.g.
+2. **Schedule**: *Build > Pipeline schedules > New*: cron e.g.
    `0 6 * * 1` (Mondays 06:00), target branch `main`, and add the variable
    `RENOVATE_RUN = true`. That variable is what routes the pipeline to the
    `renovate` job: every other job skips itself when it is set.
@@ -63,13 +63,13 @@ help, and ignoring the finding leaves the vulnerable code in the tree. For
 those cases the root `package.json` carries an `overrides` entry.
 
 `overrides` is a blunt instrument. It applies to every transitive occurrence,
-silently, forever, and nothing warns when it goes stale — so each entry needs a
+silently, forever, and nothing warns when it goes stale, so each entry needs a
 reason and an exit condition:
 
 | Override | Why | When it can go |
 |---|---|---|
 | `fast-uri: ^3.1.4` | GHSA-v2hh-gcrm-f6hx (7.5); the declared ranges (`^3.0.1`) allowed the fix but npm would not re-resolve on its own | once every consumer (ajv, via vite-plugin-pwa and @vscode/vsce) requires 3.1.4 or newer on its own |
-| `brace-expansion: ^5.0.8` | GHSA-mh99-v99m-4gvg (7.5); the fix is a major version and the deep `minimatch@5` chain declares `^2.0.1` | once the chain (vite-plugin-pwa → workbox-build → … → minimatch) ships a minimatch that depends on 5.x |
+| `brace-expansion: ^5.0.8` | GHSA-mh99-v99m-4gvg (7.5); the fix is a major version and the deep `minimatch@5` chain declares `^2.0.1` | once the chain from vite-plugin-pwa via workbox-build down to minimatch ships a minimatch that depends on 5.x |
 | `@azure/msal-node: ^7.1.0` | GHSA-xcx6-jx8p-x3h5 (7.5); the fix is a major version and `@azure/identity` (under `@vscode/vsce`) declares `^6.0.0`. The only breaking change in msal-node 7 is in the interactive browser flow; `@azure/identity` loads and constructs credentials with 7.x, and both extensions package with it | once `@azure/identity`, and with it `@vscode/vsce`, depends on msal-node 7 |
 | `minimatch: ^11.0.1`, scoped to `eslint`, `@typescript-eslint/typescript-estree` and `@vscode/vsce` | GHSA-g3hv-75wg-m249 (6.9); the fix is a major version and the three declare `^10.x`. Scoped to those three so the `minimatch@5` chain under workbox-build is untouched; minimatch 11 is ESM-only, and all three load it on Node 22 (the lint run and the vsix packaging are the exercise) | once each of the three depends on minimatch 11 |
 | `workbox-build > glob: ^14.0.2` | GHSA-3g3m-2fjr-6pw4 (6.3); the fix is three majors up and workbox-build declares `^11.0.1`. Scoped to workbox-build, the only glob in the tree; glob 14 is ESM-only and brings minimatch 11 with it, and the PWA build (generateSW) exercises it | once workbox-build depends on glob 14 |

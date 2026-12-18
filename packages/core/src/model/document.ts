@@ -88,6 +88,18 @@ export interface SbomElement {
   purl?: string;
   supplier?: string;
   originator?: string;
+  /**
+   * The country in the address of the organization `supplier` names
+   * (CycloneDX 1.6+ supplier.address.country: a country name or a two-letter
+   * ISO 3166-1 code), verbatim. Never derived; SPDX has no field for it.
+   */
+  supplierCountry?: string;
+  /**
+   * The country in the address of the manufacturer `originator` names
+   * (CycloneDX 1.6+ manufacturer.address.country), verbatim; for a
+   * manufacturer list, its distinct countries in order, joined by ", ".
+   */
+  originatorCountry?: string;
   downloadLocation?: string;
   /** License fields stay raw strings — viewing, not compliance. */
   licenseConcluded?: string;
@@ -129,8 +141,10 @@ export interface SbomElement {
    * same statement; profiles that care say which one they read.
    */
   validUntil?: string;
-  /** CycloneDX `properties[]` (name/value), verbatim; SPDX has no equivalent. */
-  properties?: { name: string; value: string }[];
+  /** CycloneDX `properties[]` (name/value), verbatim and bounded (parse/cdx/properties.ts); SPDX has no equivalent. */
+  properties?: Property[];
+  /** How many properties the element states, when more than `properties` holds (which may be none of them). */
+  propertiesStated?: number;
   /**
    * CycloneDX evidence.occurrences: where the component was found (a file
    * and line, or a URI). Verbatim and bounded (parse/cdx/occurrences.ts).
@@ -240,6 +254,18 @@ export interface SbomDocument {
   sbomType?: string;
   /** CycloneDX `metadata.lifecycles[]` in order: the pre-defined `phase`, or a custom lifecycle's `name`. */
   lifecycles?: string[];
+  /**
+   * CycloneDX `metadata.supplier`: "the organization that supplied the
+   * component that the BOM describes", with its address country when stated.
+   * The described component reads it as its supplier when it names none of
+   * its own.
+   */
+  describedSupplier?: StatedOrganization;
+  /**
+   * CycloneDX `metadata.properties` and the BOM's top-level `properties`,
+   * verbatim and bounded like an element's. Absent when the BOM states none.
+   */
+  documentProperties?: { metadata?: PropertyList; bom?: PropertyList };
   /** Packages and files, flat. */
   elements: SbomElement[];
   relationships: Relationship[];
@@ -256,6 +282,24 @@ export interface SbomDocument {
   diagnostics: Diagnostic[];
   /** OCM component-descriptor extras (provider, labels, contexts, signatures). */
   ocm?: OcmDocumentExt;
+}
+
+/** One CycloneDX property: a name and a value, both verbatim. */
+export interface Property {
+  name: string;
+  value: string;
+}
+
+/** A list of properties as read, and how many the list states when more than `entries` holds. */
+export interface PropertyList {
+  entries: Property[];
+  stated?: number;
+}
+
+/** An organization as a document names it: its name, and the country of its address when stated (verbatim). */
+export interface StatedOrganization {
+  name: string;
+  country?: string;
 }
 
 /** Where a component was found, as CycloneDX evidence.occurrences states it; fields are absent when not stated. */

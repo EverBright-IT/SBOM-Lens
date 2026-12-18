@@ -11,7 +11,7 @@
       ]
     },
     {
-      "label": "ACME Platform 1.0 — full tree",
+      "label": "ACME Platform 1.0 (full tree)",
       "description": "Same cascade, but every referenced document is fetched recursively.",
       "urls": [
         "examples/acme-platform-1.0.spdx",
@@ -22,14 +22,14 @@
     },
     {
       "label": "ACME Platform (SPDX 3.0.1)",
-      "description": "The same platform as an SPDX 3.0.1 JSON-LD cascade — the BSI-baseline format.",
+      "description": "The same platform as an SPDX 3.0.1 JSON-LD cascade, the BSI-baseline format.",
       "urls": [
         "examples/spdx3/acme-platform.spdx3.json",
         "examples/spdx3/acme-auth.spdx3.json"
       ]
     },
     {
-      "label": "ACME web delivery — acceptance check",
+      "label": "ACME web delivery: acceptance check",
       "description": "A file-level SBOM plus the delivered files: one matches, one is tampered, one is missing, one is an extra the SBOM never listed.",
       "urls": [
         "examples/acme-web-delivery-1.0.spdx"
@@ -55,6 +55,13 @@
       "urls": [
         "examples/cdx/acme-payments.cbom.json",
         "examples/cdx/acme-vpn.cbom.json"
+      ]
+    },
+    {
+      "label": "ACME portal: suppliers and origin (CycloneDX 1.6)",
+      "description": "Suppliers that state an address country, as a code and as a name, next to components that state none, a supplier written two ways and a component with only a manufacturer. Open the Suppliers view to list them, and a component to see its properties.",
+      "urls": [
+        "examples/cdx/acme-portal.cdx.json"
       ]
     }
   ],

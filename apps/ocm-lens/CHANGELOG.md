@@ -3,6 +3,32 @@
 OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.3] - pre-release
+
+### Changed
+- **Inherited from the shared core (SBOM Lens 0.32.0).** In an SBOM of a
+  delivery, CycloneDX `metadata.supplier` now counts as the supplier of the
+  component the SBOM describes when that component names none of its own,
+  as CycloneDX defines it. The supplier line of an SBOM fact sheet can rise
+  by one package for such an SBOM.
+
+### Fixed
+- **Inherited from the shared core (SBOM Lens 0.32.0).** In a CycloneDX
+  XML SBOM of a delivery, an element named like a key only the JSON form
+  has no longer replaces the spec version, serial number or version that
+  the namespace and the attributes state.
+
+### Security
+- **Inherited from the shared core (SBOM Lens 0.32.0).** The CycloneDX
+  reader bounds the property lists of an SBOM in a delivery (1,024 per
+  list, 1,000,000 per document), a manufacturer list (16 organizations)
+  and an address country (128 characters). A fact sheet of an SBOM that
+  hits a bound shows the parser warning, and a BSI line that reads
+  properties says "not evaluated" while a component that lost some does
+  not answer it with the ones kept. OCM Lens shows no properties or
+  countries. The CSV export of the package list also quotes a package name
+  whose parts read as a truth value (`@true/false`).
+
 ## [2.4.2] - pre-release
 
 ### Fixed

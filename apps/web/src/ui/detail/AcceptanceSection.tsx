@@ -175,7 +175,7 @@ function AcceptanceList({ title, tone, items }: { title: string; tone: 'red' | '
         ))}
       </ul>
       {items.length > CAP && (
-        <div className="text-slate-400">…and {items.length - CAP} more</div>
+        <div className="text-slate-400">and {items.length - CAP} more</div>
       )}
     </div>
   );

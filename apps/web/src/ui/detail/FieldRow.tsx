@@ -34,8 +34,8 @@ export function FieldRow({
           muted && 'text-slate-400 dark:text-slate-600',
         )}
       >
-        <span className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]" title={muted ? value : undefined}>
-          {muted ? '—' : value}
+        <span className="break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {value}
         </span>
         {copyable && !muted && <CopyButton text={value} />}
       </div>
@@ -104,7 +104,7 @@ export function SpecInfo({ doc }: { doc: SpecFieldDoc & { specName?: string } })
         href={doc.specUrl}
         target="_blank"
         rel="noreferrer"
-        title={`${doc.description}\n\nOpen this field in the ${specName} specification ↗`}
+        title={`${doc.description}\n\nOpen this field in the ${specName} specification`}
         aria-label={`${doc.description} (opens ${specName} specification)`}
         onClick={(e) => e.stopPropagation()}
         className={className}

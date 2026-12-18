@@ -44,7 +44,7 @@ export function DocumentMap() {
         >
           Document map
           <span className="ml-auto font-normal normal-case">
-            {graph.nodes.length} docs — open Map view →
+            {graph.nodes.length} docs · open Map view
           </span>
         </button>
       </div>

@@ -4,6 +4,77 @@ All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x: the API surface is the app itself).
 
+## [0.32.0] - 2026-12-18
+
+### Added
+- **What an SBOM states about origin.** BSI C3A (SOV-5-01), the ZenDiS
+  sovereignty check and the Austrian ÖFdS ask a supplier for an SBOM with
+  the countries of its components and a list of suppliers with their
+  countries. SBOM Lens reads the country a CycloneDX 1.6+ supplier or
+  manufacturer states in its address, verbatim and only together with that
+  organization's name, and shows it in the component detail, next to the
+  supplier in the Inventory and in both inventory exports. It never derives
+  a country, and nothing rates an origin. [docs/origin.md](docs/origin.md)
+  has the rules.
+- **A Suppliers view.** Every supplier across the loaded documents, as they
+  write it, with packages, share, the countries and licence identifiers its
+  packages state, and documents; switchable to originators, the creators a
+  BOM written to TR-03183-2 names. A name is grouped without SPDX's
+  `Organization: ` prefix and without the contact in parentheses after
+  each name; names that differ only in letter case or punctuation stay
+  apart and point at each other (up to eight, the rest counted); packages
+  stating no supplier form a row of their own. A click lists exactly the
+  counted packages in the Inventory; the list exports as CSV and as JSON
+  (`sbomlens-supplier-list/v1`).
+- **CycloneDX properties are shown.** The component detail lists its
+  properties, grouped by the namespace before the first colon, as text; the
+  document detail lists `metadata.properties` and the top-level properties,
+  which are now read. A SovBOM's facts per component appear this way. The
+  inventory export carries the list in JSON and a count in CSV.
+- **The supplier of the described component** (`metadata.supplier`) shows
+  in the document detail with its country.
+- **An origin demo** in the catalog: suppliers that state a country as a
+  code and as a name next to ones that state none.
+- Spec findings name a property entry without a name or with a value that
+  is not a string, and a top-level key that CycloneDX does not define, such
+  as an `x-` extension block: a validator that follows the schema rejects
+  such a BOM, while SBOM Lens loads it and copies the key's content into no
+  field. In XML only elements in the BOM's own namespace count; an XML
+  signature in another namespace is allowed. A `properties` value that is
+  not a list and a property with an empty name are named too.
+
+### Changed
+- **`metadata.supplier` counts as the supplier of the described
+  component** when that component names none of its own, as CycloneDX
+  defines it, also ahead of a `publisher` it states. Supplier coverage in a
+  quality report can rise by one package for such a BOM.
+
+### Fixed
+- **A CycloneDX XML element named like a key only the JSON form has**
+  (`specVersion`, `serialNumber`, `version`, `bomFormat`) no longer replaces
+  what the namespace and the attributes of `<bom>` state; the spec lint
+  names it.
+- **A nested `services` block in another XML namespace** is no longer read
+  as services of the BOM.
+
+### Security
+- The property lists of a CycloneDX BOM are bounded: at most 1,024 per list
+  and 1,000,000 per document, with a name over 256 or a value over 8,192
+  characters left out and everything left out counted. A profile row that
+  reads properties is not evaluated while a component in scope lost some
+  and does not answer the row with the properties it kept.
+- A CycloneDX manufacturer list is read up to its first 16 organizations:
+  their names make the creator, and only their addresses give a country. It
+  used to join every name. An address country is copied up to 128
+  characters, and only for an organization that has a name.
+- The CSV guard also quotes an npm scope whose parts read as a truth value,
+  such as `@true/false`.
+- **semver moves off GHSA-rfgr-cjwv-66j6**, a regular-expression denial of
+  service in range parsing published on 2026-12-15, to 6.3.2 and 7.8.6
+  inside the declared ranges. semver is a development dependency of the
+  lint, build and packaging tools and ships in neither the web app nor the
+  extensions. Nothing shipped changes.
+
 ## [0.31.1] - 2026-12-14
 
 ### Fixed

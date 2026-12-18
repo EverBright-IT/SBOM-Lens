@@ -70,11 +70,11 @@ export const SPDX3_DOCS: {
       `${MODEL}/Software/Vocabularies/SoftwarePurpose/`,
     ),
     supplier: doc(
-      'suppliedBy: the Agent (person or organization) who supplied this artifact — who you got it from, which may differ from who originally made it.',
+      'suppliedBy: the Agent (person or organization) who supplied this artifact (who you got it from), which may differ from who originally made it.',
       `${MODEL}/Core/Properties/suppliedBy/`,
     ),
     originator: doc(
-      'originatedBy: the Agent the artifact originally came from — its author or producing organization.',
+      'originatedBy: the Agent the artifact originally came from (its author or producing organization).',
       `${MODEL}/Core/Properties/originatedBy/`,
     ),
     downloadLocation: doc(

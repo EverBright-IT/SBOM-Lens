@@ -127,7 +127,7 @@ export function importProfileText(
   // Catalog profiles reload on every start — toasting them would be noise.
   if (origin === 'imported') {
     actions.toast(
-      `${existing ? 'Replaced' : 'Imported'} profile “${result.profile.name}”` +
+      `${existing ? 'Replaced' : 'Imported'} profile "${result.profile.name}"` +
         (persisted ? '' : '. Kept for this session only (storage full)'),
       'success',
     );

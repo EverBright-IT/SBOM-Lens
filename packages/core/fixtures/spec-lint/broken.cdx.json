@@ -3,6 +3,7 @@
   "specVersion": "1.9",
   "serialNumber": "3e671687-395b-41f5-a30f-a58921a69b79",
   "version": 0,
+  "x-vendor": { "note": "a key CycloneDX does not define" },
   "metadata": {
     "component": { "type": "product", "name": "acme-platform", "version": "1.0.0" }
   },
@@ -13,7 +14,8 @@
       "name": "libssl",
       "version": "3.0.11",
       "purl": "generic/libssl@3.0.11",
-      "hashes": [{ "alg": "SHA-256", "content": "b1946ac9" }]
+      "hashes": [{ "alg": "SHA-256", "content": "b1946ac9" }],
+      "properties": [{ "value": "a property without a name" }]
     },
     {
       "bom-ref": "crypto-1",

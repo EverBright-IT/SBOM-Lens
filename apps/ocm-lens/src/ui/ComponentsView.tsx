@@ -139,7 +139,7 @@ function TreeNode({
                 className="flex items-center gap-1.5 px-1.5 py-1 text-xs text-slate-400"
                 style={{ paddingLeft: `${(depth + 1) * 14 + 6}px` }}
               >
-                <span className="w-4 shrink-0" />↺ {ref.componentName}@{ref.version}
+                <span className="w-4 shrink-0" />{ref.componentName}@{ref.version}
                 <Chip tone="warn" title="This edge closes a reference cycle; the graph is shown with the cycle broken here">
                   cycle
                 </Chip>
@@ -153,7 +153,7 @@ function TreeNode({
                 className="flex items-center gap-1.5 px-1.5 py-1 text-xs text-slate-400"
                 style={{ paddingLeft: `${(depth + 1) * 14 + 6}px` }}
               >
-                <span className="w-4 shrink-0" />→ {ref.componentName}@{ref.version}
+                <span className="w-4 shrink-0" />{ref.componentName}@{ref.version}
                 <Chip tone="warn" title="The referenced component version is not part of this bundle">
                   not in bundle
                 </Chip>
@@ -224,7 +224,7 @@ function CvDetail({ bundle, cv }: { bundle: OcmBundle; cv: OcmCv }) {
           </KV>
         )}
         <KV label="Descriptor" mono>
-          {cv.serialization} · {formatBytes(cv.byteSize)} · sha1 {cv.sha1.slice(0, 12)}…
+          {cv.serialization} · {formatBytes(cv.byteSize)} · sha1 {cv.sha1.slice(0, 12)}...
         </KV>
         {cv.labels && cv.labels.length > 0 && <LabelRows labels={cv.labels} />}
       </Section>
@@ -352,7 +352,7 @@ function CvDetail({ bundle, cv }: { bundle: OcmBundle; cv: OcmCv }) {
                     onClick={() => selectCv(ref.target!)}
                     className="text-xs text-accent-700 hover:underline dark:text-accent-400"
                   >
-                    open →
+                    open
                   </button>
                 ) : (
                   <Chip tone="warn">not in bundle</Chip>

@@ -61,7 +61,7 @@ export function Dashboard() {
           </span>
         ) : c.airGapReady ? (
           <span className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-400">
-            self-contained — air-gap ready
+            self-contained, air-gap ready
           </span>
         ) : (
           <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-400">

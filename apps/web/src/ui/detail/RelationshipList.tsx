@@ -96,7 +96,7 @@ function describeCounterpart(
   loaded: LoadedDocument,
   ref: ElementRef,
 ): { label: string; onClick?: () => void } {
-  if (ref.kind === 'special') return { label: ref.value === 'NOASSERTION' ? '—' : 'NONE' };
+  if (ref.kind === 'special') return { label: ref.value };
 
   if (ref.kind === 'local') {
     if (ref.spdxId === loaded.document.spdxId)

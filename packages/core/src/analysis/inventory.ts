@@ -114,11 +114,38 @@ function occurrenceCount(element: InventoryRow['element']): string {
   return count === undefined ? '' : String(count);
 }
 
+/**
+ * What a row states about origin rides the CSV only when a row states a
+ * country (CycloneDX 1.6+ address of the supplier or manufacturer): the
+ * country of each, with the originator it belongs to.
+ */
+function hasOrigin(rows: readonly InventoryRow[]): boolean {
+  return rows.some((row) => row.element.supplierCountry !== undefined || row.element.originatorCountry !== undefined);
+}
+
+/** Properties ride the CSV as a count (what the element states); their names vary per row, so the list goes to JSON. */
+function hasProperties(rows: readonly InventoryRow[]): boolean {
+  return rows.some((row) => row.element.properties !== undefined || row.element.propertiesStated !== undefined);
+}
+
+function propertyCount(element: InventoryRow['element']): string {
+  const count = element.propertiesStated ?? element.properties?.length;
+  return count === undefined ? '' : String(count);
+}
+
 export function inventoryToCsv(rows: readonly InventoryRow[], vex?: VexOverlay): string {
   const withVex = vex !== undefined && vex.size > 0;
   const withOccurrences = hasOccurrences(rows);
+  const withOrigin = hasOrigin(rows);
+  const withProperties = hasProperties(rows);
   const lines = [
-    [...CSV_COLUMNS, ...(withOccurrences ? ['occurrences'] : []), ...(withVex ? ['vex_status', 'vex_vulnerabilities'] : [])].join(','),
+    [
+      ...CSV_COLUMNS,
+      ...(withOccurrences ? ['occurrences'] : []),
+      ...(withOrigin ? ['supplier_country', 'originator', 'originator_country'] : []),
+      ...(withProperties ? ['properties'] : []),
+      ...(withVex ? ['vex_status', 'vex_vulnerabilities'] : []),
+    ].join(','),
   ];
   for (const row of rows) {
     lines.push(
@@ -133,6 +160,8 @@ export function inventoryToCsv(rows: readonly InventoryRow[], vex?: VexOverlay):
         row.element.kind,
         row.docName,
         ...(withOccurrences ? [occurrenceCount(row.element)] : []),
+        ...(withOrigin ? [row.element.supplierCountry ?? '', row.element.originator ?? '', row.element.originatorCountry ?? ''] : []),
+        ...(withProperties ? [propertyCount(row.element)] : []),
         ...(withVex ? vexCells(vex.get(row.element.id)) : []),
       ]
         .map(csvCell)
@@ -153,6 +182,9 @@ export function inventoryToJson(rows: readonly InventoryRow[], vex?: VexOverlay)
           version: row.element.version,
           license: effectiveLicense(row.element),
           supplier: row.element.supplier,
+          ...(row.element.supplierCountry !== undefined ? { supplierCountry: row.element.supplierCountry } : {}),
+          ...(row.element.originator !== undefined ? { originator: row.element.originator } : {}),
+          ...(row.element.originatorCountry !== undefined ? { originatorCountry: row.element.originatorCountry } : {}),
           purpose: row.element.purpose,
           purl: row.element.purl,
           spdxId: row.element.spdxId,
@@ -161,6 +193,8 @@ export function inventoryToJson(rows: readonly InventoryRow[], vex?: VexOverlay)
           documentId: row.docId,
           ...(row.element.occurrences ? { occurrences: row.element.occurrences } : {}),
           ...(row.element.occurrencesStated !== undefined ? { occurrencesStated: row.element.occurrencesStated } : {}),
+          ...(row.element.properties ? { properties: row.element.properties } : {}),
+          ...(row.element.propertiesStated !== undefined ? { propertiesStated: row.element.propertiesStated } : {}),
           ...(findings && findings.length > 0
             ? {
                 vexStatus: worstVexStatus(findings),

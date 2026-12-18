@@ -19,7 +19,7 @@ export function ConflictsView() {
         <div className="text-center">
           <CheckIcon width={28} height={28} className="mx-auto text-emerald-500" />
           <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-            No version conflicts — every package identity resolves to a single version across all
+            No version conflicts. Every package identity resolves to a single version across all
             loaded documents.
           </p>
         </div>
@@ -103,7 +103,7 @@ export function ConflictsView() {
           })}
           {conflicts.length > DISPLAY_CAP && (
             <p className="text-xs text-slate-400">
-              … and {conflicts.length - DISPLAY_CAP} more groups.
+              and {conflicts.length - DISPLAY_CAP} more groups.
             </p>
           )}
         </div>

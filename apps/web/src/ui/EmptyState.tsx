@@ -94,7 +94,7 @@ export function EmptyState() {
         <p className="mt-6 text-xs text-slate-400 dark:text-slate-500">
           {BRAND.formatsNote}
           <br />
-          Everything is parsed locally in your browser — files never leave your machine.
+          Everything is parsed locally in your browser. Files never leave your machine.
         </p>
 
         <FilePickers filesRef={filesRef} folderRef={folderRef} />

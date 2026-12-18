@@ -36,7 +36,7 @@ export function RemoveDialog() {
         <div className="p-5">
           <h2 className="text-sm font-semibold">
             {requested.length === 1
-              ? `Remove “${docName(requested[0]!)}”?`
+              ? `Remove "${docName(requested[0]!)}"?`
               : `Remove ${formatCount(requested.length)} documents?`}
           </h2>
 

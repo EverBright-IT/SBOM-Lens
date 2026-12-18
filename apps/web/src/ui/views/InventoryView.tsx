@@ -251,8 +251,18 @@ export function InventoryView() {
                 <span className="truncate text-xs text-slate-500 dark:text-slate-400" title={license}>
                   {license}
                 </span>
-                <span className="truncate text-xs text-slate-500 dark:text-slate-400" title={row.element.supplier}>
+                <span
+                  className="truncate text-xs text-slate-500 dark:text-slate-400"
+                  title={
+                    row.element.supplierCountry
+                      ? `${row.element.supplier ?? ''} (country as stated: ${row.element.supplierCountry})`
+                      : row.element.supplier
+                  }
+                >
                   {row.element.supplier?.replace(/^Organization: /, '')}
+                  {row.element.supplierCountry && (
+                    <span className="text-slate-400 dark:text-slate-500"> · {row.element.supplierCountry}</span>
+                  )}
                 </span>
                 <span className="truncate text-[11px] text-slate-400">{row.element.purpose?.toLowerCase()}</span>
                 <span className="truncate font-mono text-[11px] text-slate-400" title={row.element.purl}>
@@ -290,7 +300,7 @@ export function InventoryView() {
 
       {filesHidden && (
         <div className="border-t border-slate-100 px-4 py-1.5 text-[11px] text-slate-400 dark:border-slate-800">
-          Files are hidden — select the “files” chip to include them.
+          Files are hidden. Select the "files" chip to include them.
         </div>
       )}
     </div>

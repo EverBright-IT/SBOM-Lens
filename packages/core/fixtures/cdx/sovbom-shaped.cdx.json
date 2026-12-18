@@ -1,0 +1,221 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:4d1c9e2b-7a6f-4b3c-9d8e-2f1a0b9c8d7e",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T09:00:00Z",
+    "component": {
+      "type": "platform",
+      "bom-ref": "sovbom-root",
+      "name": "ACME Colo Hosting (example)",
+      "description": "Own hardware in a rented data centre. Synthetic example shaped after the SovBOM schema v0.4."
+    },
+    "properties": [
+      { "name": "sovbom:schema-version", "value": "0.4" },
+      { "name": "sovbom:valid-from", "value": "2026-12-01" },
+      { "name": "sovbom:valid-until", "value": "2027-11-30" },
+      { "name": "sovbom:last-modified", "value": "2026-12-01T09:00:00Z" },
+      { "name": "sovbom:source", "value": "ACME example (synthetic)" }
+    ]
+  },
+  "components": [
+    {
+      "bom-ref": "comp-1",
+      "type": "device",
+      "name": "Rack space",
+      "supplier": { "name": "ACME Colo GmbH" },
+      "properties": [
+        { "name": "sovbom:type", "value": "iaas" },
+        { "name": "sovbom:vendor-ref", "value": "acme-colo" },
+        { "name": "sovbom:jurisdiction", "value": "AT" },
+        { "name": "sovbom:license-model", "value": "Colocation-Vertrag" },
+        { "name": "sovbom:update-control", "value": "Kunde" },
+        { "name": "sovbom:data-location", "value": "AT" },
+        { "name": "sovbom:data-location-backup", "value": "AT" },
+        { "name": "sovbom:key-management", "value": "Kunde" },
+        { "name": "sovbom:portability-available", "value": "Ja" },
+        { "name": "sovbom:portability-channel", "value": "n/a" },
+        { "name": "sovbom:portability-format-open", "value": "n/a" },
+        { "name": "sovbom:portability-format-name", "value": "n/a" },
+        { "name": "sovbom:exit-tested", "value": "Nein" },
+        { "name": "sovbom:exit-notice-days", "value": "30" },
+        { "name": "sovbom:iam-standard", "value": "n/a" },
+        { "name": "sovbom:evidence-type", "value": "Vertragliche Zusicherung" },
+        { "name": "sovbom:evidence-ref", "value": "Colocation framework contract (example)" }
+      ]
+    },
+    {
+      "bom-ref": "comp-1-1",
+      "type": "device",
+      "name": "Physical server",
+      "supplier": { "name": "ECME Hardware Inc." },
+      "properties": [
+        { "name": "sovbom:type", "value": "iaas" },
+        { "name": "sovbom:vendor-ref", "value": "ecme-hw" },
+        { "name": "sovbom:jurisdiction", "value": "AT" },
+        { "name": "sovbom:license-model", "value": "Kauf" },
+        { "name": "sovbom:update-control", "value": "Kunde" },
+        { "name": "sovbom:data-location", "value": "AT" },
+        { "name": "sovbom:data-location-backup", "value": "AT" },
+        { "name": "sovbom:key-management", "value": "Kunde" },
+        { "name": "sovbom:portability-available", "value": "Ja" },
+        { "name": "sovbom:portability-channel", "value": "n/a" },
+        { "name": "sovbom:portability-format-open", "value": "n/a" },
+        { "name": "sovbom:portability-format-name", "value": "n/a" },
+        { "name": "sovbom:exit-tested", "value": "n/a" },
+        { "name": "sovbom:exit-notice-days", "value": "0" },
+        { "name": "sovbom:iam-standard", "value": "n/a" },
+        { "name": "sovbom:evidence-type", "value": "Hersteller-Erklärung" },
+        { "name": "sovbom:evidence-ref", "value": "Data sheet ECME-HW-2026 (example)" }
+      ]
+    },
+    {
+      "bom-ref": "comp-1-1-1",
+      "type": "device",
+      "name": "Storage array",
+      "supplier": { "name": "ECME Storage Inc." },
+      "properties": [
+        { "name": "sovbom:type", "value": "iaas" },
+        { "name": "sovbom:vendor-ref", "value": "ecme-storage" },
+        { "name": "sovbom:jurisdiction", "value": "AT" },
+        { "name": "sovbom:license-model", "value": "Kauf" },
+        { "name": "sovbom:update-control", "value": "Geteilt" },
+        { "name": "sovbom:data-location", "value": "AT" },
+        { "name": "sovbom:data-location-backup", "value": "AT" },
+        { "name": "sovbom:key-management", "value": "Kunde" },
+        { "name": "sovbom:portability-available", "value": "Ja" },
+        { "name": "sovbom:portability-channel", "value": "File-Export" },
+        { "name": "sovbom:portability-format-open", "value": "Offen-Standard" },
+        { "name": "sovbom:portability-format-name", "value": "NFS" },
+        { "name": "sovbom:exit-tested", "value": "Nein" },
+        { "name": "sovbom:exit-notice-days", "value": "0" },
+        { "name": "sovbom:iam-standard", "value": "n/a" },
+        { "name": "sovbom:evidence-type", "value": "Unbelegt" },
+        { "name": "sovbom:evidence-ref", "value": "" }
+      ]
+    },
+    {
+      "bom-ref": "comp-1-1-2",
+      "type": "platform",
+      "name": "Hypervisor",
+      "supplier": { "name": "ECME Virtualization Inc." },
+      "properties": [
+        { "name": "sovbom:type", "value": "platform" },
+        { "name": "sovbom:vendor-ref", "value": "ecme-virt" },
+        { "name": "sovbom:jurisdiction", "value": "AT" },
+        { "name": "sovbom:license-model", "value": "Proprietär" },
+        { "name": "sovbom:update-control", "value": "Geteilt" },
+        { "name": "sovbom:data-location", "value": "AT" },
+        { "name": "sovbom:data-location-backup", "value": "AT" },
+        { "name": "sovbom:key-management", "value": "Kunde" },
+        { "name": "sovbom:portability-available", "value": "Eingeschränkt" },
+        { "name": "sovbom:portability-channel", "value": "File-Export" },
+        { "name": "sovbom:portability-format-open", "value": "Offen-Standard" },
+        { "name": "sovbom:portability-format-name", "value": "OVF" },
+        { "name": "sovbom:exit-tested", "value": "Nein" },
+        { "name": "sovbom:exit-notice-days", "value": "365" },
+        { "name": "sovbom:iam-standard", "value": "SAML 2.0" },
+        { "name": "sovbom:evidence-type", "value": "Vertragliche Zusicherung" },
+        { "name": "sovbom:evidence-ref", "value": "EULA ECME-V (example)" }
+      ]
+    },
+    {
+      "bom-ref": "comp-1-2",
+      "type": "device",
+      "name": "Network uplink",
+      "supplier": { "name": "ACME Netz GmbH" },
+      "properties": [
+        { "name": "sovbom:type", "value": "network" },
+        { "name": "sovbom:vendor-ref", "value": "acme-netz" },
+        { "name": "sovbom:jurisdiction", "value": "AT" },
+        { "name": "sovbom:license-model", "value": "Sonstiges" },
+        { "name": "sovbom:update-control", "value": "Anbieter" },
+        { "name": "sovbom:data-location", "value": "AT" },
+        { "name": "sovbom:data-location-backup", "value": "n/a" },
+        { "name": "sovbom:key-management", "value": "n/a" },
+        { "name": "sovbom:portability-available", "value": "n/a" },
+        { "name": "sovbom:portability-channel", "value": "n/a" },
+        { "name": "sovbom:portability-format-open", "value": "n/a" },
+        { "name": "sovbom:portability-format-name", "value": "n/a" },
+        { "name": "sovbom:exit-tested", "value": "Nein" },
+        { "name": "sovbom:exit-notice-days", "value": "90" },
+        { "name": "sovbom:iam-standard", "value": "n/a" },
+        { "name": "sovbom:evidence-type", "value": "Vertragliche Zusicherung" },
+        { "name": "sovbom:evidence-ref", "value": "Uplink contract (example)" }
+      ]
+    },
+    {
+      "bom-ref": "comp-2",
+      "type": "data",
+      "name": "Hosting framework contract",
+      "supplier": { "name": "ACME Colo GmbH" },
+      "properties": [
+        { "name": "sovbom:type", "value": "contract" },
+        { "name": "sovbom:vendor-ref", "value": "acme-colo" },
+        { "name": "sovbom:jurisdiction", "value": "AT" },
+        { "name": "sovbom:license-model", "value": "Sonstiges" },
+        { "name": "sovbom:update-control", "value": "n/a" },
+        { "name": "sovbom:data-location", "value": "n/a" },
+        { "name": "sovbom:data-location-backup", "value": "n/a" },
+        { "name": "sovbom:key-management", "value": "n/a" },
+        { "name": "sovbom:portability-available", "value": "n/a" },
+        { "name": "sovbom:portability-channel", "value": "n/a" },
+        { "name": "sovbom:portability-format-open", "value": "n/a" },
+        { "name": "sovbom:portability-format-name", "value": "n/a" },
+        { "name": "sovbom:exit-tested", "value": "n/a" },
+        { "name": "sovbom:exit-notice-days", "value": "30" },
+        { "name": "sovbom:iam-standard", "value": "n/a" },
+        { "name": "sovbom:evidence-type", "value": "Vertragliche Zusicherung" },
+        { "name": "sovbom:evidence-ref", "value": "Colocation framework contract (example)" }
+      ]
+    }
+  ],
+  "dependencies": [
+    { "ref": "comp-1", "dependsOn": [] },
+    { "ref": "comp-1-1", "dependsOn": ["comp-1"] },
+    { "ref": "comp-1-1-1", "dependsOn": ["comp-1-1"] },
+    { "ref": "comp-1-1-2", "dependsOn": ["comp-1-1"] },
+    { "ref": "comp-1-2", "dependsOn": ["comp-1"] },
+    { "ref": "comp-2", "dependsOn": [] }
+  ],
+  "x-sovbom": {
+    "schemaVersion": "0.4",
+    "sourceFramework": "EU CSF v1.2.1 (Oct 2025)",
+    "vendors": [
+      {"bom-ref": "acme-colo", "name": "ACME Colo GmbH", "hq-jurisdiction": "AT", "ultimate-parent": "ACME Holding AG (AT)", "applicable-statutes": ["AT-Recht", "DSGVO"], "eu-presence": {"present": true, "entity": "AT"}, "soc-location": "AT", "support-jurisdiction": "AT", "admin-noneu-blocked": "Ja", "certifications": ["ISO 27001"], "customer-log-access": "Ja (vertraglich)", "ai-customer-data-training": "Nein", "sub-supplier-disclosure": "Teilweise", "audit-rights": "Ja (vertraglich)"},
+      {"bom-ref": "ecme-hw", "name": "ECME Hardware Inc.", "hq-jurisdiction": "US", "ultimate-parent": "ECME Hardware Inc. (US)", "applicable-statutes": ["n/a (kein Datenzugang nach Kauf)"], "eu-presence": {"present": true, "entity": "ECME Hardware GmbH (AT)"}, "soc-location": "n/a", "support-jurisdiction": "AT", "admin-noneu-blocked": "n/a", "certifications": ["ISO 9001"], "customer-log-access": "n/a", "ai-customer-data-training": "Nein", "sub-supplier-disclosure": "Nein", "audit-rights": "Nein"},
+      {"bom-ref": "ecme-storage", "name": "ECME Storage Inc.", "hq-jurisdiction": "US", "ultimate-parent": "ECME Storage Inc. (US)", "applicable-statutes": ["US CLOUD Act", "FISA"], "eu-presence": {"present": true, "entity": "ECME Storage B.V. (NL)"}, "soc-location": "global", "support-jurisdiction": "non-EU", "admin-noneu-blocked": "Nein", "certifications": ["ISO 27001"], "customer-log-access": "Eingeschränkt", "ai-customer-data-training": "Unbekannt", "sub-supplier-disclosure": "Nein", "audit-rights": "Ja (Bericht auf Anfrage)"},
+      {"bom-ref": "ecme-virt", "name": "ECME Virtualization Inc.", "hq-jurisdiction": "US", "ultimate-parent": "ECME Holdings Inc. (US)", "applicable-statutes": ["US CLOUD Act", "FISA"], "eu-presence": {"present": true, "entity": "ECME Virtualization GmbH (DE)"}, "soc-location": "US", "support-jurisdiction": "non-EU", "admin-noneu-blocked": "Nein", "certifications": ["ISO 27001", "SOC 2 Type II"], "customer-log-access": "Ja (bedingt)", "ai-customer-data-training": "Nein (vertraglich)", "sub-supplier-disclosure": "Teilweise", "audit-rights": "Eingeschränkt"},
+      {"bom-ref": "acme-netz", "name": "ACME Netz GmbH", "hq-jurisdiction": "AT", "ultimate-parent": "ACME Netz Holding (AT/EU)", "applicable-statutes": ["AT-Recht", "DSGVO"], "eu-presence": {"present": true, "entity": "AT"}, "soc-location": "AT", "support-jurisdiction": "AT", "admin-noneu-blocked": "Ja", "certifications": ["ISO 27001"], "customer-log-access": "Ja (vertraglich)", "ai-customer-data-training": "Nein", "sub-supplier-disclosure": "Ja (vollständig)", "audit-rights": "Ja"}
+    ]
+  },
+  "definitions": {
+    "standards": [
+      {
+        "bom-ref": "eu-csf-1.2.1",
+        "name": "EU Cloud Sovereignty Framework (CSF)",
+        "version": "1.2.1",
+        "owner": "European Commission",
+        "requirements": [
+          {
+            "bom-ref": "sov-2",
+            "identifier": "SOV-2",
+            "title": "Legal Control",
+            "text": "EU law must be enforceable."
+          },
+          {
+            "bom-ref": "sov-5",
+            "identifier": "SOV-5",
+            "title": "Supply Chain Transparency",
+            "text": "Disclosure of sub-suppliers and audit rights."
+          }
+        ]
+      }
+    ]
+  },
+  "compositions": [
+    { "bom-ref": "composition-1", "aggregate": "incomplete", "assemblies": ["comp-1", "comp-1-1", "comp-1-1-1", "comp-1-1-2", "comp-1-2", "comp-2"] }
+  ]
+}

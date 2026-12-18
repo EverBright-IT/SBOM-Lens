@@ -6,6 +6,7 @@ import type {
   ElementId,
   LoadedDocument,
   NodeTarget,
+  SearchFacets,
   VexDocument,
   VexFinding,
   WorkspaceState,
@@ -63,7 +64,7 @@ interface AppState {
   refFetch: { done: number; total: number } | null;
   failures: IngestFailure[];
 
-  view: 'explore' | 'map' | 'inventory' | 'licenses' | 'conflicts' | 'diff';
+  view: 'explore' | 'map' | 'inventory' | 'licenses' | 'suppliers' | 'conflicts' | 'diff';
   selection: Selection | null;
   expanded: ReadonlySet<string>;
   detailTab: 'overview' | 'source';
@@ -78,6 +79,8 @@ interface AppState {
   facetLicenses: ReadonlySet<string> | null;
   /** Licence identifiers (Licenses view drill-down): a package matches when either licence field names one. */
   facetLicenseIds: ReadonlySet<string> | null;
+  /** Suppliers or originators as the supplier list groups them (Suppliers view drill-down); '' is none stated. */
+  facetSuppliers: SearchFacets['suppliers'];
   /** When set, the Inventory shows only this package subtree. */
   inventoryScope: InventoryScope | null;
 
@@ -143,6 +146,8 @@ interface AppState {
     toggleFacetLicenseId(id: string): void;
     /** Replace the identifier facet wholesale (null clears). */
     setFacetLicenseIds(ids: ReadonlySet<string> | null): void;
+    /** Replace the supplier facet wholesale (null clears); the Suppliers view drills down with it. */
+    setFacetSuppliers(suppliers: SearchFacets['suppliers']): void;
     clearFacets(): void;
 
     parsingBegin(count: number): void;
@@ -253,6 +258,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   facetPurposes: null,
   facetLicenses: null,
   facetLicenseIds: null,
+  facetSuppliers: null,
   inventoryScope: null,
 
   diffA: null,
@@ -376,6 +382,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         facetPurposes: null,
         facetLicenses: null,
         facetLicenseIds: null,
+        facetSuppliers: null,
         inventoryScope: null,
         diffA: null,
         diffB: null,
@@ -459,8 +466,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     setFacetLicenseIds(ids) {
       set({ facetLicenseIds: ids && ids.size > 0 ? ids : null });
     },
+    setFacetSuppliers(suppliers) {
+      set({ facetSuppliers: suppliers && suppliers.names.size > 0 ? suppliers : null });
+    },
     clearFacets() {
-      set({ facetDocs: null, facetKinds: null, facetPurposes: null, facetLicenses: null, facetLicenseIds: null });
+      set({
+        facetDocs: null,
+        facetKinds: null,
+        facetPurposes: null,
+        facetLicenses: null,
+        facetLicenseIds: null,
+        facetSuppliers: null,
+      });
     },
 
     parsingBegin(count) {

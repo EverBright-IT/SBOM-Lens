@@ -153,7 +153,7 @@ export function VerifyView() {
         <p className="-mt-2 mb-4 text-xs text-red-600 dark:text-red-400">{exportError}</p>
       )}
 
-      <Section title="Integrity — blob digests">
+      <Section title="Integrity (blob digests)">
         {bundle.digestsDeferred && (
           <div className="mb-2 flex items-center gap-2 rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-sm dark:border-amber-800 dark:bg-amber-950">
             <span className="text-amber-800 dark:text-amber-300">
@@ -209,7 +209,7 @@ export function VerifyView() {
                   onClick={() => findArtifact(m.cvId, m.artifact)}
                   className="font-mono text-xs text-red-700 hover:underline dark:text-red-400"
                 >
-                  {m.cvId}: {m.artifact} →
+                  {m.cvId}: {m.artifact}
                 </button>
               </li>
             ))}

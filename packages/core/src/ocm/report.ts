@@ -251,12 +251,12 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
     push();
     for (const { cv, artifact } of gaps) {
       push(
-        `- ${inline(cv.id)}: resource \`${inline(artifact.name)}\` (${inline(artifact.type ?? 'untyped')}) is ${artifact.transport}${artifact.access?.type ? ` via \`${inline(artifact.access.type)}\`` : ''}${artifact.location ? ` — ${inline(artifact.location)}` : ''}`,
+        `- ${inline(cv.id)}: resource \`${inline(artifact.name)}\` (${inline(artifact.type ?? 'untyped')}) is ${artifact.transport}${artifact.access?.type ? ` via \`${inline(artifact.access.type)}\`` : ''}${artifact.location ? ` (${inline(artifact.location)})` : ''}`,
       );
     }
     for (const cv of bundle.componentVersions) {
       for (const ref of cv.references) {
-        if (!ref.target) push(`- ${inline(cv.id)}: reference \`${inline(ref.name)}\` → ${inline(`${ref.componentName}@${ref.version}`)} is not in this bundle`);
+        if (!ref.target) push(`- ${inline(cv.id)}: reference \`${inline(ref.name)}\` (${inline(`${ref.componentName}@${ref.version}`)}) is not in this bundle`);
       }
     }
   }
@@ -274,9 +274,9 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
   } else if (verdict === 'match') {
     push(`All ${digests.match} declared digest(s) match the delivered bytes.`);
   } else if (verdict === 'incomplete') {
-    push(`**NOT ALL CHECKED** — ${digests.match} of ${digests.match + digests.unchecked + digests.pending} declared digest(s) match the delivered bytes; the rest is not confirmed.${digests.unchecked > 0 ? ` ${digests.unchecked} digest(s) are declared but not checkable (unsupported algorithm or normalisation).` : ''}`);
+    push(`**NOT ALL CHECKED**: ${digests.match} of ${digests.match + digests.unchecked + digests.pending} declared digest(s) match the delivered bytes; the rest is not confirmed.${digests.unchecked > 0 ? ` ${digests.unchecked} digest(s) are declared but not checkable (unsupported algorithm or normalisation).` : ''}`);
   } else {
-    push(`**${digests.mismatch.length} MISMATCH(ES)** — the delivered bytes do not match the descriptor:`);
+    push(`**${digests.mismatch.length} MISMATCH(ES)**. The delivered bytes do not match the descriptor:`);
     push();
     for (const m of digests.mismatch) push(`- ${inline(m.cvId)}: \`${inline(m.artifact)}\``);
   }

@@ -115,6 +115,28 @@ describe('inventory', () => {
     expect(JSON.parse(inventoryToJson(plain))[0]).not.toHaveProperty('occurrences');
   });
 
+  it('carries origin statements and a property count only when a row states them', () => {
+    const origin = loadedFromText('origin.cdx.json', loadFixture('cdx/origin.cdx.json'));
+    const rows = inventoryRows(addDocument(emptyWorkspace, origin).workspace, '', emptyFacets);
+    const lines = inventoryToCsv(rows).split('\r\n');
+    expect(lines[0]).toBe('name,version,license,supplier,purpose,purl,spdxId,kind,document,supplier_country,originator,originator_country,properties');
+    expect(lines.find((line) => line.startsWith('acme-ui-kit,'))).toMatch(/,ACME Corp,.*,Germany,,,$/);
+    expect(lines.find((line) => line.startsWith('pdf-render,'))).toMatch(/,,ECME Labs AG \(oss@ecme-labs\.example\),CH,$/);
+    expect(lines.find((line) => line.startsWith('ecme-auth,'))).toMatch(/,AT,,,3$/);
+    const json = JSON.parse(inventoryToJson(rows)) as Record<string, unknown>[];
+    expect(json.find((row) => row.name === 'acme-portal')).toMatchObject({ supplier: 'ACME Corp', supplierCountry: 'DE' });
+    expect(json.find((row) => row.name === 'pdf-render')).toMatchObject({ originator: 'ECME Labs AG (oss@ecme-labs.example)', originatorCountry: 'CH' });
+    expect(json.find((row) => row.name === 'ecme-auth')!.properties).toHaveLength(3);
+    expect(json.find((row) => row.name === 'legacy-shim')).not.toHaveProperty('supplierCountry');
+
+    const hostile = loadedFromText(
+      'h.cdx.json',
+      JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', components: [{ type: 'library', name: 'x', supplier: { name: 'S', address: { country: '=1+1' } } }] }),
+    );
+    const hostileRow = inventoryToCsv(inventoryRows(addDocument(emptyWorkspace, hostile).workspace, '', emptyFacets)).split('\r\n')[1];
+    expect(hostileRow).toContain(",'=1+1,");
+  });
+
   it('carries the value of key material in no export', () => {
     // relatedCryptoMaterialProperties.value may be a private key; the reader copies it into no field.
     const secret = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC';
@@ -210,7 +232,7 @@ describe('cascade diff', () => {
 
     const markdown = diffToMarkdown(diff, 'release-1', 'release-2');
     expect(markdown).toContain('### Added (1)');
-    expect(markdown).toContain('- **foo** 1.0.0 → 1.1.0');
+    expect(markdown).toContain('- **foo** 1.0.0 to 1.1.0');
   });
 
   const checksumDoc = (name: string, packages: [name: string, version: string, sha: string][]) => {

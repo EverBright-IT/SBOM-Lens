@@ -14,6 +14,7 @@ const PLACEHOLDERS = {
   map: 'Highlight documents in the map...',
   inventory: 'Filter the inventory by name, purl or CPE...',
   licenses: 'Filter licence identifiers...',
+  suppliers: 'Filter suppliers by name or country...',
   conflicts: 'Search packages across all documents...',
   diff: 'Search packages across all documents...',
 } as const;

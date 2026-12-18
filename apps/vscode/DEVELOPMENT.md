@@ -8,7 +8,7 @@ keep build/publish details out of it.
 
 ```sh
 npm install                                # repo root
-npm run build:vscode -w @sbomlens/web      # webview bundle → apps/web/dist-vscode
+npm run build:vscode -w @sbomlens/web      # webview bundle into apps/web/dist-vscode
 npm run compile -w sbomlens                # extension bundle + media copy
 ```
 
@@ -16,11 +16,11 @@ Then open the repo in VS Code and press **F5** ("Run SBOM Lens extension").
 
 ### Manual F5 checklist
 
-- [ ] Open a multi-MB `.spdx` file via "Reopen editor with... → SBOM Lens" -
-      parses off-thread (UI stays responsive), tree renders.
+- [ ] Open a multi-MB `.spdx` file via "Reopen editor with...", then pick
+      "SBOM Lens": it parses off-thread (UI stays responsive), tree renders.
 - [ ] Drop several files of a cascade into the panel: references resolve,
       document map fills in.
-- [ ] Multi-select two cascade files → "Open with SBOM Lens": ONE shared
+- [ ] Multi-select two cascade files, then "Open with SBOM Lens": ONE shared
       panel with both documents linked.
 - [ ] A file named exactly `bom.json` (and `bom.xml`): offered in "Reopen
       editor with...", has the explorer menu entry, and is found by the
@@ -29,7 +29,7 @@ Then open the repo in VS Code and press **F5** ("Run SBOM Lens extension").
       with SBOM Lens" from the command palette, and it opens in the viewer.
       With no editor open the command is not offered; with a non-file tab
       active it shows a hint instead of doing nothing.
-- [ ] Right-click a folder → "Open folder with SBOM Lens": only that
+- [ ] Right-click a folder, then "Open folder with SBOM Lens": only that
       folder's SBOMs load; re-running replaces the shared panel's content.
       Run it three times on different folders: the panel shows the last
       folder's documents only, each once, and an export opens one dialog.
@@ -37,7 +37,7 @@ Then open the repo in VS Code and press **F5** ("Run SBOM Lens extension").
       notification, >50 MB files skipped with a warning.
 - [ ] From URL with a token: token survives a window reload
       (`context.secrets`), fetch works against a CORS-less server.
-- [ ] Inventory → Export CSV: native save dialog, file lands on disk.
+- [ ] Inventory > Export CSV: native save dialog, file lands on disk.
 - [ ] Field info icon links open the SPDX spec in the external browser.
 - [ ] A `.sbomlens/profile.json` in the workspace shows up in the Quality
       section's profile dropdown of every panel.
@@ -77,7 +77,7 @@ pre-launch task runs `npm run build:vscode -w @sbomlens/ocm-lens` and
 ## Packaging
 
 ```sh
-npm run package -w sbomlens                # → sbomlens.vsix (repo root)
+npm run package -w sbomlens                # writes sbomlens.vsix (repo root)
 ```
 
 The vsix ships zero runtime dependencies (`vsce --no-dependencies`; the
@@ -117,7 +117,7 @@ One-time setup:
    `ovsx` reads it from the environment as `OVSX_PAT`, so it never reaches a
    command line or a job log.
 4. **Protect the release tags** so the protected variable actually reaches the
-   publish job: *Settings → Repository → Protected tags* → protect `v*` AND
+   publish job: *Settings > Repository > Protected tags*, protect `v*` AND
    `ocm-lens-v*` (OCM Lens 2.x has its own tag namespace). A
    protected variable is passed *only* to pipelines on protected branches or
    protected tags; without this the job sees an empty token and stops with
@@ -145,15 +145,15 @@ version even when it is a pre-release: its listing and version badge show
 2. Publish. Two ways, and the second is not a consolation prize: for a fresh
    Microsoft account it is often the only one that works at all.
 
-   - **Web upload**: *New extension → Visual Studio Code* in the manage
+   - **Web upload**: *New extension > Visual Studio Code* in the manage
      portal, hand it `sbomlens.vsix` / `ocmlens.vsix`; for an extension that
-     is already listed, use its *... → Update* instead. No token anywhere.
+     is already listed, use its *... > Update* instead. No token anywhere.
    - **CI**: the manual `publish-vsce-sbomlens` / `publish-vsce-ocmlens` jobs
      on a tag. They need `VSCE_TOKEN` as a masked, protected variable: an
-     Azure DevOps **Personal Access Token** from <https://dev.azure.com> →
-     User settings → Personal access tokens, Organization = *All accessible
-     organizations*, Scope = **Marketplace → Manage** (`Show all scopes`
-     first, or Marketplace is not offered).
+     Azure DevOps **Personal Access Token** from <https://dev.azure.com>
+     (*User settings > Personal access tokens*), Organization = *All
+     accessible organizations*, Scope = **Marketplace > Manage**
+     (`Show all scopes` first, or Marketplace is not offered).
 
    The PAT is not always obtainable, and the failure is structural rather
    than a mistake to debug: a PAT needs an Azure DevOps organization, and

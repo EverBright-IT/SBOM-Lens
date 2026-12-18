@@ -280,14 +280,14 @@ function platform(webstackSha) {
     'DocumentName: acme-platform',
     'DocumentNamespace: https://example.org/spdxdocs/acme-platform-1.0',
     '# Release-level SBOM. Component SBOMs are linked as external documents',
-    '# and resolved by checksum — note the version drift in the DocumentRef',
+    '# and resolved by checksum. Note the version drift in the DocumentRef',
     '# name (2.2) vs the actual file (2.1): only the hash is trusted.',
     `ExternalDocumentRef: DocumentRef-WEBSTACK-2.2 https://registry.example.org/acme/webstack/2.1/acme-webstack-2.1.spdx.json SHA1:${webstackSha}`,
     'ExternalDocumentRef: DocumentRef-RELEASE-NOTES https://example.org/acme/platform/1.0/release-notes.pdf SHA1:aa0000000000000000000000000000000000aa00',
     'Creator: Organization: ACME Corp',
     'Creator: Tool: acme-sbom-composer-1.1',
     'Created: 2026-06-01T10:00:00Z',
-    'DocumentComment: <text>Demo cascade for SBOM Lens. Synthetic data — any resemblance to real packages is incidental.</text>',
+    'DocumentComment: <text>Demo cascade for SBOM Lens. Synthetic data. Any resemblance to real packages is incidental.</text>',
     '',
     'PackageName: ACME Platform',
     'SPDXID: SPDXRef-Package-platform',
@@ -387,14 +387,16 @@ mkdirSync(new URL('ocm/', outDir), { recursive: true });
 writeFileSync(new URL('ocm/acme-delivery.ctf.tar', outDir), ctf);
 console.log(`ocm/acme-delivery.ctf.tar  (${ctf.length} bytes, copied from core fixtures)`);
 
-// --- CBOM demo: two core fixtures double as examples -------------------------
+// --- CBOM and origin demos: core fixtures double as examples -----------------
 // A source scanner's CycloneDX 1.6 output (classes read from OID and name,
-// occurrences in the code) and a 1.7 inventory with a certificate, a key and
-// TLS cipher suites. Bytes are owned by packages/core and only copied here.
+// occurrences in the code), a 1.7 inventory with a certificate, a key and
+// TLS cipher suites, and a 1.6 BOM whose suppliers state an address country.
+// Bytes are owned by packages/core and only copied here.
 mkdirSync(new URL('cdx/', outDir), { recursive: true });
 for (const [fixture, example] of [
   ['cbomkit-style.cbom.json', 'acme-payments.cbom.json'],
   ['crypto.cdx.json', 'acme-vpn.cbom.json'],
+  ['origin.cdx.json', 'acme-portal.cdx.json'],
 ]) {
   const bytes = readFileSync(new URL(`../../../packages/core/fixtures/cdx/${fixture}`, import.meta.url));
   writeFileSync(new URL(`cdx/${example}`, outDir), bytes);

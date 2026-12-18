@@ -174,7 +174,7 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 /** Human-readable summary, e.g. for release notes. */
 export function diffToMarkdown(diff: CascadeDiff, aName: string, bName: string): string {
   const lines = [
-    `## SBOM diff: ${aName} → ${bName}`,
+    `## SBOM diff: ${aName} to ${bName}`,
     '',
     `${diff.added.length} added · ${diff.removed.length} removed · ${diff.changed.length} changed · ${diff.unchanged} unchanged`,
     '',
@@ -190,7 +190,7 @@ export function diffToMarkdown(diff: CascadeDiff, aName: string, bName: string):
   if (diff.changed.length > 0) {
     lines.push(`### Changed (${diff.changed.length})`, '');
     for (const change of diff.changed) {
-      const versionPart = `${change.a.versions.join(' / ')} → ${change.b.versions.join(' / ')}`;
+      const versionPart = `${change.a.versions.join(' / ')} to ${change.b.versions.join(' / ')}`;
       const digestOnly = !change.reasons.includes('version');
       lines.push(
         digestOnly

@@ -216,7 +216,7 @@ export function parseOpenVex(fileName: string, raw: unknown): VexDocument {
         diag(
           'warning',
           'VEX_UNKNOWN_STATUS',
-          `Statement ${index + 1} (${vulnerability}): unknown status "${status}" — skipped.`,
+          `Statement ${index + 1} (${vulnerability}): unknown status "${status}", skipped.`,
         ),
       );
       return;
@@ -228,7 +228,7 @@ export function parseOpenVex(fileName: string, raw: unknown): VexDocument {
         diag(
           'info',
           'VEX_STATEMENT_UNMATCHABLE',
-          `Statement ${index + 1} (${vulnerability}) names no products — nothing to match.`,
+          `Statement ${index + 1} (${vulnerability}) names no products, nothing to match.`,
         ),
       );
       return;

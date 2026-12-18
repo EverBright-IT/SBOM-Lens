@@ -111,6 +111,21 @@ const ACTUAL_MAX = 120;
 export const PATTERN_WORK_MAX = 200_000_000;
 const PATTERN_WORK_NOTE = 'not evaluated: the pattern work limit of one report was reached';
 const COMPLETENESS_UNREAD_NOTE = 'not evaluated: the compositions could not be read in full';
+const PROPERTIES_UNREAD_NOTE = 'not evaluated: the properties of a component in scope were not read in full';
+/**
+ * Package fields read from CycloneDX properties (directly, or as the
+ * fallback for a field CycloneDX has no place for). On a component whose
+ * property list was cut, "not stated" could be "stated past the bound".
+ */
+const PROPERTY_FIELDS: ReadonlySet<PackageField> = new Set<PackageField>([
+  'properties',
+  'fileName',
+  'supportLevel',
+  'validUntil',
+  'executableProperty',
+  'archiveProperty',
+  'structuredProperty',
+]);
 
 /**
  * `ws` is unused by v1 checks but stays in the signature for future
@@ -239,7 +254,11 @@ export function evaluateProfile(
             coverage: { satisfied: 0, total, percent: 0, threshold: check.threshold },
           };
         }
+        const readsProperties = PROPERTY_FIELDS.has(check.field);
         let satisfied = 0;
+        // Components whose property list was cut and whose kept properties
+        // do not answer the check: they may state it past the bound.
+        let undecided = 0;
         for (const element of scope) {
           const value =
             check.field === 'checksum' && check.algorithms
@@ -254,9 +273,23 @@ export function evaluateProfile(
             licenseIdsSatisfied(value, check.licenseIds, check.allowDeprecated, dialect)
           ) {
             satisfied++;
+          } else if (readsProperties && element.propertiesStated !== undefined) {
+            undecided++;
           }
         }
         const total = scope.length + (primary?.unresolved ?? 0);
+        // A bound never turns "states it" into "does not".
+        if (undecided > 0) {
+          return {
+            id,
+            label,
+            kind: 'coverage',
+            pass: false,
+            actual: PROPERTIES_UNREAD_NOTE,
+            ...subjectFields,
+            coverage: { satisfied: 0, total, percent: 0, threshold: check.threshold },
+          };
+        }
         // Nothing in scope passes a gate by construction, except for the
         // primary component: a check on it never passes without one.
         const percent = total === 0 ? (primary ? 0 : 100) : Math.round((satisfied / total) * 100);

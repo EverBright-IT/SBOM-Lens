@@ -130,7 +130,7 @@ describe('a blob swapped after signing', () => {
     const digests = digestSummary(bundle!);
     expect(digests).toMatchObject({ match: 1, mismatch: [], pending: 1 });
     expect(digestVerdict(digests)).toBe('incomplete');
-    expect(report(bundle!)).toContain('**NOT ALL CHECKED** — 1 of 2 declared digest(s) match');
+    expect(report(bundle!)).toContain('**NOT ALL CHECKED**: 1 of 2 declared digest(s) match');
     expect(report(bundle!)).not.toContain('All 1 declared digest(s) match');
   });
 
@@ -139,7 +139,7 @@ describe('a blob swapped after signing', () => {
     const digests = digestSummary(bundle!);
     expect(digests).toMatchObject({ match: 1, mismatch: [], unchecked: 1 });
     expect(digestVerdict(digests)).toBe('incomplete');
-    expect(report(bundle!)).toContain('**NOT ALL CHECKED** — 1 of 2 declared digest(s) match');
+    expect(report(bundle!)).toContain('**NOT ALL CHECKED**: 1 of 2 declared digest(s) match');
     expect(report(bundle!)).not.toContain('All 1 declared digest(s) match');
   });
 });

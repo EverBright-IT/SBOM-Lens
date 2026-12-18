@@ -162,7 +162,12 @@ the earlier fields could not express:
   separately; `license` remains "concluded, else declared"), and
   `properties` (CycloneDX `properties[]` rendered as `name=value` lines so
   a `pattern` can target one property; the value is multi-line and patterns
-  run without flags, so anchor a name with `(^|\n)`).
+  run without flags, so anchor a name with `(^|\n)`). The reader keeps at
+  most 1,024 properties per component (see [origin.md](origin.md)); a check
+  on a field read from properties (`properties`, `fileName`, `supportLevel`,
+  `validUntil` and the three BSI properties) reads "not evaluated" while a
+  component in scope lost some, rather than counting it as not stating
+  the value.
 - **Document fields** `sbomType` (SPDX 3 sbomType or the first CycloneDX
   lifecycle phase; absent in SPDX 2.x), `describes` (a primary component
   is declared: only an id that is an element of the document counts, a
@@ -388,9 +393,9 @@ match), ids unique, `algorithms` ≤ 8 entries.
 
 ## Importing a profile
 
-- **Drop it into the window** (or *Open → Compliance profile...*). Detection is
-  content-based (the `schema` field), not by file name. Imported profiles
-  persist in the browser/editor and auto-activate.
+- **Drop it into the window** (or pick *Compliance profile...* in the Open
+  menu). Detection is content-based (the `schema` field), not by file name.
+  Imported profiles persist in the browser/editor and auto-activate.
 - **Deployment catalog**: `sbomlens.catalog.json` may list profiles the
   instance rolls out to everyone (never auto-activated):
 

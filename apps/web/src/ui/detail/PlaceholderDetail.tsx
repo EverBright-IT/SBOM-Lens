@@ -127,7 +127,7 @@ export function PlaceholderDetail({ ws, target }: { ws: WorkspaceState; target: 
       <Section title="Resolve it">
         {HAS_DELIVERIES && ref?.uri.startsWith('ocm://') && (
           <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
-            This is an OCM component reference — load the delivery (CTF/component archive)
+            This is an OCM component reference. Load the delivery (CTF/component archive)
             or the referenced component descriptor to resolve it.
           </p>
         )}
@@ -175,7 +175,7 @@ export function PlaceholderDetail({ ws, target }: { ws: WorkspaceState; target: 
                 className="mt-1 block text-amber-900 underline dark:text-amber-100"
                 onClick={() => actions.openUrlDialog(ref.uri)}
               >
-                Retry with an access token…
+                Retry with an access token...
               </button>
             )}
           </div>
@@ -318,7 +318,7 @@ function IncomingRefRelationships({
     return (
       <Section title="Relationships">
         <p className="text-xs text-slate-400">
-          No relationship points into this reference — it is informational (a scan report,
+          No relationship points into this reference. It is informational (a scan report,
           attestation, or similar).
         </p>
       </Section>

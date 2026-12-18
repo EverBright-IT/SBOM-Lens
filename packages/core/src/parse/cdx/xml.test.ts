@@ -262,3 +262,16 @@ describe('CycloneDX XML sections that repeat', () => {
     expect(diagnostics.find((d) => d.code === 'CDX_SCHEMA_DUPLICATE_BOM_REF')?.message).toContain('inner-1');
   });
 });
+
+describe('CycloneDX XML services in another namespace', () => {
+  it('reads no nested services block that belongs to another namespace', () => {
+    const xml =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1">' +
+      '<components><component type="library" bom-ref="c1"><name>c1</name></component></components>' +
+      '<services><service bom-ref="s1"><name>s1</name><services xmlns="http://example.org/other"><service bom-ref="x1"><name>x1</name></service></services></service></services>' +
+      '<compositions><composition><aggregate>complete</aggregate><assemblies><assembly ref="x1"/></assemblies></composition></compositions></bom>';
+    const result = parseDocument({ fileName: 'svc.cdx.xml', text: xml, sha1: '8'.repeat(40), byteSize: xml.length });
+    // x1 is no CycloneDX service: a composition that names it names nothing in this BOM.
+    expect(result.diagnostics.find((d) => d.code === 'CDX_SCHEMA_COMPOSITION_DANGLING_REF')?.message).toContain('x1');
+  });
+});

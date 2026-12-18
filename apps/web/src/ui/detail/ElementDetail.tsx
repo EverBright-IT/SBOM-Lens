@@ -14,6 +14,7 @@ import { formatCount } from '../nodeInfo';
 import { CopyButton, FieldRow, Section } from './FieldRow';
 import { CryptoSection } from './CryptoSection';
 import { OcmElementSections } from './OcmSections';
+import { PropertiesSection } from './PropertiesSection';
 import { RelationshipList } from './RelationshipList';
 import { VexElementSection } from './VexSection';
 import { AcceptanceElementSection } from './AcceptanceSection';
@@ -48,7 +49,9 @@ export function ElementDetail({
         <FieldRow label="Version" value={element.version} info={P.versionInfo} />
         <FieldRow label="Purpose" value={element.purpose} info={P.primaryPackagePurpose} />
         <FieldRow label="Supplier" value={element.supplier} info={P.supplier} />
+        <FieldRow label="Supplier country" value={element.supplierCountry} />
         <FieldRow label="Originator" value={element.originator} info={P.originator} />
+        <FieldRow label="Originator country" value={element.originatorCountry} />
         <FieldRow
           label="Download location"
           value={element.downloadLocation}
@@ -143,6 +146,10 @@ export function ElementDetail({
         <OccurrencesSection occurrences={element.occurrences ?? []} stated={element.occurrencesStated} />
       )}
 
+      {(element.properties !== undefined || element.propertiesStated !== undefined) && (
+        <PropertiesSection title="Properties" properties={element.properties ?? []} stated={element.propertiesStated} />
+      )}
+
       {HAS_DELIVERIES && <OcmElementSections element={element} />}
 
       <RelationshipList ws={ws} loaded={loaded} spdxId={element.spdxId} />
@@ -162,7 +169,7 @@ export function ElementDetail({
             ))}
             {containedFiles.length > FILE_LIST_CAP && (
               <p className="pt-1 text-xs text-slate-400">
-                … and {containedFiles.length - FILE_LIST_CAP} more (use search to narrow down)
+                and {containedFiles.length - FILE_LIST_CAP} more (use search to narrow down)
               </p>
             )}
           </div>

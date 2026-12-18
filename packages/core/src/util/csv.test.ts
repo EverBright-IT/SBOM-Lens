@@ -55,6 +55,9 @@ describe('csvCell', () => {
       '@x/y.1e5',
       '@babel/preset-es2015',
       '@aws-sdk/client-s3',
+      '@true/true',
+      '@false/x',
+      '@x/TRUE',
     ]) {
       expect(csvCell(value), value).toBe(`'${value}`);
     }

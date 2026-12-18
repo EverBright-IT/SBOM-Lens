@@ -2,19 +2,19 @@
 
 > **A verifier, not a guess.** An SBOM lists files with checksums. Delivery
 > acceptance recomputes the digests of the files you were actually delivered
-> and compares them, path by path, to the SBOM — so a tampered, corrupt,
+> and compares them, path by path, to the SBOM, so a tampered, corrupt,
 > missing, or unexpected file shows up before you trust the delivery. It is
 > the SPDX-side counterpart to the digest check OCM Lens runs on delivery
 > blobs.
 
 Load an SPDX SBOM that describes **files** with checksums (SPDX `FileName` +
-`FileChecksum`). Then *Open → Check delivery…* and pick the delivered files
-or folder. Everything is hashed **locally, in a worker** — the delivered
-bytes never leave your machine and never reach the UI thread; only the
-digests do.
+`FileChecksum`). Then choose *Check delivery...* in the Open menu and pick the
+delivered files or folder. Everything is hashed **locally, in a worker**: the
+delivered bytes never leave your machine and never reach the UI thread; only
+the digests do.
 
-> **Try it in one click:** *Open → ACME web delivery — acceptance check* in
-> the demo catalog loads a file-level SBOM and a bundled delivery that
+> **Try it in one click:** *ACME web delivery: acceptance check* in the demo
+> catalog of the Open menu loads a file-level SBOM and a bundled delivery that
 > exercises all four verdicts (one match, one tampered, one missing, one
 > extra).
 
@@ -22,17 +22,17 @@ digests do.
 
 Per file, matched by relative path:
 
-- **match** (emerald) — the delivered bytes hash to the checksum the SBOM
+- **match** (emerald): the delivered bytes hash to the checksum the SBOM
   declares.
-- **mismatch** (red) — a file is present but its digest differs: tampered or
-  corrupt. The detail pane shows declared vs. actual. Also a file that
-  several delivered files read as (*ambiguous*, see below).
-- **missing** (amber) — the SBOM describes the file, but it was not
+- **mismatch** (red): a file is present but its digest differs, so it is
+  tampered or corrupt. The detail pane shows declared vs. actual. Also a file
+  that several delivered files read as (*ambiguous*, see below).
+- **missing** (amber): the SBOM describes the file, but it was not
   delivered.
-- **unverifiable** (slate) — the SBOM file has no checksum, or none in an
+- **unverifiable** (slate): the SBOM file has no checksum, or none in an
   algorithm the check could recompute (see limits).
 
-Delivered files the SBOM never mentions are listed as **extra** — the
+Delivered files the SBOM never mentions are listed as **extra**, the
 counterpart to *missing*, and often the more interesting one (a stray
 credential, a leftover build artifact).
 
@@ -44,7 +44,7 @@ mismatches, missing, and extras.
 
 SBOM file names are relative and usually carry a leading `./`; the check
 strips that. When you pick a **folder**, the browser prefixes every path
-with the chosen folder's name — that single shared root segment is stripped
+with the chosen folder's name. That single shared root segment is stripped
 so the paths line up with the SBOM. Files whose paths do not line up show as
 *missing* (SBOM side) and *extra* (delivery side) rather than silently
 matching.

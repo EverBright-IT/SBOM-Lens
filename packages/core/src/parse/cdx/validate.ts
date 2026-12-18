@@ -4,6 +4,7 @@ import { asRecordArray, asString, asStringArray, isRecord } from '../../util/nar
 import { checksumProblem, createLint, createTally, licenseExpressionError } from '../spec-lint';
 import { COMPOSITION_LIMITS } from './compositions';
 import { CDX_MAX_NESTING } from './limits';
+import { XML_UNMAPPED_ELEMENTS } from './xml-unmapped';
 
 /**
  * Spec lint for CycloneDX BOMs, the counterpart to the SPDX and OCM ones. The
@@ -82,6 +83,34 @@ function specAtLeast(specVersion: string | undefined, major: number, minor: numb
   return Number(a) > major || (Number(a) === major && Number(b) >= minor);
 }
 
+/**
+ * The top-level keys of a CycloneDX BOM: the union of the 1.6 and 1.7 JSON
+ * schemas (earlier versions define a subset). Both declare the root with
+ * `additionalProperties: false`, so a validator that follows the schema
+ * rejects a BOM carrying any other key.
+ */
+const ROOT_KEYS = new Set([
+  '$schema',
+  'bomFormat',
+  'specVersion',
+  'serialNumber',
+  'version',
+  'metadata',
+  'components',
+  'services',
+  'externalReferences',
+  'dependencies',
+  'compositions',
+  'vulnerabilities',
+  'annotations',
+  'formulation',
+  'declarations',
+  'definitions',
+  'citations',
+  'properties',
+  'signature',
+]);
+
 /** licenseAcknowledgementEnumeration, CycloneDX 1.6. */
 const ACKNOWLEDGEMENTS = new Set(['declared', 'concluded']);
 
@@ -117,6 +146,16 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     warn('CDX_SCHEMA_BAD_SERIAL_NUMBER', `serialNumber "${serialNumber}" is not a urn:uuid: URN.`);
   }
 
+  // A key the schema does not define at the top level (an x- extension
+  // block, a typo): the BOM loads, the key's content is read into nothing.
+  const unknownRootKey = createTally();
+  for (const key of Object.keys(root)) {
+    if (!ROOT_KEYS.has(key)) unknownRootKey.add(key.length > 64 ? `${key.slice(0, 64)}...` : key);
+  }
+  // XML elements of the BOM's namespace named like a key only JSON has.
+  const unmappedXml = (root as Record<PropertyKey, unknown>)[XML_UNMAPPED_ELEMENTS];
+  if (Array.isArray(unmappedXml)) for (const name of unmappedXml) if (typeof name === 'string') unknownRootKey.add(name);
+
   // version counts the revisions of one serialNumber; it is a positive integer.
   const version = root.version;
   if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version) || version < 1)) {
@@ -138,6 +177,31 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
   const deprecationApplies = specAtLeast(specVersion, 1, 7);
   const nonstandardShape = createTally();
   const occurrenceWithoutLocation = createTally();
+  const badProperty = createTally();
+
+  // properties[]: the schema requires a name and types the value as a
+  // string. The reader skips an entry it cannot list; the lint names it.
+  const visitProperties = (owner: string, value: unknown) => {
+    if (value === undefined) return;
+    if (!Array.isArray(value)) {
+      badProperty.add(`${owner}: not a list`);
+      return;
+    }
+    for (const entry of value) {
+      if (!isRecord(entry)) {
+        badProperty.add(`${owner}: an entry that is not an object`);
+        continue;
+      }
+      const name = Object.hasOwn(entry, 'name') ? entry.name : undefined;
+      const propertyValue = Object.hasOwn(entry, 'value') ? entry.value : undefined;
+      if (typeof name !== 'string' || name === '') badProperty.add(`${owner}: no name`);
+      else if (propertyValue !== undefined && typeof propertyValue !== 'string') {
+        badProperty.add(`${owner}: ${name.length > 64 ? `${name.slice(0, 64)}...` : name} has a value that is not a string`);
+      }
+    }
+  };
+  if (isRecord(root.metadata)) visitProperties('metadata', root.metadata.properties);
+  visitProperties('BOM', root.properties);
 
   // TR-03183-2 appendix 8.2 prints the manufacturer as a list and its url
   // as a string (tables 8 and 9); the format has one object and a list. The
@@ -236,6 +300,7 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     if (purl !== undefined && !purl.startsWith('pkg:')) badPurl.add(`${name} (${purl})`);
 
     visitCrypto(name, isRecord(component.cryptoProperties) ? component.cryptoProperties : undefined);
+    visitProperties(name, component.properties);
 
     // evidence.occurrences: location is the one required field of an
     // occurrence; the reader keeps nothing of an entry without it.
@@ -319,6 +384,12 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     });
   }
 
+  lint.warnTally(
+    'CDX_SCHEMA_UNKNOWN_ROOT_KEY',
+    unknownRootKey,
+    (count, list) =>
+      `${count} top-level key(s) that CycloneDX does not define: ${list}. A validator that follows the schema rejects such a BOM. ${count === 1 ? 'Its' : 'Their'} content is not copied into a field or export; the Source tab shows the file as written.`,
+  );
   lint.warnTally('CDX_SCHEMA_BAD_COMPONENT_TYPE', badType, (count, list) => `${count} component(s) with a type outside the CycloneDX vocabulary: ${list}.`);
   lint.warnTally('CDX_SCHEMA_DUPLICATE_BOM_REF', duplicateRef, (count, list) => `${count} bom-ref(s) are used more than once, which makes references ambiguous: ${list}.`);
   lint.warnTally('CDX_SCHEMA_BAD_HASH', badHash, (count, list) => `${count} hash(es) do not match their algorithm: ${list}.`);
@@ -333,6 +404,12 @@ export function validateCdxStructure(root: Record<string, unknown>): Diagnostic[
     'CDX_SCHEMA_OCCURRENCE_NO_LOCATION',
     occurrenceWithoutLocation,
     (count, list) => `${count} component(s) list occurrences without the required location: ${list}.`,
+  );
+  lint.warnTally(
+    'CDX_SCHEMA_BAD_PROPERTY',
+    badProperty,
+    (count, list) =>
+      `${count} property entr${count === 1 ? 'y' : 'ies'} the reader cannot list (without the required name, with a value that is not a string, or a properties value that is not a list): ${list}. ${count === 1 ? 'It is' : 'They are'} not listed.`,
   );
   lint.warnTally(
     'CDX_SCHEMA_COMPOSITION_BAD_AGGREGATE',

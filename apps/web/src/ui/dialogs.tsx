@@ -104,7 +104,7 @@ export function UrlDialog() {
             </select>
           </label>
           <label className="block text-xs text-slate-500 dark:text-slate-400">
-            Token — use a read-only scope; kept in this tab's session only
+            Token (use a read-only scope; kept in this tab's session only)
             <input
               value={token}
               onChange={(e) => setToken(e.target.value)}
@@ -124,7 +124,7 @@ export function UrlDialog() {
 
         <p className="mt-3 text-[11px] leading-relaxed text-slate-400">
           The server must allow cross-origin requests (CORS). If the fetch is blocked, download the
-          file and drop it into the window instead — nothing you load ever leaves your machine.
+          file and drop it into the window instead. Nothing you load ever leaves your machine.
         </p>
 
         <div className="mt-4 flex justify-end gap-2">
@@ -150,9 +150,9 @@ export function UrlDialog() {
 
 const SHORTCUTS: [string, string][] = [
   ['/', 'Focus search'],
-  ['↑ ↓', 'Move selection in the tree / results'],
-  ['→', 'Expand node · first child'],
-  ['←', 'Collapse node · parent'],
+  ['Up / Down', 'Move selection in the tree / results'],
+  ['Right', 'Expand node · first child'],
+  ['Left', 'Collapse node · parent'],
   ['*', 'Expand entire subtree (also: Shift+click a chevron)'],
   ['Enter', 'Toggle node / open search result'],
   ['Esc', 'Clear search, close panels'],

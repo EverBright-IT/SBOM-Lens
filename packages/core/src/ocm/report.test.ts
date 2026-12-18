@@ -79,8 +79,8 @@ describe('acceptanceReport', () => {
 
       ## Transport gaps
 
-      - acme.org/app@1.0.0: resource \`gateway\` (ociImage) is external via \`ociArtifact\` — registry.example.org/acme/gateway:1.0.0
-      - acme.org/app@1.0.0: reference \`elsewhere\` → acme.org/elsewhere@9.9.9 is not in this bundle
+      - acme.org/app@1.0.0: resource \`gateway\` (ociImage) is external via \`ociArtifact\` (registry.example.org/acme/gateway:1.0.0)
+      - acme.org/app@1.0.0: reference \`elsewhere\` (acme.org/elsewhere@9.9.9) is not in this bundle
 
       ## Integrity (blob digests)
 

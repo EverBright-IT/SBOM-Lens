@@ -1,4 +1,5 @@
 import type { XmlElement } from '../xml/tokenizer';
+import { JSON_ONLY_ROOT_KEYS, XML_UNMAPPED_ELEMENTS } from './xml-unmapped';
 
 /**
  * CycloneDX XML → the JSON-shaped object `parseCdxJson` already reads.
@@ -33,6 +34,7 @@ export function bomObjectFromXml(root: XmlElement): Record<string, unknown> | nu
     bom.version = /^\d+$/.test(root.attrs.version) ? Number(root.attrs.version) : root.attrs.version;
   }
 
+  const unmapped: string[] = [];
   for (const child of ownChildren(root)) {
     switch (child.name) {
       case 'metadata':
@@ -60,11 +62,18 @@ export function bomObjectFromXml(root: XmlElement): Record<string, unknown> | nu
         appendSection(bom, 'vulnerabilities', readVulnerabilities(child));
         break;
       default:
-        // Anything else (compositions, vulnerabilities, ...) is converted
+        // A key only JSON has must not replace what the namespace and the
+        // attributes state; the lint names the element instead.
+        if (JSON_ONLY_ROOT_KEYS.has(child.name)) {
+          unmapped.push(child.name);
+          break;
+        }
+        // Anything else (annotations, formulation, ...) is converted
         // generically so it stays visible in the source view.
         setOwn(bom, child.name, generic(child));
     }
   }
+  if (unmapped.length > 0) (bom as Record<PropertyKey, unknown>)[XML_UNMAPPED_ELEMENTS] = unmapped;
   return bom;
 }
 
@@ -147,7 +156,7 @@ function readServices(el: XmlElement): Record<string, unknown>[] {
     .map((service) => {
       // A service may list its nested services in several blocks: they are
       // one list, each block read once. The rest takes the generic form.
-      const isBlock = (c: XmlElement) => c.name === 'services' && (c.prefix ?? '') === (service.prefix ?? '');
+      const isBlock = (c: XmlElement) => c.name === 'services' && isOwnChild(service, c);
       const blocks = service.children.filter(isBlock);
       const rest = generic({ ...service, children: service.children.filter((c) => !isBlock(c)) });
       const value: Record<string, unknown> = isPlainObject(rest) ? rest : {};
@@ -330,9 +339,11 @@ function addEntity(out: Record<string, unknown>, key: 'manufacturer' | 'manufact
 }
 
 /**
- * An organizationalEntity (supplier, manufacturer): `<name>`, repeated
- * `<url>` elements and `<contact>` children with name/email/phone, in the
- * JSON shape, so the mapper reads the contact the TR-03183-2 mapping names.
+ * An organizationalEntity (supplier, manufacturer): `<name>`, the 1.6
+ * `<address>` (a postalAddress), repeated `<url>` elements and `<contact>`
+ * children with name/email/phone, in the JSON shape, so the mapper reads the
+ * contact the TR-03183-2 mapping names and the address country. Every
+ * address field is mapped, so the raw node holds the address as written.
  */
 function readEntity(el: XmlElement): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -341,7 +352,11 @@ function readEntity(el: XmlElement): Record<string, unknown> {
   const contacts: Record<string, unknown>[] = [];
   for (const child of ownChildren(el)) {
     if (child.name === 'name') setIf(out, 'name', child.text);
-    else if (child.name === 'url') {
+    else if (child.name === 'address') {
+      const address = readNamed(child, ['country', 'region', 'locality', 'postOfficeBoxNumber', 'postalCode', 'streetAddress']);
+      setIf(address, 'bom-ref', child.attrs['bom-ref']);
+      out.address = address;
+    } else if (child.name === 'url') {
       if (child.text) urls.push(child.text);
     } else if (child.name === 'contact') contacts.push(readNamed(child, ['name', 'email', 'phone']));
   }
@@ -503,9 +518,24 @@ function generic(el: XmlElement, override?: (child: XmlElement) => unknown): unk
   return out;
 }
 
-/** Children in the BOM's own namespace: foreign-namespace elements (xmldsig etc.) are skipped. */
+/**
+ * Children in the BOM's own namespace: foreign-namespace elements (xmldsig
+ * etc.) are skipped, which the schema allows (xs:any namespace="##other").
+ * A child is in another namespace when its prefix differs, or when it
+ * declares its own prefix (or the default namespace, xmlns="...") anew for a
+ * namespace that is not a CycloneDX one: the unprefixed XML signature .NET
+ * and Java signers write.
+ */
 function ownChildren(el: XmlElement): XmlElement[] {
-  return el.children.filter((c) => (c.prefix ?? '') === (el.prefix ?? ''));
+  return el.children.filter((c) => isOwnChild(el, c));
+}
+
+/** Whether a child stays in its parent's (the BOM's) namespace; see ownChildren. */
+function isOwnChild(parent: XmlElement, child: XmlElement): boolean {
+  if ((child.prefix ?? '') !== (parent.prefix ?? '')) return false;
+  const key = child.prefix ? `xmlns:${child.prefix}` : 'xmlns';
+  const declared = Object.hasOwn(child.attrs, key) ? child.attrs[key] : undefined;
+  return declared === undefined || NAMESPACE.test(declared);
 }
 
 function attrsOf(el: XmlElement): Record<string, string> {

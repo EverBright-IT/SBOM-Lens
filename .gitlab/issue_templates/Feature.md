@@ -5,7 +5,7 @@
 ## Proposal
 
 <!-- What should happen? Keep the "minimal and deliberate" bar in mind
-     (CONTRIBUTING.md) — features have to earn their place. -->
+     (CONTRIBUTING.md): features have to earn their place. -->
 
 ## Alternatives you considered
 

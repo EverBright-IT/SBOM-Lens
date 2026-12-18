@@ -3,10 +3,12 @@ import type {
   Checksum,
   ExternalDocumentRef,
   ExternalRef,
+  PropertyList,
   Relationship,
   SbomDocument,
   SbomElement,
   SpecInfo,
+  StatedOrganization,
   VulnerabilityData,
 } from '../../model/document';
 import type { CryptoElementExt, CryptoRelatedAsset } from '../../model/crypto';
@@ -17,8 +19,10 @@ import { asArray, asRecordArray, asString, asStringArray, isRecord } from '../..
 import type { ParseResult, SourceInput } from '../parser';
 import { ARTIFACTS_PER_ELEMENT, HASH_VALUE_MAX, HASHES_PER_ARTIFACT } from '../artifact-limits';
 import { COMPOSITION_LIMITS, readCompositions } from './compositions';
-import { CDX_MAX_NESTING, CRYPTO_LIST_MAX } from './limits';
+import { CDX_MAX_NESTING, COUNTRY_MAX, CRYPTO_LIST_MAX, ENTITIES_PER_LIST } from './limits';
 import { OCCURRENCE_LIMITS, newOccurrenceBudget, readOccurrences } from './occurrences';
+import type { PropertiesRead } from './properties';
+import { PROPERTY_LIMITS, newPropertyBudget, readProperties } from './properties';
 import { validateCdxStructure } from './validate';
 
 /**
@@ -126,7 +130,24 @@ export function parseCdxJson(
   const artifactsCapped = { hit: false };
   const occurrenceBudget = newOccurrenceBudget();
   const cryptoRead: CryptoReadState = { listsCapped: false, unread: new Map() };
-  const addComponent = (node: Record<string, unknown>, parentSpdxId?: string, depth = 0, derived = false): void => {
+  const countryRead: CountryReadState = { capped: false };
+  const manufacturersRead: ManufacturersReadState = { capped: false };
+  // metadata.supplier is "the organization that supplied the component that
+  // the BOM describes" (bom-1.6.schema.json): the described component's
+  // supplier when it names none of its own. It is not the BOM's creator.
+  const describedSupplier = statedOrganization(own(metadata, 'supplier'), countryRead);
+  // The document's own property lists come first, so a BOM whose components
+  // exhaust the per-document bound still shows them.
+  const propertyBudget = newPropertyBudget();
+  const metadataProperties = propertyList(readProperties(own(metadata, 'properties'), propertyBudget));
+  const bomProperties = propertyList(readProperties(own(root, 'properties'), propertyBudget));
+  const addComponent = (
+    node: Record<string, unknown>,
+    parentSpdxId?: string,
+    depth = 0,
+    derived = false,
+    described = false,
+  ): void => {
     if (depth > CDX_MAX_NESTING) {
       nestingCapped = true;
       return; // a malformed or hostile BOM must not overflow the worker stack
@@ -155,6 +176,16 @@ export function parseCdxJson(
     const type = asString(node.type)?.toLowerCase() ?? '';
     const isFile = type === 'file';
     const occurrences = readOccurrences(node.evidence, occurrenceBudget);
+    // The supplier the component names, else (for the described component
+    // only) metadata.supplier, else the publisher string. A country is read
+    // only from the organization whose name became the supplier; a
+    // publisher is a plain string without one.
+    const supplier = statedOrganization(own(node, 'supplier'), countryRead) ?? (described ? describedSupplier : undefined);
+    // The creator and its countries come from the same organizations: the
+    // first ENTITIES_PER_LIST of a manufacturer list that name one.
+    const makers = namedEntities(own(node, 'manufacturer'), manufacturersRead);
+    const originatorCountry = manufacturerCountries(makers, countryRead);
+    const properties = readProperties(own(node, 'properties'), propertyBudget);
     elements.push({
       id: makeElementId(documentId, spdxId),
       documentId,
@@ -163,7 +194,8 @@ export function parseCdxJson(
       name,
       version: asString(node.version),
       purl: asString(node.purl),
-      supplier: supplierName(node.supplier) ?? asString(node.publisher),
+      supplier: supplier?.name ?? asString(node.publisher),
+      ...(supplier?.country !== undefined ? { supplierCountry: supplier.country } : {}),
       // The entity that created the component: 1.6 manufacturer (with its
       // contact email or url, the TR-03183-2 8.2 form of the component
       // creator), else the authors list (1.6, each with an email when
@@ -171,7 +203,8 @@ export function parseCdxJson(
       // the "producer" the CISA 2026 and G7 elements ask for.
       // TR-03183-2 appendix 8.2 prints the manufacturer as a list (table 9);
       // its entries are joined like the authors are.
-      originator: joined(entitiesWithContact(node.manufacturer)) ?? entityNames(node.authors) ?? asString(node.author),
+      originator: joined(withContacts(makers)) ?? entityNames(node.authors) ?? asString(node.author),
+      ...(originatorCountry !== undefined ? { originatorCountry } : {}),
       copyright: asString(node.copyright),
       licenseDeclared: licenseParts(node.licenses, 'declared'),
       licenseConcluded: licenseParts(node.licenses, 'concluded'),
@@ -180,7 +213,8 @@ export function parseCdxJson(
       checksums: readHashes(node.hashes),
       externalRefs: readExternalRefs(node),
       artifacts: readArtifacts(node, artifactsCapped),
-      properties: readProperties(node.properties),
+      ...(properties.properties ? { properties: properties.properties } : {}),
+      ...(properties.stated !== undefined ? { propertiesStated: properties.stated } : {}),
       ...(occurrences.occurrences ? { occurrences: occurrences.occurrences } : {}),
       ...(occurrences.stated !== undefined ? { occurrencesStated: occurrences.stated } : {}),
       ...(isRecord(node.cryptoProperties) ? { crypto: readCryptoProperties(node.cryptoProperties, cryptoRead) } : {}),
@@ -204,7 +238,7 @@ export function parseCdxJson(
   const describes: string[] = [];
   const subject = isRecord(metadata.component) ? metadata.component : null;
   if (subject) {
-    addComponent(subject);
+    addComponent(subject, undefined, 0, false, true);
     const rootId = elements[0]?.spdxId;
     if (rootId) {
       describes.push(rootId);
@@ -352,6 +386,35 @@ export function parseCdxJson(
       ),
     );
   }
+  if (propertyBudget.capped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_PROPERTIES_CAPPED',
+        `Properties were left out: at most ${PROPERTY_LIMITS.perList.toLocaleString('en-US')} are kept per list (a component, the metadata, the BOM) and ${PROPERTY_LIMITS.perDocument.toLocaleString('en-US')} per document, and a property whose name is longer than ${PROPERTY_LIMITS.nameMax} or whose value is longer than ${PROPERTY_LIMITS.valueMax.toLocaleString('en-US')} characters is not copied into a field or export. A component that lost some says how many it states, and a profile row that reads properties is not evaluated while such a component is in scope. The Source tab shows the file as written.`,
+      ),
+    );
+  }
+  // The BOM's own creators read the manufacturer list too: before its note.
+  const creators = readCreators(metadata, manufacturersRead);
+  if (manufacturersRead.capped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_MANUFACTURERS_CAPPED',
+        `A manufacturer list names more than ${ENTITIES_PER_LIST} organizations: the first ${ENTITIES_PER_LIST} are read as the creator, with their countries, and the rest is not copied into a field or export. The Source tab shows them as written.`,
+      ),
+    );
+  }
+  if (countryRead.capped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_COUNTRY_CAPPED',
+        `Address countries were left out: a value longer than ${COUNTRY_MAX} characters is not copied into a field or export. The Source tab shows them as written.`,
+      ),
+    );
+  }
   if (cryptoRead.listsCapped) {
     diagnostics.push(
       diag(
@@ -453,7 +516,7 @@ export function parseCdxJson(
     name: asString(subject?.name) ?? input.fileName,
     namespace,
     created: asString(metadata.timestamp),
-    creators: readCreators(metadata),
+    creators,
     describes,
     externalDocumentRefs,
     elements,
@@ -465,6 +528,15 @@ export function parseCdxJson(
     // CycloneDX has no sbomType; the first lifecycle phase is the closest
     // statement of "what kind of BOM this is" and is reported as such.
     ...(lifecycles ? { lifecycles, sbomType: lifecycles[0] } : {}),
+    ...(describedSupplier ? { describedSupplier } : {}),
+    ...(metadataProperties || bomProperties
+      ? {
+          documentProperties: {
+            ...(metadataProperties ? { metadata: metadataProperties } : {}),
+            ...(bomProperties ? { bom: bomProperties } : {}),
+          },
+        }
+      : {}),
   };
   return { document, diagnostics };
 }
@@ -571,8 +643,74 @@ function readArtifacts(node: Record<string, unknown>, capped: { hit: boolean }):
   return out.length > 0 ? out : undefined;
 }
 
-function supplierName(value: unknown): string | undefined {
-  return isRecord(value) ? asString(value.name) : undefined;
+/** A key the record itself carries; inherited keys read as absent. */
+function own(record: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+/** A name that names someone: not blank, not NONE or NOASSERTION, also behind "Organization: ". A country belongs only to such a name. */
+function usableName(value: unknown): string | undefined {
+  const name = asString(value)?.trim().replace(/^Organization:\s*/, '').trim();
+  return name && name !== 'NOASSERTION' && name !== 'NONE' ? name : undefined;
+}
+
+/** Whether a manufacturer list named more organizations than are read. */
+interface ManufacturersReadState {
+  capped: boolean;
+}
+
+/** What reading address countries left out. */
+interface CountryReadState {
+  /** A country longer than COUNTRY_MAX. */
+  capped: boolean;
+}
+
+/** A supplier (organizationalEntity) with a name: the name, and its address country when stated. */
+function statedOrganization(value: unknown, state: CountryReadState): StatedOrganization | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = asString(own(value, 'name'));
+  if (!name) return undefined;
+  const country = entityCountry(value, state);
+  return country !== undefined ? { name, country } : { name };
+}
+
+/**
+ * The country an organizationalEntity states in its address (CycloneDX 1.6+
+ * `address.country`: "the country name or the two-letter ISO 3166-1 country
+ * code"), verbatim apart from surrounding whitespace. Read only together with
+ * the entity's name: a country without a named organization says nothing
+ * about whom. Nothing is derived, not from a purl, a registry or a domain.
+ */
+function entityCountry(value: unknown, state: CountryReadState): string | undefined {
+  if (!isRecord(value) || usableName(own(value, 'name')) === undefined) return undefined;
+  const address = own(value, 'address');
+  if (!isRecord(address)) return undefined;
+  const country = own(address, 'country');
+  if (typeof country !== 'string') return undefined;
+  const trimmed = country.trim();
+  if (trimmed === '') return undefined;
+  if (trimmed.length > COUNTRY_MAX) {
+    state.capped = true;
+    return undefined;
+  }
+  return trimmed;
+}
+
+/**
+ * The countries of a manufacturer: one object in the format, a list in
+ * TR-03183-2 appendix 8.2. Distinct values in order, joined like the names
+ * are; which entity stated which country stays in the raw node.
+ */
+function manufacturerCountries(value: unknown, state: CountryReadState): string | undefined {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of Array.isArray(value) ? value : [value]) {
+    const country = entityCountry(entry, state);
+    if (country === undefined || seen.has(country)) continue;
+    seen.add(country);
+    out.push(country);
+  }
+  return joined(out);
 }
 
 /**
@@ -596,12 +734,25 @@ function entityWithContact(value: unknown): string | undefined {
 }
 
 /**
- * The entities of a manufacturer: one object in the format, a list in
- * TR-03183-2 appendix 8.2 (tables 8 and 9), which the lint names.
+ * The entities of a manufacturer that name an organization: one object in
+ * the format, a list in TR-03183-2 appendix 8.2 (tables 8 and 9), which the
+ * lint names. The first ENTITIES_PER_LIST of a list are read.
  */
-function entitiesWithContact(value: unknown): string[] {
-  const entries = Array.isArray(value) ? value : [value];
-  return entries.map(entityWithContact).filter((entity): entity is string => entity !== undefined);
+function namedEntities(value: unknown, state: ManufacturersReadState): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const entry of Array.isArray(value) ? value : [value]) {
+    if (!isRecord(entry) || !asString(entry.name)) continue;
+    if (out.length >= ENTITIES_PER_LIST) {
+      state.capped = true;
+      break;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+function withContacts(entities: readonly Record<string, unknown>[]): string[] {
+  return entities.map(entityWithContact).filter((entity): entity is string => entity !== undefined);
 }
 
 function joined(values: string[]): string | undefined {
@@ -621,15 +772,10 @@ function entityNames(value: unknown): string | undefined {
   return names.length > 0 ? names.join(', ') : undefined;
 }
 
-/** `properties[]` name/value pairs, verbatim; entries without both are dropped. */
-function readProperties(value: unknown): { name: string; value: string }[] | undefined {
-  const out: { name: string; value: string }[] = [];
-  for (const p of asRecordArray(value)) {
-    const name = asString(p.name);
-    const v = typeof p.value === 'string' ? p.value : undefined;
-    if (name && v !== undefined) out.push({ name, value: v });
-  }
-  return out.length > 0 ? out : undefined;
+/** A document-level property list as read; absent when the list states nothing readable. */
+function propertyList(read: PropertiesRead): PropertyList | undefined {
+  if (!read.properties && read.stated === undefined) return undefined;
+  return { entries: read.properties ?? [], ...(read.stated !== undefined ? { stated: read.stated } : {}) };
 }
 
 /** `metadata.lifecycles[].phase` (1.5+), in order. */
@@ -673,7 +819,7 @@ function licenseParts(value: unknown, which: 'declared' | 'concluded'): string |
  * supplier of the component the BOM describes, and TR-03183-2 3.2.9 keeps
  * the supplier apart from the creator as well.
  */
-function readCreators(metadata: Record<string, unknown>): string[] {
+function readCreators(metadata: Record<string, unknown>, manufacturersRead: ManufacturersReadState): string[] {
   const out: string[] = [];
   const tools = isRecord(metadata.tools)
     ? asRecordArray(metadata.tools.components)
@@ -682,8 +828,8 @@ function readCreators(metadata: Record<string, unknown>): string[] {
     const name = asString(t.name);
     if (name) out.push(`Tool: ${name}${asString(t.version) ? `-${asString(t.version)}` : ''}`);
   }
-  const manufacturers = entitiesWithContact(metadata.manufacturer);
-  for (const manufacturer of manufacturers.length > 0 ? manufacturers : entitiesWithContact(metadata.manufacture)) {
+  const manufacturers = withContacts(namedEntities(metadata.manufacturer, manufacturersRead));
+  for (const manufacturer of manufacturers.length > 0 ? manufacturers : withContacts(namedEntities(metadata.manufacture, manufacturersRead))) {
     out.push(`Organization: ${manufacturer}`);
   }
   for (const a of asRecordArray(metadata.authors)) {

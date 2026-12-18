@@ -256,7 +256,7 @@ under `digests.mismatch` and keeps its shape.
 
 `ecme-delivery.ctf.tar` (synthetic vendor "ECME Corp") exhibits every
 verdict the product can give: three aggregation levels
-(platform → observability → base), a diamond (base referenced twice), one
+(platform, observability, base), a diamond (base referenced twice), one
 external `ociArtifact`, a deliberate digest mismatch (`obs-config`), two
 embedded SPDX SBOMs - and `ecme.org/webstack`, signed with the **current
 ocm CLI (v0.13.0, RSASSA-PSS, jsonNormalisation/v4alpha1)** against the

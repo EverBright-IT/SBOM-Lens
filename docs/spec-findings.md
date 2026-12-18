@@ -13,11 +13,11 @@ rather than instead of it.
 The document detail shows two separate rows, because they mean different
 things:
 
-- **Spec findings** — the document violates its own specification. A
+- **Spec findings**: the document violates its own specification. A
   relationship type outside the vocabulary, a digest that cannot be a digest,
   a license expression no tool can parse.
-- **Parser notes** — SBOM Lens had trouble reading something: a skipped
-  malformed entry, an unresolved reference, a capped nesting level.
+- **Parser notes**: SBOM Lens had trouble reading something, such as a
+  skipped malformed entry, an unresolved reference or a capped nesting level.
 
 Both open the diagnostics drawer, pre-filtered to what the row counted. The
 drawer has a "Spec findings only" toggle and tags spec rows, so the two stay
@@ -124,14 +124,30 @@ as such, because a schema validator would reject it.
 required `location`, on any component (`CDX_SCHEMA_OCCURRENCE_NO_LOCATION`).
 The reader keeps nothing of such an entry.
 
+**CycloneDX properties and top-level keys**: a property entry without the
+required `name` (or with an empty one), or with a `value` that is not a
+string, and a `properties` value that is not a list, on a component, in the
+metadata or at the top level (`CDX_SCHEMA_BAD_PROPERTY`); the reader does not
+list it. A top-level key that neither the 1.6 nor the 1.7 schema defines
+(`CDX_SCHEMA_UNKNOWN_ROOT_KEY`), such as an `x-` extension block: both
+schemas close the root with `additionalProperties: false`, so a validator
+that follows them rejects such a BOM. It still loads here; the key's content
+is copied into no field or export, and the Source tab shows it as written.
+In XML the rule names an element in the BOM's own namespace; an element in
+another namespace, such as an XML signature, is allowed by the schema
+(`xs:any namespace="##other"`) and named by nothing. An element named like a
+key only the JSON form has (`bomFormat`, `specVersion`, `serialNumber`,
+`version`, `signature`) is named too and does not replace what the namespace
+and the attributes of `<bom>` state.
+
 Findings of one kind are aggregated into a single entry per rule, with a count
 and the first three subjects, so a BOM with thousands of components stays
 readable and the cost of checking does not grow with the number of offenders.
 
 ## What is deliberately not checked
 
-- **License identifiers.** Expressions are checked for *grammar* only —
-  operators, parentheses, `LicenseRef-` shape. Whether `MIT` is on the SPDX
+- **License identifiers.** Expressions are checked for *grammar* only
+  (operators, parentheses, `LicenseRef-` shape). Whether `MIT` is on the SPDX
   License List is not a spec finding: the list grows with every SPDX release,
   and a document may legitimately use an id newer than the snapshot a build
   carries, so a warning here would age into a false positive. Identifier
@@ -178,13 +194,13 @@ These findings are a high-signal subset for reading a document, not a
 conformance verdict. For an authoritative check, use the SPDX project's own
 reference implementation:
 
-- [spdx/tools-java](https://github.com/spdx/tools-java) — its `Verify`
+- [spdx/tools-java](https://github.com/spdx/tools-java): its `Verify`
   command validates against the full typed SPDX model (2.x and 3.x) via
   [Spdx-Java-Library](https://github.com/spdx/Spdx-Java-Library), covers every
   serialization including RDF/XML and spreadsheets, and validates license
   identifiers against the official SPDX license list, which the library
   bundles and can refresh from spdx.org.
-- [tools.spdx.org](https://tools.spdx.org/) — the same validation online.
+- [tools.spdx.org](https://tools.spdx.org/): the same validation online.
 
 The two are complementary, and the split mirrors how the compliance profiles
 relate to sbomqs: the reference tool owns breadth and authority, SBOM Lens

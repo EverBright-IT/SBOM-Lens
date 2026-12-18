@@ -338,7 +338,7 @@ function ArtifactDetail({ row }: { row: Row }) {
               {artifact.blob.digestCheck === 'unchecked' && <Chip>could not be checked</Chip>}
               {artifact.blob.digestCheck === 'pending' && (
                 <>
-                  <Chip tone="warn">deferred — not checked yet</Chip>
+                  <Chip tone="warn">deferred, not checked yet</Chip>
                   <button
                     type="button"
                     disabled={checkingDigest || !sourceRef}
@@ -365,7 +365,7 @@ function ArtifactDetail({ row }: { row: Row }) {
           )}
           {artifact.blob.notInspected && (
             <p className="mt-1 text-xs text-slate-400">
-              Too large for content inspection — the digest verdict above is still real (hashed off the
+              Too large for content inspection. The digest verdict above is still real (hashed off the
               archive).
             </p>
           )}

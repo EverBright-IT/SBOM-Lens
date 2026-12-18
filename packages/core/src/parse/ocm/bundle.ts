@@ -223,7 +223,7 @@ function assembleBundle(
       diag(
         'info',
         'BUNDLE_DIGESTS_DEFERRED',
-        `${deferredBlobs} blob digest check(s) (${Math.round(deferredBytes / (1024 * 1024))} MB) deferred at load — run them from the Verify view.`,
+        `${deferredBlobs} blob digest check(s) (${Math.round(deferredBytes / (1024 * 1024))} MB) deferred at load. Run them from the Verify view.`,
       ),
     );
   }
@@ -434,7 +434,7 @@ function resolveReferences(cvs: OcmCv[], issues: Diagnostic[]): void {
       diag(
         'warning',
         'BUNDLE_REFERENCE_CYCLE',
-        `${cycleEdges} reference edge(s) close a cycle — the spec does not define this; the graph is shown with the cycle broken there.`,
+        `${cycleEdges} reference edge(s) close a cycle. The spec does not define this; the graph is shown with the cycle broken there.`,
       ),
     );
   }

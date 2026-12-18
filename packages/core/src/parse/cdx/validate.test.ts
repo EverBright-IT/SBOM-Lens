@@ -145,3 +145,103 @@ describe('CycloneDX lint depth', () => {
     expect(hashes).not.toContain('leaf');
   });
 });
+
+describe('CycloneDX top-level keys', () => {
+  const codesOf = (text: string, fileName = 'root.cdx.json') =>
+    parseDocument({ fileName, text, sha1: '7'.repeat(40), byteSize: text.length }).diagnostics;
+
+  it('names a key the schema does not define at the top level, and loads the BOM', () => {
+    const text = JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', version: 1, 'x-sovbom': { vendors: [] }, components: [] });
+    const result = parseDocument({ fileName: 'x.cdx.json', text, sha1: '7'.repeat(40), byteSize: text.length });
+    expect(result.document).not.toBeNull();
+    const finding = result.diagnostics.find((d) => d.code === 'CDX_SCHEMA_UNKNOWN_ROOT_KEY');
+    expect(finding?.severity).toBe('warning');
+    expect(finding?.message).toBe(
+      '1 top-level key(s) that CycloneDX does not define: x-sovbom. A validator that follows the schema rejects such a BOM. Its content is not copied into a field or export; the Source tab shows the file as written.',
+    );
+  });
+
+  it('accepts every top-level key of CycloneDX 1.6 and 1.7, citations included', () => {
+    const text = JSON.stringify({
+      $schema: 'http://cyclonedx.org/schema/bom-1.7.schema.json',
+      bomFormat: 'CycloneDX',
+      specVersion: '1.7',
+      serialNumber: 'urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79',
+      version: 1,
+      metadata: {},
+      components: [],
+      services: [],
+      externalReferences: [],
+      dependencies: [],
+      compositions: [],
+      vulnerabilities: [],
+      annotations: [],
+      formulation: [],
+      declarations: {},
+      definitions: {},
+      citations: [],
+      properties: [],
+      signature: {},
+    });
+    expect(codesOf(text).map((d) => d.code)).not.toContain('CDX_SCHEMA_UNKNOWN_ROOT_KEY');
+  });
+
+  it('cuts a long key in the message and names an unknown XML element in the BOM namespace', () => {
+    const long = `k${'e'.repeat(100)}`;
+    const json = codesOf(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', [long]: 1 })).find((d) => d.code === 'CDX_SCHEMA_UNKNOWN_ROOT_KEY');
+    expect(json?.message).toContain(`${long.slice(0, 64)}...`);
+    expect(json?.message).not.toContain(long);
+    const xml =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1"><components/><extension>x</extension></bom>';
+    expect(codesOf(xml, 'x.cdx.xml').find((d) => d.code === 'CDX_SCHEMA_UNKNOWN_ROOT_KEY')?.message).toContain(': extension.');
+  });
+
+  it('keeps what an XML namespace and its attributes state, and names elements that only JSON has', () => {
+    const xml =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" serialNumber="urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79" version="2">' +
+      '<bomFormat>X</bomFormat><specVersion>1.2</specVersion><serialNumber>urn:uuid:00000000-0000-0000-0000-000000000000</serialNumber><version>9</version><signature/>' +
+      '<components><component type="library"><name>lib</name></component></components></bom>';
+    const result = parseDocument({ fileName: 'x.cdx.xml', text: xml, sha1: '7'.repeat(40), byteSize: xml.length });
+    expect(result.document?.spec.version).toBe('CycloneDX-1.6');
+    expect(result.document?.namespace).toContain('3e671687-395b-41f5-a30f-a58921a69b79');
+    const finding = result.diagnostics.find((d) => d.code === 'CDX_SCHEMA_UNKNOWN_ROOT_KEY');
+    // Five elements, the first three named (a tally names three).
+    expect(finding?.message).toMatch(/^5 top-level key\(s\) that CycloneDX does not define: bomFormat, specVersion, serialNumber/);
+  });
+
+  it('names a properties value that is not a list and a property with an empty name', () => {
+    const json = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.6',
+      version: 1,
+      metadata: { properties: 'x' },
+      properties: [{ name: '', value: 'y' }],
+      components: [{ type: 'library', name: 'lib', properties: { name: 'a', value: 'b' } }],
+    });
+    const finding = codesOf(json).find((d) => d.code === 'CDX_SCHEMA_BAD_PROPERTY');
+    expect(finding?.message).toContain('metadata: not a list');
+    expect(finding?.message).toContain('lib: not a list');
+    expect(finding?.message).toContain('BOM: no name');
+  });
+
+  it('leaves an XML element in another namespace alone, an XML signature in the default namespace too', () => {
+    // The XML schema ends <bom> with xs:any namespace="##other": a signature
+    // as .NET and Java signers write it (xmlns on the element, no prefix) is
+    // valid there and is no top-level key.
+    const signed = (tail: string) =>
+      `<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1"><components><component type="library"><name>lib</name></component></components>${tail}</bom>`;
+    for (const tail of [
+      '<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo/><SignatureValue>AA==</SignatureValue></Signature>',
+      '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo/></ds:Signature>',
+    ]) {
+      const text = signed(tail);
+      const result = parseDocument({ fileName: 'x.cdx.xml', text, sha1: '7'.repeat(40), byteSize: text.length });
+      expect(result.diagnostics.map((d) => d.code), tail.slice(0, 24)).not.toContain('CDX_SCHEMA_UNKNOWN_ROOT_KEY');
+      expect(result.document?.elements.map((e) => e.name)).toEqual(['lib']);
+    }
+    // Redeclaring the BOM's own namespace keeps an element in it.
+    const own =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1"><extension xmlns="http://cyclonedx.org/schema/bom/1.6">x</extension></bom>';
+    expect(codesOf(own, 'x.cdx.xml').find((d) => d.code === 'CDX_SCHEMA_UNKNOWN_ROOT_KEY')?.message).toContain(': extension.');
+  });
+});

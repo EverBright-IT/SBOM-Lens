@@ -212,7 +212,7 @@ export function DiffView() {
             </option>
           ))}
         </select>
-        <span className="text-slate-400">→</span>
+        <span className="text-slate-400">to</span>
         <select value={b ?? ''} onChange={select('b')} className={selectClass} aria-label="Diff side B">
           {docs.map((d) => (
             <option key={d.document.id} value={d.document.id}>
@@ -269,7 +269,7 @@ export function DiffView() {
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
         {diff && !hasDiff && (
           <p className="p-6 text-center text-sm text-slate-400">
-            No differences — both cascades contain the same packages and versions.
+            No differences. Both cascades contain the same packages and versions.
           </p>
         )}
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -314,7 +314,7 @@ export function DiffView() {
                             </span>
                           ) : (
                             <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-xs text-slate-500 dark:text-slate-400">
-                              {cell.from} <span className="text-slate-300 dark:text-slate-600">→</span> {cell.to}
+                              {cell.from} <span className="text-slate-400 dark:text-slate-500">to</span> {cell.to}
                               {cell.digestTitle !== undefined && <DigestChip title={cell.digestTitle} />}
                             </span>
                           )
@@ -366,7 +366,7 @@ export function DiffView() {
                         </span>
                       ) : (
                         <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-xs text-slate-500 dark:text-slate-400">
-                          {row.from} <span className="text-slate-300 dark:text-slate-600">→</span> {row.to}
+                          {row.from} <span className="text-slate-400 dark:text-slate-500">to</span> {row.to}
                           {row.digestTitle !== undefined && <DigestChip title={row.digestTitle} />}
                         </span>
                       )

@@ -1,0 +1,126 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:7b2e4c1a-9d3f-4e8b-a5c6-1f2e3d4c5b6a",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T10:00:00Z",
+    "tools": {
+      "components": [{ "type": "application", "name": "acme-sbom-gen", "version": "1.4.0" }]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "acme-portal",
+      "name": "acme-portal",
+      "version": "2.0.0",
+      "licenses": [{ "license": { "id": "Apache-2.0" } }],
+      "purl": "pkg:generic/acme-portal@2.0.0"
+    },
+    "manufacturer": {
+      "name": "ACME Corp",
+      "address": { "country": "DE", "locality": "Berlin" },
+      "url": ["https://acme.example"],
+      "contact": [{ "name": "ACME SBOM Team", "email": "sbom@acme.example" }]
+    },
+    "supplier": {
+      "name": "ACME Corp",
+      "address": { "country": "DE", "locality": "Berlin", "postalCode": "10115", "streetAddress": "Example Street 1" }
+    },
+    "properties": [
+      { "name": "acme:build:pipeline", "value": "4711" },
+      { "name": "acme:release:channel", "value": "stable" }
+    ]
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "ecme-auth",
+      "supplier": { "name": "ECME Software GmbH", "address": { "country": "AT", "locality": "Wien" } },
+      "name": "ecme-auth",
+      "version": "3.1.0",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:maven/at.ecme/ecme-auth@3.1.0",
+      "properties": [
+        { "name": "acme:review:status", "value": "approved" },
+        { "name": "acme:review:status", "value": "re-check due 2027-03" },
+        { "name": "acme:review:ticket", "value": "https://tracker.acme.example/browse/SEC-17" }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "acme-ui-kit",
+      "supplier": { "name": "ACME Corp", "address": { "country": "Germany" } },
+      "name": "acme-ui-kit",
+      "version": "5.2.0",
+      "licenses": [{ "license": { "id": "Apache-2.0" } }],
+      "purl": "pkg:npm/%40acme/ui-kit@5.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "json-tools",
+      "supplier": { "name": "Acme Corp" },
+      "name": "json-tools",
+      "version": "1.0.4",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/json-tools@1.0.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pdf-render",
+      "manufacturer": {
+        "name": "ECME Labs AG",
+        "address": { "country": "CH" },
+        "contact": [{ "email": "oss@ecme-labs.example" }]
+      },
+      "name": "pdf-render",
+      "version": "0.9.1",
+      "licenses": [{ "license": { "id": "BSD-3-Clause" } }],
+      "purl": "pkg:pypi/pdf-render@0.9.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "tiny-cache",
+      "authors": [{ "name": "R. Example", "email": "r@ecme.example" }],
+      "publisher": "ECME Maintainers",
+      "name": "tiny-cache",
+      "version": "2.2.0",
+      "licenses": [{ "license": { "id": "ISC" } }],
+      "purl": "pkg:npm/tiny-cache@2.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "log-shipper",
+      "supplier": { "name": "ECME Data Inc.", "address": { "country": "US", "region": "CA" } },
+      "name": "log-shipper",
+      "version": "1.1.0",
+      "licenses": [{ "license": { "id": "Apache-2.0" } }],
+      "purl": "pkg:golang/example.com/ecme/log-shipper@v1.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "legacy-shim",
+      "name": "legacy-shim",
+      "version": "0.1.0",
+      "purl": "pkg:npm/legacy-shim@0.1.0"
+    },
+    {
+      "type": "file",
+      "bom-ref": "portal-conf",
+      "supplier": { "name": "ACME Corp", "address": { "country": "DE" } },
+      "name": "portal.conf"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "acme-portal",
+      "dependsOn": ["ecme-auth", "acme-ui-kit", "json-tools", "pdf-render", "tiny-cache", "log-shipper", "legacy-shim"]
+    },
+    { "ref": "ecme-auth", "dependsOn": [] },
+    { "ref": "acme-ui-kit", "dependsOn": ["json-tools"] },
+    { "ref": "json-tools", "dependsOn": [] },
+    { "ref": "pdf-render", "dependsOn": [] },
+    { "ref": "tiny-cache", "dependsOn": [] },
+    { "ref": "log-shipper", "dependsOn": [] },
+    { "ref": "legacy-shim", "dependsOn": [] }
+  ]
+}

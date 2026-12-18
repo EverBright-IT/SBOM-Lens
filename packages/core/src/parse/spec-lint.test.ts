@@ -77,6 +77,7 @@ describe('spec lint, end to end', () => {
     expect(new Set(await findings('spec-lint/broken.cdx.json'))).toEqual(
       new Set([
         'CDX_SCHEMA_UNKNOWN_SPEC_VERSION',
+        'CDX_SCHEMA_UNKNOWN_ROOT_KEY',
         'CDX_SCHEMA_BAD_SERIAL_NUMBER',
         'CDX_SCHEMA_BAD_VERSION',
         'CDX_SCHEMA_BAD_COMPONENT_TYPE',
@@ -85,6 +86,7 @@ describe('spec lint, end to end', () => {
         'CDX_SCHEMA_BAD_PURL',
         'CDX_SCHEMA_BAD_LICENSE_EXPRESSION',
         'CDX_SCHEMA_BAD_ACKNOWLEDGEMENT',
+        'CDX_SCHEMA_BAD_PROPERTY',
         'CDX_SCHEMA_CRYPTO_MISSING_ASSET_TYPE',
         'CDX_SCHEMA_CRYPTO_BAD_VOCABULARY',
         'CDX_SCHEMA_CRYPTO_UNKNOWN_FAMILY',
@@ -130,12 +132,23 @@ describe('spec lint, end to end', () => {
       'cdx/crypto.cdx.xml',
       'cdx/cbomkit-style.cbom.json',
       'cdx/fs-scanner-style.cbom.json',
+      'cdx/origin.cdx.json',
+      'cdx/origin.cdx.xml',
       'ocm/cd-v2.yaml',
     ]) {
       expect(await findings(fixture), `${fixture} must produce no spec findings`).toEqual([]);
     }
   });
 
+
+  it('names the x-sovbom block of a SovBOM-shaped file as its only finding', async () => {
+    const text = loadFixture('cdx/sovbom-shaped.cdx.json');
+    const sha1 = await sha1Hex(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    const result = await parseDocument({ fileName: 'sovbom-shaped.cdx.json', text, sha1, byteSize: text.length });
+    const spec = result.diagnostics.filter((d) => isSpecFinding(d.code));
+    expect(spec.map((d) => d.code)).toEqual(['CDX_SCHEMA_UNKNOWN_ROOT_KEY']);
+    expect(spec[0]!.message).toContain(': x-sovbom.');
+  });
 
   it('the broken tag-value fixture is detected as tag-value', () => {
     expect(detect(loadFixture('spec-lint/broken.spdx')).format).toBe('spdx2-tag-value');
@@ -300,6 +313,8 @@ describe('spec lint, end to end', () => {
       'CDX_COMPONENT_MALFORMED',
       'CDX_DEPENDENCIES_UNMAPPED',
       'CDX_NESTING_CAPPED',
+      'CDX_PROPERTIES_CAPPED',
+      'CDX_COUNTRY_CAPPED',
       // xml (detection-level: about the file, never about the BOM)
       'XML_INVALID',
       'XML_DOCTYPE_REJECTED',

@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bom xmlns="http://cyclonedx.org/schema/bom/1.6" serialNumber="urn:uuid:7b2e4c1a-9d3f-4e8b-a5c6-1f2e3d4c5b6a" version="1">
+  <metadata>
+    <timestamp>2026-12-01T10:00:00Z</timestamp>
+    <tools>
+      <components>
+        <component type="application">
+          <name>acme-sbom-gen</name>
+          <version>1.4.0</version>
+        </component>
+      </components>
+    </tools>
+    <component type="application" bom-ref="acme-portal">
+      <name>acme-portal</name>
+      <version>2.0.0</version>
+      <licenses>
+        <license><id>Apache-2.0</id></license>
+      </licenses>
+      <purl>pkg:generic/acme-portal@2.0.0</purl>
+    </component>
+    <manufacturer>
+      <name>ACME Corp</name>
+      <address>
+        <country>DE</country>
+        <locality>Berlin</locality>
+      </address>
+      <url>https://acme.example</url>
+      <contact>
+        <name>ACME SBOM Team</name>
+        <email>sbom@acme.example</email>
+      </contact>
+    </manufacturer>
+    <supplier>
+      <name>ACME Corp</name>
+      <address>
+        <country>DE</country>
+        <locality>Berlin</locality>
+        <postalCode>10115</postalCode>
+        <streetAddress>Example Street 1</streetAddress>
+      </address>
+    </supplier>
+    <properties>
+      <property name="acme:build:pipeline">4711</property>
+      <property name="acme:release:channel">stable</property>
+    </properties>
+  </metadata>
+  <components>
+    <component type="library" bom-ref="ecme-auth">
+      <supplier>
+        <name>ECME Software GmbH</name>
+        <address>
+          <country>AT</country>
+          <locality>Wien</locality>
+        </address>
+      </supplier>
+      <name>ecme-auth</name>
+      <version>3.1.0</version>
+      <licenses>
+        <license><id>MIT</id></license>
+      </licenses>
+      <purl>pkg:maven/at.ecme/ecme-auth@3.1.0</purl>
+      <properties>
+        <property name="acme:review:status">approved</property>
+        <property name="acme:review:status">re-check due 2027-03</property>
+        <property name="acme:review:ticket">https://tracker.acme.example/browse/SEC-17</property>
+      </properties>
+    </component>
+    <component type="library" bom-ref="acme-ui-kit">
+      <supplier>
+        <name>ACME Corp</name>
+        <address>
+          <country>Germany</country>
+        </address>
+      </supplier>
+      <name>acme-ui-kit</name>
+      <version>5.2.0</version>
+      <licenses>
+        <license><id>Apache-2.0</id></license>
+      </licenses>
+      <purl>pkg:npm/%40acme/ui-kit@5.2.0</purl>
+    </component>
+    <component type="library" bom-ref="json-tools">
+      <supplier>
+        <name>Acme Corp</name>
+      </supplier>
+      <name>json-tools</name>
+      <version>1.0.4</version>
+      <licenses>
+        <license><id>MIT</id></license>
+      </licenses>
+      <purl>pkg:npm/json-tools@1.0.4</purl>
+    </component>
+    <component type="library" bom-ref="pdf-render">
+      <manufacturer>
+        <name>ECME Labs AG</name>
+        <address>
+          <country>CH</country>
+        </address>
+        <contact>
+          <email>oss@ecme-labs.example</email>
+        </contact>
+      </manufacturer>
+      <name>pdf-render</name>
+      <version>0.9.1</version>
+      <licenses>
+        <license><id>BSD-3-Clause</id></license>
+      </licenses>
+      <purl>pkg:pypi/pdf-render@0.9.1</purl>
+    </component>
+    <component type="library" bom-ref="tiny-cache">
+      <authors>
+        <author>
+          <name>R. Example</name>
+          <email>r@ecme.example</email>
+        </author>
+      </authors>
+      <publisher>ECME Maintainers</publisher>
+      <name>tiny-cache</name>
+      <version>2.2.0</version>
+      <licenses>
+        <license><id>ISC</id></license>
+      </licenses>
+      <purl>pkg:npm/tiny-cache@2.2.0</purl>
+    </component>
+    <component type="library" bom-ref="log-shipper">
+      <supplier>
+        <name>ECME Data Inc.</name>
+        <address>
+          <country>US</country>
+          <region>CA</region>
+        </address>
+      </supplier>
+      <name>log-shipper</name>
+      <version>1.1.0</version>
+      <licenses>
+        <license><id>Apache-2.0</id></license>
+      </licenses>
+      <purl>pkg:golang/example.com/ecme/log-shipper@v1.1.0</purl>
+    </component>
+    <component type="library" bom-ref="legacy-shim">
+      <name>legacy-shim</name>
+      <version>0.1.0</version>
+      <purl>pkg:npm/legacy-shim@0.1.0</purl>
+    </component>
+    <component type="file" bom-ref="portal-conf">
+      <supplier>
+        <name>ACME Corp</name>
+        <address>
+          <country>DE</country>
+        </address>
+      </supplier>
+      <name>portal.conf</name>
+    </component>
+  </components>
+  <dependencies>
+    <dependency ref="acme-portal">
+      <dependency ref="ecme-auth"/>
+      <dependency ref="acme-ui-kit"/>
+      <dependency ref="json-tools"/>
+      <dependency ref="pdf-render"/>
+      <dependency ref="tiny-cache"/>
+      <dependency ref="log-shipper"/>
+      <dependency ref="legacy-shim"/>
+    </dependency>
+    <dependency ref="ecme-auth"/>
+    <dependency ref="acme-ui-kit">
+      <dependency ref="json-tools"/>
+    </dependency>
+    <dependency ref="json-tools"/>
+    <dependency ref="pdf-render"/>
+    <dependency ref="tiny-cache"/>
+    <dependency ref="log-shipper"/>
+    <dependency ref="legacy-shim"/>
+  </dependencies>
+</bom>

@@ -54,12 +54,12 @@ export function StatusBar() {
 
       {refFetch !== null ? (
         <span className="text-accent-600 dark:text-accent-400">
-          Resolving references {refFetch.done}/{refFetch.total}…
+          Resolving references {refFetch.done}/{refFetch.total}...
         </span>
       ) : (
         parsing.active > 0 && (
           <span className="text-accent-600 dark:text-accent-400">
-            Parsing {parsing.total - parsing.active + 1}/{parsing.total}…
+            Parsing {parsing.total - parsing.active + 1}/{parsing.total}...
           </span>
         )
       )}

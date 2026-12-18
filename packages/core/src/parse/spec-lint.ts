@@ -238,11 +238,11 @@ export function licenseExpressionError(raw: string, options: LicenseExpressionOp
       // SPDX 3: a user-defined addition after WITH.
     } else if (token.startsWith('DocumentRef-')) {
       if (!/^DocumentRef-[A-Za-z0-9.-]+:LicenseRef-[A-Za-z0-9.-]+$/.test(token)) {
-        return `"${token}" is not a valid DocumentRef-…:LicenseRef-… reference`;
+        return `"${token}" is not a valid DocumentRef-[idstring]:LicenseRef-[idstring] reference`;
       }
     } else if (token.startsWith('LicenseRef-')) {
       if (!/^LicenseRef-[A-Za-z0-9.-]+$/.test(token)) {
-        return `"${token}" is not a valid LicenseRef-… identifier`;
+        return `"${token}" is not a valid LicenseRef-[idstring] identifier`;
       }
     } else if (!ID_TOKEN.test(token)) {
       return `"${token}" is not a valid license identifier`;

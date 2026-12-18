@@ -93,7 +93,7 @@ export async function runVerification(manualPem?: string): Promise<void> {
         name,
         verdict: 'unverifiable',
         reason:
-          keys.length > 0 ? 'no pinned key matches this signature' : 'no key available — pin or paste one',
+          keys.length > 0 ? 'no pinned key matches this signature' : 'no key available (pin or paste one)',
       });
     }
     if (signatureCount > listed) {

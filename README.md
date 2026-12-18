@@ -7,8 +7,9 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Drop a release-level SPDX document plus its component SBOMs and navigate the whole
-supply chain as one tree: release → component → sub-component → container image →
-package. Everything runs in your browser; files never leave your machine.
+supply chain as one tree, from the release down through components, sub-components
+and container images to the packages. Everything runs in your browser; files never
+leave your machine.
 
 **Try it:** <https://sbom-lens.everbright-it.de/app/>. The project landing
 page lives at <https://sbom-lens.everbright-it.de/>. The VS Code extension is
@@ -55,6 +56,13 @@ on [Open VSX](https://open-vsx.org/extension/everbright-it/sbomlens).
   found when the BOM says so, and counts what the inventory states against
   BSI TR-02102-1, the EU PQC roadmap, DORA and PCI DSS 12.3.3 without rating
   an algorithm. [docs/cbom.md](docs/cbom.md) has the rules.
+- **Shows what an SBOM states about origin.** BSI C3A, the ZenDiS
+  sovereignty check and the Austrian ÖFdS ask for an SBOM with the countries
+  of its components and a list of suppliers. The Suppliers view lists
+  suppliers, or originators, with the countries and licences their packages
+  state, exportable as CSV and JSON, and the detail pane shows CycloneDX
+  properties. Countries are shown as written and never derived, and nothing
+  rates an origin. [docs/origin.md](docs/origin.md) has the rules.
 - **Useful for Cyber Resilience Act work.** Search every loaded SBOM by name,
   purl or CPE to answer the first question of an Article 14 early warning:
   which of our products contain the exploited component? A purl or CPE
@@ -70,7 +78,7 @@ on [Open VSX](https://open-vsx.org/extension/everbright-it/sbomlens).
 git clone https://gitlab.com/everbrightit-group/sbom-lens.git
 cd sbom-lens
 npm ci
-npm run dev      # → http://localhost:5173
+npm run dev      # serves http://localhost:5173
 ```
 
 Click **Load example** for a bundled four-document demo cascade, or drop your own
@@ -125,7 +133,7 @@ What a deep link deliberately does *not* do is filter by target address.
 private ranges stay allowed. The consequence is understood: a crafted link can
 make the recipient's browser issue one GET from inside their network. The
 browser's same-origin policy keeps the response unreadable, nothing reaches the
-attacker and nothing reaches us — and any web page can already do the same with
+attacker and nothing reaches us, and any web page can already do the same with
 an image tag. Blocking the ranges would cost the local case and buy no real
 protection.
 
@@ -165,6 +173,7 @@ documents** without nagging you to resolve them.
 | **Map** | "How is this cascade wired?" The document topology as a collapsible left-to-right tree: documents as nodes, resolved references as method-styled edges, missing documents as dashed stubs. Nodes fold their subtree behind a `+N` badge (large workspaces start folded), search force-reveals matches, pan/zoom, click selects, double-click jumps into Explore |
 | **Inventory** | "Give me the parts list as a file." One sortable table across all documents, filtered by the same search (name, purl or CPE) + facet chips (documents, kinds, purposes, licenses), exportable as CSV/JSON |
 | **Licenses** | "Which licence identifiers does this release name, and are they real ones?" Every SPDX identifier across the cascade with declared/concluded counts, packages and documents, and whether it is on the SPDX License List, deprecated there, a `LicenseRef-`, or not on the list; click through to the packages, export as CSV/Markdown. Identifier facts and counts only, no judgement about what a licence obliges |
+| **Suppliers** | "Who supplies these packages, and from where, as the SBOMs say?" Every supplier (or, switched, originator) across the cascade with packages, share, the countries and licence identifiers their packages state, and documents; names written differently stay apart and point at each other; click through to the packages, export as CSV/JSON. A country is read only from a CycloneDX 1.6+ address, verbatim; SPDX has no field for one |
 | **Conflicts** | "Which packages ship in more than one version?" Grouped by purl identity across the whole cascade, each occurrence one click from its place in the tree |
 | **Diff** | "What changed between these two releases?" Added, removed and version-changed packages between two cascades (each side is a document plus everything reachable through its resolved references), copyable as Markdown for release notes |
 
@@ -236,9 +245,9 @@ conformance verdict: for authoritative validation use
 | Key | Action |
 | --- | --- |
 | `/` | Focus search |
-| `↑` `↓` | Move selection in tree / results |
-| `→` | Expand node, then first child |
-| `←` | Collapse node, then parent |
+| `Up` / `Down` | Move selection in tree / results |
+| `Right` | Expand node, then first child |
+| `Left` | Collapse node, then parent |
 | `*` | Expand entire subtree (also: Shift+click a chevron) |
 | `Enter` | Toggle node / open search result |
 | `Esc` | Clear search, close panels |
@@ -264,7 +273,8 @@ conformance verdict: for authoritative validation use
   assemblies), dependencies (an entry without targets states that a
   component has none), purl and CPE identity, hashes, licenses,
   cryptographic assets (CBOM), where a component was found
-  (`evidence.occurrences`), and BOM-Links. A reference of type `bom`
+  (`evidence.occurrences`), the address country of a supplier or
+  manufacturer, properties, and BOM-Links. A reference of type `bom`
   (`urn:cdx:...`) resolves across loaded BOMs through the same cascade
   machinery. Read-only viewing, no conversion.
 - **Trivy-native JSON**: recognized with a pointer to the right conversion
@@ -289,7 +299,8 @@ Known boundaries, stated plainly so nothing surprises you:
   are counted, not read, and a BOM that carries them says so in a notice;
   a standalone CycloneDX VEX document is refused with that reason; a
   YAML-serialized BOM is read tolerantly but is not a CycloneDX
-  serialization). XML is read by a small built-in reader that
+  serialization). Properties are kept up to **1,024** per list and
+  **1,000,000** per document, with the rest counted. XML is read by a small built-in reader that
   refuses document type declarations (no entity expansion, no external
   references) and expects UTF-8; SPDX RDF/XML is recognized only far enough
   to say so. Trivy-native JSON is recognized with a conversion hint, not
@@ -326,7 +337,9 @@ Known boundaries, stated plainly so nothing surprises you:
 - **Not in scope by design.** No license-compliance judgement (license
   identifiers are shown, counted and checked against the SPDX License List,
   never interpreted: nothing says what a licence obliges or whether two are
-  compatible) and no vulnerability or VEX overlays in the core model.
+  compatible), no rating of an origin (a country is shown as the SBOM
+  states it, never derived or judged) and no vulnerability or VEX overlays
+  in the core model.
 
 ## Self-hosting
 
@@ -337,7 +350,7 @@ A minimal nginx image (~25 MB) is included:
 ```sh
 docker build -f deploy/Dockerfile -t sbomlens .
 docker run --rm -p 8080:80 sbomlens
-# → http://localhost:8080
+# then open http://localhost:8080
 ```
 
 The bundled nginx config ships hardened security headers (CSP,
@@ -469,9 +482,9 @@ Honest positioning, not a feature race:
 
 | If you need... | Use |
 | --- | --- |
-| Generate SBOMs from code or images | [syft](https://github.com/anchore/syft), [trivy](https://github.com/aquasecurity/trivy), [cdxgen](https://github.com/CycloneDX/cdxgen) — SBOM Lens reads what they produce |
+| Generate SBOMs from code or images | [syft](https://github.com/anchore/syft), [trivy](https://github.com/aquasecurity/trivy), [cdxgen](https://github.com/CycloneDX/cdxgen); SBOM Lens reads what they produce |
 | A server platform with CVE tracking over time | [OWASP Dependency-Track](https://dependencytrack.org/) |
-| Read, link, and verify multi-document SPDX cascades locally | **SBOM Lens** — no server, no upload, cascade resolution, compliance profiles, VEX overlay |
+| Read, link, and verify multi-document SPDX cascades locally | **SBOM Lens**: no server, no upload, cascade resolution, compliance profiles, VEX overlay |
 | Quality scoring in CI | [sbomqs](https://github.com/interlynk-io/sbomqs); SBOM Lens complements it with the human-readable view |
 
 SBOM Lens deliberately does **not** scan for CVEs, rate licenses legally, or
@@ -521,8 +534,8 @@ into the primary repository.
 
 SBOM Lens, OCM Lens, and AIBOM Lens are open-source projects by
 [EverBright IT GmbH](https://everbright-it.de) (Munich). We help teams with
-CRA/SBOM readiness and secure AI adoption —
-[get in touch](https://everbright-it.de/?ref=sbom-lens-repo).
+CRA/SBOM readiness and secure AI adoption.
+[Get in touch](https://everbright-it.de/?ref=sbom-lens-repo).
 
 ## License
 

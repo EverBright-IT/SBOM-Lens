@@ -3,14 +3,14 @@
 > **A communication channel, not a scanner.** SBOM Lens displays what a
 > supplier states about known vulnerabilities in their product (VEX,
 > Vulnerability Exploitability eXchange). It performs no CVE-database
-> lookup, no version-range analysis, and no scanning — if nobody issued a
+> lookup, no version-range analysis, and no scanning. If nobody issued a
 > statement, the viewer shows nothing, and says so.
 
 Load an [OpenVEX](https://github.com/openvex/spec) or
 [CSAF 2.0](https://docs.oasis-open.org/csaf/csaf/v2.0/csaf-v2.0.html) or
 [CSAF 2.1](https://docs.oasis-open.org/csaf/csaf/v2.1/csaf-v2.1.html)
-document next to your SBOMs — drop it, pick it, or fetch it from a URL,
-exactly like any other file; the content sniff recognizes both — and every
+document next to your SBOMs. Drop it, pick it, or fetch it from a URL,
+exactly like any other file (the content sniff recognizes both), and every
 statement is matched against the loaded inventory by package URL. The two
 formats share one overlay: load them together and their findings merge,
 arbitrated by the same time rule.
@@ -36,26 +36,26 @@ Each loaded document is tagged **OpenVEX** or **CSAF** in the overview.
 
 ## CSAF 2.0 and 2.1: product-tree resolution
 
-CSAF separates identity from assertion. A `product_tree` names products —
-through `full_product_names`, a recursive `branches` tree, and
-`relationships` — and hangs a `product_identification_helper` on each; the
+CSAF separates identity from assertion. A `product_tree` names products
+(through `full_product_names`, a recursive `branches` tree, and
+`relationships`) and hangs a `product_identification_helper` on each; the
 `vulnerabilities[].product_status` buckets then reference those products by
 id. SBOM Lens resolves that indirection before matching:
 
 - The status buckets map onto the VEX statuses the way mandatory test
   6.1.6 groups them: `known_affected`, `first_affected` and
-  `last_affected` → *affected*, `known_not_affected` → *not affected*,
-  `fixed`, `first_fixed` and `recommended` → *fixed*,
-  `under_investigation` → *under investigation*. CSAF 2.1's `unknown`
-  ("not known whether affected", no investigation promised) yields no
-  statement; the document notes the count (`CSAF_STATUS_UNKNOWN`) and the
+  `last_affected` become *affected*, `known_not_affected` becomes
+  *not affected*, `fixed`, `first_fixed` and `recommended` become *fixed*,
+  and `under_investigation` becomes *under investigation*. CSAF 2.1's
+  `unknown` ("not known whether affected", no investigation promised) yields
+  no statement; the document notes the count (`CSAF_STATUS_UNKNOWN`) and the
   package shows no statement, which is never an all-clear.
 - A statement's date is the vulnerability's `disclosure_date` (2.1) or
   `release_date` (2.0); without one, the document's
   `tracking.current_release_date` stands in for the time rule.
 - A **relationship** product (e.g. *openssl as a component of api-server*)
-  resolves to the **component** it installs (`product_reference`) — that is
-  the package that appears in an SBOM — unless it carries its own
+  resolves to the **component** it installs (`product_reference`), which is
+  the package that appears in an SBOM, unless it carries its own
   identifier.
 - `flags` become the justification (they share OpenVEX's vocabulary),
   `remediations` stay structured (category, details, link, date, restart
@@ -139,7 +139,7 @@ owns that.
   **versionless** VEX purl covers every version of the package. There is
   no version-range interpretation.
 - **CPEs** (2.3 formatted strings and 2.2 URIs) normalise onto
-  `part:vendor:product`, case-folded and unescaped — both forms match each
+  `part:vendor:product`, case-folded and unescaped, so both forms match each
   other. The same version rule applies (`*`, `-`, or absent = every
   version); update/edition/target attributes are ignored, and a wildcarded
   vendor or product never matches (that would be a guess, not a statement).
@@ -150,7 +150,7 @@ owns that.
 
 Load as many VEX documents as you like. When several statements target the
 same (vulnerability, package) pair, the one with the **newest timestamp**
-wins — the OpenVEX time rule; a statement's own timestamp beats the
+wins (the OpenVEX time rule); a statement's own timestamp beats the
 document's. A tie *within one document* falls to the more cautious status:
 a CSAF product tree that installs one component on two hosts, affected on
 one and fixed on the other, yields two statements about the same package
@@ -163,7 +163,7 @@ later-loaded document, so the hand-over
 **order is part of the contract**: the app matches in ingest order, and a
 programmatic consumer should sort its inputs stably (e.g. by path) before
 calling `matchVex`. Re-loading a document with the same `@id` replaces the
-earlier version — deliberately, so an updated advisory supersedes its
+earlier version on purpose, so an updated advisory supersedes its
 predecessor. The flip side: two *different* advisories that sloppily share
 one `@id` displace each other in the viewer. OpenVEX requires document ids
 to be unique; if you need both loaded, give them distinct `@id`s (a
@@ -202,14 +202,14 @@ covered).
   relationship whose reference is itself another relationship is not
   chased further.
 - Statements that name no products, carry an unknown status, or are
-  malformed are skipped with a diagnostic — the overlay never guesses.
+  malformed are skipped with a diagnostic; the overlay never guesses.
 - OpenVEX documents are capped at 4 MB; CSAF (larger product trees) at
   8 MB.
 - The overlay lives outside the document model: exports of the SBOM itself
   are unaffected, and removing the VEX document removes every trace.
 
-The demo cascade ships two synthetic advisories over the same packages —
+The demo cascade ships two synthetic advisories over the same packages,
 `examples/acme-advisories.openvex.json` and
 `examples/acme-advisories.csaf.json` (fictional CVE ids marked as demo
-data) — so *Load example* in the SBOM flavor shows both formats in one
+data), so *Load example* in the SBOM flavor shows both formats in one
 overlay with one click.

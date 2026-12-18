@@ -9,7 +9,7 @@
 
 ## The document (if parsing-related)
 
-<!-- Attach a SYNTHETIC file that reproduces the issue — never real
+<!-- Attach a SYNTHETIC file that reproduces the issue, never real
      customer/internal SBOMs. If you can't share one, paste the parser
      diagnostics (Diagnostics drawer) and the "Spec" row of the document. -->
 

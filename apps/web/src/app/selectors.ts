@@ -45,7 +45,8 @@ const facetsMemo = memoLast(
     purposes: SearchFacets['purposes'],
     licenses: SearchFacets['licenses'],
     licenseIds: SearchFacets['licenseIds'],
-  ): SearchFacets => ({ docs, kinds, purposes, licenses, licenseIds }),
+    suppliers: SearchFacets['suppliers'],
+  ): SearchFacets => ({ docs, kinds, purposes, licenses, licenseIds, suppliers }),
 );
 
 export function useSearchFacets(): SearchFacets {
@@ -54,7 +55,8 @@ export function useSearchFacets(): SearchFacets {
   const purposes = useAppStore((s) => s.facetPurposes);
   const licenses = useAppStore((s) => s.facetLicenses);
   const licenseIds = useAppStore((s) => s.facetLicenseIds);
-  return facetsMemo(docs, kinds, purposes, licenses, licenseIds);
+  const suppliers = useAppStore((s) => s.facetSuppliers);
+  return facetsMemo(docs, kinds, purposes, licenses, licenseIds, suppliers);
 }
 
 export function useSearchResults(activeQuery: string): SearchResult {
@@ -66,7 +68,8 @@ export function useSearchResults(activeQuery: string): SearchResult {
 
 export function hasSearchCriteria(query: string, facets: SearchFacets): boolean {
   return (
-    query.trim() !== '' || !!(facets.docs || facets.kinds || facets.purposes || facets.licenses || facets.licenseIds)
+    query.trim() !== '' ||
+    !!(facets.docs || facets.kinds || facets.purposes || facets.licenses || facets.licenseIds || facets.suppliers)
   );
 }
 

@@ -548,7 +548,7 @@ export async function ingestUrl(url: string, options: UrlIngestOptions = {}): Pr
             ok: false,
             message:
               'The fetched file is a compliance profile and was not imported. ' +
-              'To import it yourself, use “From URL” in the Open menu or drop the file here.',
+              'To import it yourself, use "From URL" in the Open menu or drop the file here.',
           };
         }
         const imported = importProfileText(url, text, 'imported');

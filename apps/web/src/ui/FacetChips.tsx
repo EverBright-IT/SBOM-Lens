@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { useMemo } from 'react';
+import { NO_SUPPLIER } from '@sbomlens/core';
 import { useAppStore } from '../app/store';
 
 /**
@@ -7,6 +8,11 @@ import { useAppStore } from '../app/store';
  * the search panel and the inventory toolbar. All state lives in the store,
  * so both surfaces stay in sync.
  */
+/** A name as long as a document makes it, shortened for a chip or its tooltip. */
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}...` : text;
+}
+
 export function FacetChips() {
   const ws = useAppStore((s) => s.ws);
   const facetDocs = useAppStore((s) => s.facetDocs);
@@ -14,6 +20,7 @@ export function FacetChips() {
   const facetPurposes = useAppStore((s) => s.facetPurposes);
   const facetLicenses = useAppStore((s) => s.facetLicenses);
   const facetLicenseIds = useAppStore((s) => s.facetLicenseIds);
+  const facetSuppliers = useAppStore((s) => s.facetSuppliers);
   const actions = useAppStore((s) => s.actions);
 
   const { purposes, licenses } = useMemo(() => {
@@ -37,8 +44,17 @@ export function FacetChips() {
     facetKinds !== null ||
     facetPurposes !== null ||
     facetLicenses !== null ||
-    facetLicenseIds !== null;
-  if (ws.documents.size < 2 && purposes.length === 0 && licenses.length === 0 && facetLicenseIds === null) return null;
+    facetLicenseIds !== null ||
+    facetSuppliers !== null;
+  if (
+    ws.documents.size < 2 &&
+    purposes.length === 0 &&
+    licenses.length === 0 &&
+    facetLicenseIds === null &&
+    facetSuppliers === null
+  ) {
+    return null;
+  }
 
   const chipClass = (active: boolean) =>
     clsx(
@@ -102,6 +118,18 @@ export function FacetChips() {
             onClick={() => actions.toggleFacetLicenseId(id)}
           >
             id: {id}
+          </button>
+        ))}
+      {facetSuppliers &&
+        [...facetSuppliers.names].map((name) => (
+          <button
+            key={`supplier:${name}`}
+            type="button"
+            className={chipClass(true)}
+            title={`Packages whose ${facetSuppliers.role} is ${name === NO_SUPPLIER ? 'not stated' : clip(name, 512)} (click to remove)`}
+            onClick={() => actions.setFacetSuppliers(null)}
+          >
+            {facetSuppliers.role}: {name === NO_SUPPLIER ? 'none stated' : clip(name, 64)}
           </button>
         ))}
       {anyFacet && (

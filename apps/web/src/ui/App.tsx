@@ -25,6 +25,7 @@ import { ConflictsView } from './views/ConflictsView';
 import { DiffView } from './views/DiffView';
 import { InventoryView } from './views/InventoryView';
 import { LicensesView } from './views/LicensesView';
+import { SuppliersView } from './views/SuppliersView';
 import { MapView } from './views/MapView';
 
 const SIDEBAR_KEY = pref('sidebarWidth');
@@ -162,6 +163,8 @@ function ActiveView() {
       return <InventoryView />;
     case 'licenses':
       return <LicensesView />;
+    case 'suppliers':
+      return <SuppliersView />;
     case 'conflicts':
       return <ConflictsView />;
     case 'diff':
@@ -176,6 +179,7 @@ const VIEWS = [
   ['map', 'Map'],
   ['inventory', 'Inventory'],
   ['licenses', 'Licenses'],
+  ['suppliers', 'Suppliers'],
   ['conflicts', 'Conflicts'],
   ['diff', 'Diff'],
 ] as const;

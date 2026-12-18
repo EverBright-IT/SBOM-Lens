@@ -7,6 +7,7 @@
       <version>1.0.0</version>
     </component>
   </metadata>
+  <x-vendor>a key CycloneDX does not define</x-vendor>
   <components>
     <component type="library" bom-ref="component-1">
       <name>libssl</name>
@@ -15,6 +16,9 @@
         <hash alg="SHA-256">b1946ac9</hash>
       </hashes>
       <purl>generic/libssl@3.0.11</purl>
+      <properties>
+        <property>a property without a name</property>
+      </properties>
     </component>
     <component type="cryptographic-asset" bom-ref="crypto-1">
       <name>weird-cipher</name>

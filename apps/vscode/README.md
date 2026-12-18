@@ -5,8 +5,8 @@
 
 View SPDX and CycloneDX SBOMs and CBOMs, including cascading document
 hierarchies, right in your editor. The full [SBOM Lens](https://sbom-lens.everbright-it.de/) viewer as a
-custom editor: Explore tree, document map, inventory, version conflicts,
-release diff, and quality reports.
+custom editor: Explore tree, document map, inventory, supplier list, version
+conflicts, release diff, and quality reports.
 
 ![The Explore view: a release cascade as one tree, detail pane with relationships, document map](https://sbom-lens.everbright-it.de/assets/hero-explore.png)
 
@@ -38,6 +38,8 @@ release diff, and quality reports.
 - **Analysis views.** A sortable cross-cascade inventory (CSV/JSON export via
   the native save dialog), a licence inventory (every SPDX identifier across
   the cascade with its status on the SPDX License List, CSV/Markdown export),
+  a supplier list (suppliers or originators with the countries and licences
+  their packages state, as the SBOMs write them, CSV/JSON export),
   version-conflict detection, release-to-release diffs, and a quality report
   per document against the NTIA minimum elements (2021), the
   [CISA 2026 minimum elements](https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom) that replace them,
@@ -113,12 +115,12 @@ release diff, and quality reports.
 
 - [Source](https://gitlab.com/everbrightit-group/sbom-lens) (GitLab,
   canonical), or the [GitHub mirror](https://github.com/EverBright-IT/SBOM-Lens)
-- [Report a bug](https://github.com/EverBright-IT/SBOM-Lens/issues) — GitHub is
+- [Report a bug](https://github.com/EverBright-IT/SBOM-Lens/issues): GitHub is
   where the public tracker lives
 - [Changelog](https://gitlab.com/everbrightit-group/sbom-lens/-/blob/main/CHANGELOG.md)
 - Use it without VS Code: <https://sbom-lens.everbright-it.de/app/>
 - Building, testing, publishing this extension:
   [DEVELOPMENT.md](https://gitlab.com/everbrightit-group/sbom-lens/-/blob/main/apps/vscode/DEVELOPMENT.md)
 
-Apache-2.0 © [EverBright IT GmbH](https://everbright-it.de) — we help teams
+Apache-2.0 © [EverBright IT GmbH](https://everbright-it.de). We help teams
 with CRA/SBOM readiness and secure AI adoption.
