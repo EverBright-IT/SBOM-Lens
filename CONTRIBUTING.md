@@ -16,8 +16,22 @@ Before opening a merge request:
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 
+## How a merge request lands
+
+Open a merge request on [gitlab.com](https://gitlab.com/everbrightit-group/sbom-lens)
+or a pull request on the GitHub mirror. Its pipeline runs lint, typecheck,
+the test suite and the osv-scanner check of the lockfile; GitLab adds Semgrep
+SAST and secret detection. A maintainer reviews the change; once accepted, it
+is applied in the primary repository and ships with the next release. `main`
+carries one commit per release plus dependency and documentation commits in
+between, and `CHANGELOG.md` names every change a release brings.
+
 ## Ground rules
 
+- **Every change comes with tests.** New functionality gets tests in the
+  automated suite (Vitest, `npm test`), and a fix starts with a test that
+  fails without it. A merge request without tests for what it changes is not
+  merged.
 - **`packages/core/` stays framework-free.** No React, no state libraries, no
   DOM globals: ESLint enforces this. Core logic must be testable in plain
   Vitest without a browser. The web app talks to its host environment only
