@@ -1,8 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Report a security vulnerability
-    url: https://github.com/EverBright-IT/SBOM-Lens/security/advisories/new
-    about: Privately, never in a public issue. SECURITY.md also gives an email address.
   - name: OCM Lens
     url: https://github.com/EverBright-IT/OCM-Lens/issues
     about: Bugs and ideas for OCM Lens go to its own tracker.
