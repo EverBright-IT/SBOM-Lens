@@ -68,6 +68,6 @@
   "author": "EverBright IT GmbH (https://everbright-it.de)",
   "homepage": "https://sbom-lens.everbright-it.de/",
   "bugs": {
-    "url": "https://gitlab.com/everbrightit-group/sbom-lens/-/issues"
+    "url": "https://github.com/EverBright-IT/SBOM-Lens/issues"
   }
 }

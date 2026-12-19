@@ -1,0 +1,58 @@
+name: Bug report
+description: SBOM Lens shows something wrong, misses something, or fails.
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not attach SBOMs of your own products or of customers: they can be confidential. A small synthetic document that shows the problem is the best example. Security vulnerabilities go to the private report, not into an issue.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where do you use SBOM Lens?
+      options:
+        - Web app at sbom-lens.everbright-it.de
+        - VS Code extension
+        - Self-hosted (container image or own build)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The app shows it at the right end of its footer; VS Code also shows it in the Extensions view.
+      placeholder: '0.32.0'
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: What were you working with?
+      multiple: true
+      options:
+        - SPDX 2.x tag-value
+        - SPDX 2.x JSON or YAML
+        - SPDX 3.0 JSON-LD
+        - CycloneDX JSON
+        - CycloneDX XML
+        - CycloneDX CBOM
+        - OpenVEX or CSAF
+        - A compliance profile
+        - Something else
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: The steps, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal example
+      description: A small synthetic document or snippet that shows the problem, pasted or attached. Remove anything confidential.
+  - type: input
+    id: environment
+    attributes:
+      label: Browser or VS Code version and operating system
+      placeholder: 'Firefox on Windows 11, or VS Code on macOS'

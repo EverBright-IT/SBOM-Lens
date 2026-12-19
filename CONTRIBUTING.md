@@ -3,6 +3,14 @@
 Thanks for helping! The bar for this codebase is *minimal and deliberate*: every
 dependency, feature, and abstraction has to earn its place.
 
+## Issues
+
+Bugs, ideas and questions go to the
+[GitHub tracker](https://github.com/EverBright-IT/SBOM-Lens/issues); its forms
+ask for what we need. Attach only synthetic examples, never SBOMs of your own
+products or of customers. Security reports go privately, as
+[SECURITY.md](SECURITY.md) describes.
+
 ## Setup
 
 ```sh

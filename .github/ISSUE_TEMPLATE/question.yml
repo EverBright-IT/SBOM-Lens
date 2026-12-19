@@ -1,0 +1,14 @@
+name: Question
+description: How something works, or why SBOM Lens shows a result.
+labels: ['question']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not attach SBOMs of your own products or of customers. A small synthetic example is enough.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true

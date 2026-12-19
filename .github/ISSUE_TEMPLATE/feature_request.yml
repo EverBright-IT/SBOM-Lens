@@ -1,0 +1,24 @@
+name: Feature request
+description: Something SBOM Lens should read, show or check.
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        SBOM Lens reads and shows what documents state, in the browser or in VS Code, and uploads nothing. It does not scan code or generate SBOMs.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to find out or do?
+      description: The question you want answered or the task, and where SBOM Lens stops today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: references
+    attributes:
+      label: Specification, standard or regulation
+      description: A link to the relevant section, if there is one.

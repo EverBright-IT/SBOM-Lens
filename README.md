@@ -527,8 +527,12 @@ repositories:
 - GitLab (canonical public repo): <https://gitlab.com/everbrightit-group/sbom-lens>
 - GitHub mirror: <https://github.com/EverBright-IT/SBOM-Lens>
 
-Issues and contributions are welcome on either platform; maintainers sync them
-into the primary repository.
+Bugs, ideas and questions go to the GitHub tracker:
+<https://github.com/EverBright-IT/SBOM-Lens/issues> (OCM Lens has its own,
+<https://github.com/EverBright-IT/OCM-Lens/issues>). Merge requests on GitLab
+and pull requests on GitHub are both welcome; a maintainer applies accepted
+changes in the primary repository, as [CONTRIBUTING.md](CONTRIBUTING.md)
+describes. Security reports go privately, see [SECURITY.md](SECURITY.md).
 
 ## About EverBright IT
 

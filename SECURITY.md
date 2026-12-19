@@ -15,6 +15,9 @@ Please email **tech@everbright-it.de** with:
   welcome as attachments),
 - the version (`git tag` / vsix version) you tested.
 
+Or report it privately through GitHub:
+<https://github.com/EverBright-IT/SBOM-Lens/security/advisories/new>.
+
 Please **do not** open a public issue for security reports. You will get an
 acknowledgement within **3 business days** and our assessment within **14
 days**. We will credit you in the release notes unless you prefer otherwise.
