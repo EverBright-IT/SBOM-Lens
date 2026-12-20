@@ -63,9 +63,11 @@ between, and `CHANGELOG.md` names every change a release brings.
   libraries. Large lists must be virtualized.
 - **Docs move with the code.** A change that users see updates the README or
   the page under `docs/` that describes it, and `CHANGELOG.md` (OCM Lens:
-  `apps/ocm-lens/CHANGELOG.md`). The README screenshot comes from
-  `npm run screenshot -w @sbomlens/web` (set `SCREENSHOT_URL` when the app
-  does not run on the dev server's port).
+  `apps/ocm-lens/CHANGELOG.md`). The still of the demo cascade in the README
+  comes from `npm run screenshot -w @sbomlens/web` (set `SCREENSHOT_URL` when
+  the app does not run on the dev server's port). The animation at the top of
+  the README and of the extension README is filmed from the views tour on the
+  project page and linked from there; it is not part of this repository.
 
 ## Commit style
 

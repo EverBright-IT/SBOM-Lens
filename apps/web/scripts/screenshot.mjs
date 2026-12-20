@@ -1,8 +1,8 @@
 /**
- * Regenerates docs/screenshot.png (the README hero): Explore view with the
- * demo cascade loaded and a package selected, light theme, 1360×850 @2x.
- * Uses the locally installed Chrome via playwright-core (no browser
- * download). A dev server must be running:
+ * Regenerates docs/screenshot.png (the README's Quick start still): Explore
+ * view with the demo cascade loaded and a package selected, light theme,
+ * 1360×850 @2x. Uses the locally installed Chrome via playwright-core (no
+ * browser download). A dev server must be running:
  *
  *   npm run dev            # in another terminal
  *   npm run screenshot -w @sbomlens/web

@@ -26,7 +26,7 @@ Everything runs in your browser; files never leave your machine.
 > [landing](https://ocm-lens.everbright-it.de/) ·
 > [Open VSX](https://open-vsx.org/extension/everbright-it/ocmlens).
 
-![SBOM Lens: the Explore view with the demo cascade loaded, showing the tree with cross-document badges, the detail pane with relationships, and the document map](docs/screenshot.png)
+![SBOM Lens answering 'What does this release contain?' on the Kubernetes v1.38.0 SBOMs: search, the image in the tree, its packages and layers](https://sbom-lens.everbright-it.de/assets/tour-explore.webp)
 
 ## Why SBOM Lens
 
@@ -84,6 +84,8 @@ npm run dev      # serves http://localhost:5173
 
 Click **Load example** for a bundled four-document demo cascade, or drop your
 own SBOMs (multi-select and whole folders work).
+
+![SBOM Lens: the Explore view with the demo cascade loaded, showing the tree with cross-document badges, the detail pane with relationships, and the document map](docs/screenshot.png)
 
 ## Loading documents
 

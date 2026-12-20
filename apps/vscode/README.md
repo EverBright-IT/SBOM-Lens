@@ -7,7 +7,7 @@ hierarchies, right in your editor. The full [SBOM Lens](https://sbom-lens.everbr
 custom editor: Explore tree, document map, inventory, supplier list, version
 conflicts, release diff, and quality reports.
 
-![The Explore view: a release cascade as one tree, detail pane with relationships, document map](https://sbom-lens.everbright-it.de/assets/hero-explore.png)
+![SBOM Lens answering 'What does this release contain?' on the Kubernetes v1.38.0 SBOMs: search, the image in the tree, its packages and layers](https://sbom-lens.everbright-it.de/assets/tour-explore.webp)
 
 ## Opening documents
 
