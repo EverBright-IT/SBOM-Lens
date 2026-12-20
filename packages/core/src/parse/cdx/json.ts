@@ -312,7 +312,7 @@ export function parseCdxJson(
         to: { kind: 'local', spdxId: to },
       });
     }
-    // provides[] (1.5+): what this component makes available, e.g. a library
+    // provides[] (1.6+): what this component makes available, e.g. a library
     // providing the algorithms a CBOM lists. Rendered as PROVIDES, an open
     // type the tree does not follow (it is not containment).
     for (const target of Array.isArray(dep.provides) ? dep.provides : []) {

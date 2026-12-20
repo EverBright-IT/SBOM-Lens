@@ -16,7 +16,7 @@ export function FieldRow({
   value: string | undefined;
   mono?: boolean;
   copyable?: boolean;
-  /** Field documentation from the SPDX spec, shown as a hover tooltip (ⓘ links into the spec). */
+  /** What the document's own spec says about the field: a hover tooltip whose ⓘ links into it. */
   info?: SpecFieldDoc;
 }) {
   if (!value) return null;
@@ -90,9 +90,11 @@ export function Section({
 }
 
 /**
- * ⓘ hover tooltip carrying the spec's own field documentation (SPDX 2.3 or
- * OCM, depending on the document model — see specDocs.ts). With a specUrl
- * it becomes a link straight into the rendered spec chapter.
+ * ⓘ hover tooltip carrying the spec's own field documentation (SPDX 2.3,
+ * SPDX 3.0.1, CycloneDX or OCM, depending on the document model, see
+ * specDocs.ts). With a specUrl it becomes a link straight into the rendered
+ * spec chapter. Only the generated SPDX 2.3 set carries no specName and
+ * takes the fallback; any other set has to name its specification.
  */
 export function SpecInfo({ doc }: { doc: SpecFieldDoc & { specName?: string } }) {
   const specName = doc.specName ?? 'SPDX 2.3';

@@ -67,8 +67,12 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
           value={doc.creators.join(' · ') || undefined}
           info={D.creators}
         />
-        <FieldRow label="Supplier" value={doc.describedSupplier?.name} />
-        <FieldRow label="Supplier country" value={doc.describedSupplier?.country} />
+        <FieldRow label="Supplier" value={doc.describedSupplier?.name} info={D.supplier} />
+        <FieldRow
+          label="Supplier country"
+          value={doc.describedSupplier?.country}
+          info={D.supplierCountry}
+        />
         <FieldRow label="Data license" value={doc.dataLicense} info={D.dataLicense} />
         <FieldRow label="Comment" value={doc.comment} info={D.comment} />
         <FieldRow

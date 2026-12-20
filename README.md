@@ -283,8 +283,11 @@ to read the specification's own documentation for it. SPDX 2.x documents get
 the 2.3 texts, distilled at build time from the official JSON schema
 (`npm run generate:spec-docs`); SPDX 3.x documents get a hand-curated 3.0.1
 set that speaks the 3.x vocabulary (packageVersion, suppliedBy,
-verifiedUsing, ...) and links into the 3.0.1 model pages. Click the icon to
-open that field's section in the rendered specification.
+verifiedUsing, ...) and links into the 3.0.1 model pages; CycloneDX BOMs get a
+hand-curated set that names the CycloneDX field behind each row, says where
+SBOM Lens folds several fields into one, and links into the reference of the
+version the BOM is written to. Click the icon to open that field's section in
+the rendered specification.
 
 ## Limits
 
@@ -555,5 +558,7 @@ CRA/SBOM readiness and secure AI adoption.
 
 [Apache-2.0](LICENSE) © EverBright IT GmbH. Field documentation shown in the UI
 is derived from the [SPDX specification](https://spdx.dev) (CC-BY-3.0, © The
-Linux Foundation and SPDX contributors); [NOTICE](NOTICE) lists every
-third-party source.
+Linux Foundation and SPDX contributors) and the
+[CycloneDX specification](https://github.com/CycloneDX/specification)
+(Apache-2.0, © OWASP Foundation and CycloneDX contributors);
+[NOTICE](NOTICE) lists every third-party source.

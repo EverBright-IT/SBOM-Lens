@@ -49,9 +49,17 @@ export function ElementDetail({
         <FieldRow label="Version" value={element.version} info={P.versionInfo} />
         <FieldRow label="Purpose" value={element.purpose} info={P.primaryPackagePurpose} />
         <FieldRow label="Supplier" value={element.supplier} info={P.supplier} />
-        <FieldRow label="Supplier country" value={element.supplierCountry} />
+        <FieldRow
+          label="Supplier country"
+          value={element.supplierCountry}
+          info={P.supplierCountry}
+        />
         <FieldRow label="Originator" value={element.originator} info={P.originator} />
-        <FieldRow label="Originator country" value={element.originatorCountry} />
+        <FieldRow
+          label="Originator country"
+          value={element.originatorCountry}
+          info={P.originatorCountry}
+        />
         <FieldRow
           label="Download location"
           value={element.downloadLocation}

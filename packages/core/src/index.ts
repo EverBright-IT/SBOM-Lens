@@ -236,6 +236,8 @@ export type { SpecFieldDoc } from './spec/spdx23-field-docs';
 export { SPDX23_DOCS } from './spec/spdx23-field-docs';
 export type { Spdx3FieldDoc } from './spec/spdx3-field-docs';
 export { SPDX3_DOCS } from './spec/spdx3-field-docs';
+export type { CdxDocs, CdxFieldDoc } from './spec/cdx-field-docs';
+export { cdxDocsFor } from './spec/cdx-field-docs';
 
 export type {
   DocGraphEdge,

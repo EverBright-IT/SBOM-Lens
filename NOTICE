@@ -18,6 +18,11 @@ specification (https://spdx.dev, https://github.com/spdx/spdx-spec),
 Copyright The Linux Foundation and SPDX contributors, licensed under
 the Creative Commons Attribution License 3.0 (CC-BY-3.0).
 
+This product includes field documentation paraphrased from the CycloneDX
+specification (https://cyclonedx.org, the field descriptions of the JSON
+schemas in https://github.com/CycloneDX/specification), Copyright OWASP
+Foundation and CycloneDX contributors, licensed under the Apache License 2.0.
+
 This product includes the list of SPDX License List identifiers
 (https://spdx.org/licenses/) as packaged by spdx-license-ids, released
 under CC0-1.0, and the list of SPDX License List exception identifiers as

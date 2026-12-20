@@ -6,6 +6,19 @@ All notable changes to SBOM Lens. The format follows
 Lens 2.x keeps its own changelog in
 [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 
+## [Unreleased]
+
+### Added
+- **Field documentation for CycloneDX.** The info icon next to a field
+  appears for CycloneDX BOMs too, JSON and XML. Each text names the
+  CycloneDX field behind the row and says where SBOM Lens folds several
+  fields into one, as it does for creators, suppliers and licences; a click
+  opens that field in the JSON reference on cyclonedx.org, in the version
+  the BOM is written to (1.2 to 1.7). A field newer than that version, such
+  as the address country of 1.6, opens the first version that has it. The
+  supplier and originator countries and the supplier of the described
+  component carry the icon as well.
+
 ## [0.32.0] - 2026-12-18
 
 ### Added
