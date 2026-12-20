@@ -275,3 +275,31 @@ describe('CycloneDX XML services in another namespace', () => {
     expect(result.diagnostics.find((d) => d.code === 'CDX_SCHEMA_COMPOSITION_DANGLING_REF')?.message).toContain('x1');
   });
 });
+
+describe('CycloneDX XML persistent identifiers', () => {
+  it('collects repeated <omniborId> and <swhid> elements into the lists the JSON form has', () => {
+    const ids = {
+      omniborId: [
+        'gitoid:blob:sha1:a94a8fe5ccb19ba61c4c0873d391e987982fbbd3',
+        'gitoid:blob:sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+      ],
+      swhid: ['swh:1:cnt:94a9ed024d3859793618152ea559a168bbcbb5e2'],
+    };
+    const xml =
+      '<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1"><components>' +
+      '<component type="library" bom-ref="lib"><name>lib</name><purl>pkg:npm/lib@1.0.0</purl>' +
+      ids.omniborId.map((id) => `<omniborId>${id}</omniborId>`).join('') +
+      ids.swhid.map((id) => `<swhid>${id}</swhid>`).join('') +
+      '</component></components></bom>';
+    const json = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      specVersion: '1.6',
+      version: 1,
+      components: [{ type: 'library', 'bom-ref': 'lib', name: 'lib', purl: 'pkg:npm/lib@1.0.0', ...ids }],
+    });
+    const fromXml = loadedFromText('ids.cdx.xml', xml).document.elements[0]!;
+    const fromJson = loadedFromText('ids.cdx.json', json).document.elements[0]!;
+    expect(fromXml.externalRefs).toEqual(fromJson.externalRefs);
+    expect(fromXml.externalRefs?.map((ref) => ref.locator)).toEqual([...ids.omniborId, ...ids.swhid]);
+  });
+});

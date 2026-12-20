@@ -415,3 +415,41 @@ describe('CycloneDX shapes as TR-03183-2 appendix 8.2 prints them (read and name
     expect(hasUniqueIdentifier(app)).toBe(true);
   });
 });
+
+describe('CycloneDX persistent identifiers (1.6)', () => {
+  const GITOID = 'gitoid:blob:sha1:a94a8fe5ccb19ba61c4c0873d391e987982fbbd3';
+  const GITOID_256 = 'gitoid:blob:sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+  const SWHID = 'swh:1:cnt:94a9ed024d3859793618152ea559a168bbcbb5e2';
+  const component = (name: string, ids: Record<string, unknown>) => ({ type: 'library', 'bom-ref': name, name, ...ids });
+  const read = (...components: Record<string, unknown>[]) =>
+    parseDocument(input('ids.cdx.json', bom({ components }))).document!.elements;
+
+  it('reads omniborId and swhid as identifiers of the component, in order', () => {
+    const [both] = read(component('both', { omniborId: [GITOID, GITOID_256], swhid: [SWHID] }));
+    expect(both!.externalRefs).toEqual([
+      { category: 'PERSISTENT-ID', type: 'omniborId', locator: GITOID },
+      { category: 'PERSISTENT-ID', type: 'omniborId', locator: GITOID_256 },
+      { category: 'PERSISTENT-ID', type: 'swhid', locator: SWHID },
+    ]);
+  });
+
+  it('counts a component that states only one of them as identified', () => {
+    const elements = read(
+      component('only-swhid', { swhid: [SWHID] }),
+      component('only-omnibor', { omniborId: [GITOID] }),
+      component('neither', {}),
+    );
+    expect(elements.map((element) => [element.name, hasUniqueIdentifier(element)])).toEqual([
+      ['only-swhid', true],
+      ['only-omnibor', true],
+      ['neither', false],
+    ]);
+  });
+
+  it('reads a single string as one entry and nothing from empty or non-string entries', () => {
+    const [one, empty] = read(component('one', { swhid: SWHID }), component('empty', { omniborId: ['', '  '], swhid: [42, null] }));
+    expect(one!.externalRefs).toEqual([{ category: 'PERSISTENT-ID', type: 'swhid', locator: SWHID }]);
+    expect(empty!.externalRefs).toBeUndefined();
+    expect(hasUniqueIdentifier(empty!)).toBe(false);
+  });
+});

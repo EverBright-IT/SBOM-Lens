@@ -78,9 +78,10 @@ field-level (presence, patterns): SBOM Lens does not do legal interpretation.
 - `supplier`, `downloadLocation`, `copyright`, `originator` treat
   `NOASSERTION`/`NONE` as absent. `license` uses the concluded license,
   falling back to declared. `uniqueId` means purl, or an external reference
-  that identifies the package: CPE, SWID, SWHID, gitoid, or any
-  `PACKAGE-MANAGER` or `PERSISTENT-ID` reference; references that point
-  somewhere (website, vcs, advisory, bom, url) do not count.
+  that identifies the package: CPE, SWID, SWHID, gitoid (CycloneDX
+  `omniborId`), or any `PACKAGE-MANAGER` or `PERSISTENT-ID` reference;
+  references that point somewhere (website, vcs, advisory, bom, url) do not
+  count.
   `pattern`/`values` do not apply to `uniqueId`/`checksum`.
 - `relationships` counts dependency statements: `DEPENDS_ON`, `CONTAINS`
   and their variants, which CycloneDX `dependencies[]` and nested

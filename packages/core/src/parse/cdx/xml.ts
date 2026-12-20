@@ -256,6 +256,12 @@ function readComponent(el: XmlElement): Record<string, unknown> {
       case 'evidence':
         out.evidence = readEvidence(child);
         break;
+      case 'omniborId':
+      case 'swhid':
+        // Repeated without a wrapper (XSD 1.6), a list in JSON: a second
+        // element must not replace the first.
+        appendText(out, child.name, child.text);
+        break;
       case 'name':
       case 'version':
       case 'description':
@@ -324,6 +330,14 @@ function readProperties(el: XmlElement): Record<string, unknown>[] {
   return ownChildren(el)
     .filter((c) => c.name === 'property')
     .map((p) => ({ name: p.attrs.name, value: p.text }));
+}
+
+/** Text of an element the XSD repeats without a wrapper, collected into the list the JSON form has. */
+function appendText(out: Record<string, unknown>, key: 'omniborId' | 'swhid', text: string): void {
+  if (text === '') return;
+  const prior = Object.hasOwn(out, key) ? out[key] : undefined;
+  if (Array.isArray(prior)) prior.push(text);
+  else out[key] = [text];
 }
 
 /**

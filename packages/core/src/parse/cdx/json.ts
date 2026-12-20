@@ -556,9 +556,10 @@ function readHashes(value: unknown): Checksum[] | undefined {
 }
 
 /**
- * External references plus the component's CPE: the cpe field is first-class
- * in CycloneDX and lands as a SECURITY reference, which is exactly where the
- * VEX overlay's CPE matching looks.
+ * External references plus the identifiers a component states in fields of
+ * its own. The cpe field is first-class in CycloneDX and lands as a SECURITY
+ * reference, which is exactly where the VEX overlay's CPE matching looks; the
+ * SWID tag id, the OmniBOR ids and the SWHIDs follow.
  */
 function readExternalRefs(node: Record<string, unknown>): ExternalRef[] | undefined {
   const out: ExternalRef[] = [];
@@ -577,6 +578,15 @@ function readExternalRefs(node: Record<string, unknown>): ExternalRef[] | undefi
   // 2.3 files swid under the security category, as it does the CPE.
   const swid = isRecord(node.swid) ? asString(node.swid.tagId) : undefined;
   if (swid) out.push({ category: 'SECURITY', type: 'swid', locator: swid });
+  // OmniBOR artifact ids (gitoid) and SWHIDs (1.6+): persistent identifiers
+  // of the component's content, under PERSISTENT-ID as SPDX 2.3 files gitoid
+  // and swh. Lists in the schema; a single string is read as one entry.
+  for (const field of ['omniborId', 'swhid'] as const) {
+    const value = own(node, field);
+    for (const id of typeof value === 'string' ? [value] : asStringArray(value)) {
+      if (id.trim() !== '') out.push({ category: 'PERSISTENT-ID', type: field, locator: id });
+    }
+  }
   for (const r of asRecordArray(node.externalReferences)) {
     const url = asString(r.url);
     if (url) out.push({ type: asString(r.type) ?? 'other', locator: url });

@@ -269,9 +269,9 @@ for authoritative validation use
   not parsed.
 - **CycloneDX 1.x** as JSON or XML: components (including nested
   assemblies), dependencies (an entry without targets states that a
-  component has none), purl and CPE identity, hashes, licenses,
-  cryptographic assets (CBOM), where a component was found
-  (`evidence.occurrences`), the address country of a supplier or
+  component has none), purl, CPE, SWID, OmniBOR and SWHID identity,
+  hashes, licenses, cryptographic assets (CBOM), where a component was
+  found (`evidence.occurrences`), the address country of a supplier or
   manufacturer, properties, and BOM-Links. A reference of type `bom`
   (`urn:cdx:...`) resolves across loaded BOMs through the same cascade
   machinery. Read-only viewing, no conversion.

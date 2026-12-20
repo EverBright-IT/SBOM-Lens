@@ -24,6 +24,14 @@ Lens 2.x keeps its own changelog in
   CycloneDX, instead of SPDXID. Where a BOM states none or uses one twice,
   SBOM Lens generates the id, and the label now says `Generated id`.
 
+### Fixed
+- **CycloneDX OmniBOR and SWHID identifiers are read.** A component's
+  `omniborId` and `swhid` (1.6 and later), in JSON and XML, appear among
+  its external references, and a component identified only by one of them
+  now counts in the unique identifier checks of every preset. The reader
+  skipped both fields, so such a component counted as one without an
+  identifier; that check can cover more packages of such a BOM now.
+
 ## [0.32.0] - 2026-12-18
 
 ### Added

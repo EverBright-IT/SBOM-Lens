@@ -138,7 +138,7 @@ function buildDocs(minor: number): CdxDocs {
       ),
       externalRefs: component(
         'externalReferences',
-        'externalReferences: addresses of systems, sites and information that may be relevant but are not part of the BOM, each with a type such as website, vcs or distribution. The viewer lists the cpe and the SWID tag id of the component here as well.',
+        'externalReferences: addresses of systems, sites and information that may be relevant but are not part of the BOM, each with a type such as website, vcs or distribution. The viewer lists the cpe, the SWID tag id and the omniborId and swhid entries (1.6 and later) of the component here as well.',
       ),
       checksums: component(
         'hashes',

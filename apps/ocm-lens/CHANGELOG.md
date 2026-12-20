@@ -3,6 +3,15 @@
 OCM Lens 2.x versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- **Inherited from the shared core.** In a CycloneDX SBOM of a delivery, a
+  component that states an OmniBOR id (`omniborId`) or a SWHID (`swhid`),
+  both 1.6 and later, now counts on the "purl or other ID" line of the SBOM
+  fact sheet and in the unique identifier checks of its NTIA and BSI lines.
+  The reader skipped both fields.
+
 ## [2.4.3] - pre-release
 
 ### Changed
