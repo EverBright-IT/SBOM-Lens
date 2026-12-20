@@ -30,13 +30,13 @@ document from loading, and nothing here fails a build.
 
 Findings carry a stable code with a `_SCHEMA_` infix, prefixed by the format:
 
-| Prefix | Format | Rules |
-|---|---|---|
-| `SPDX2_SCHEMA_*` | SPDX 2.x (JSON, YAML, tag-value) | 14 |
-| `SPDX3_SCHEMA_*` | SPDX 3.0.x (JSON-LD) | 12 |
-| `CDX_SCHEMA_*` | CycloneDX 1.x (JSON, XML) | 17 |
-| `CSAF_SCHEMA_*` | CSAF 2.0 and 2.1 advisories (the overlay, not the SBOM) | 9 |
-| `OCM_SCHEMA_*` | OCM component descriptors | 9 |
+| Prefix | Format |
+|---|---|
+| `SPDX2_SCHEMA_*` | SPDX 2.x (JSON, YAML, tag-value) |
+| `SPDX3_SCHEMA_*` | SPDX 3.0.x (JSON-LD) |
+| `CDX_SCHEMA_*` | CycloneDX 1.x (JSON, XML) |
+| `CSAF_SCHEMA_*` | CSAF 2.0 and 2.1 advisories (the overlay, not the SBOM) |
+| `OCM_SCHEMA_*` | OCM component descriptors (in OCM Lens) |
 
 **SPDX 2.x**: the version literal, `dataLicense` (the spec mandates CC0-1.0),
 the `SPDXRef-<idstring>` identifier grammar, `documentNamespace` as an absolute
@@ -174,7 +174,8 @@ readable and the cost of checking does not grow with the number of offenders.
 Two things are a contract, not an implementation detail:
 
 - **`isSpecFinding(code)`**, exported from `@sbomlens/core`. The viewer splits
-  its diagnostics rows on it, and the CLI makes the same split.
+  its diagnostics rows on it, and any consumer of the core can make the same
+  split.
 - **The `_SCHEMA_` infix.** Every lint code carries it (`SPDX2_SCHEMA_*`,
   `SPDX3_SCHEMA_*`, `CDX_SCHEMA_*`, `CSAF_SCHEMA_*`, `OCM_SCHEMA_*`), and no
   parser code may. The TR-03191 measurement on CSAF documents is neither: it
@@ -205,5 +206,6 @@ reference implementation:
 The two are complementary, and the split mirrors how the compliance profiles
 relate to sbomqs: the reference tool owns breadth and authority, SBOM Lens
 owns immediacy. Spec findings appear while you read the document, need no
-install, work offline, and cover CycloneDX and OCM in the same idiom. When a
+install, work offline, and cover CycloneDX (and, in OCM Lens, OCM) in the
+same idiom. When a
 finding matters for a contract or an audit, confirm it with tools-java.

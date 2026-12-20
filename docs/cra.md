@@ -11,7 +11,7 @@ This is orientation, not legal advice. SBOM Lens is a viewer and checker: it
 does not assess conformity, and no report it produces is a compliance
 verdict.
 
-## Timeline (as of October 2026)
+## Timeline (as of December 2026)
 
 - **11 September 2026: reporting applies (Article 14).** Manufacturers report
   actively exploited vulnerabilities and severe incidents through ENISA's
@@ -22,14 +22,23 @@ verdict.
   (Annex I, Part II, point 1): drawn up in a commonly used, machine-readable
   format, covering at least the top-level dependencies, and provided to
   market surveillance authorities on request (Article 13(25)).
-- **Not yet published:** the implementing act that may specify the SBOM's
-  format and elements (Article 13(24)), and harmonised standards of the
-  EN 40000 series cited in the Official Journal. Until they exist, BSI
+- **Not yet adopted:** the implementing act that may specify the SBOM's
+  format and elements (Article 13(24)).
+- **Harmonised standards on the way:** CEN and CENELEC published the first
+  two parts of the EN 40000 series in November 2026, EN 40000-1-1
+  (vocabulary) and EN 40000-1-2 (principles, product risk management and
+  lifecycle activities). The part on vulnerability handling, which addresses
+  the obligations of Annex I, Part II, the SBOM among them, is announced for
+  January 2027 and
+  foreseen for citation in the Official Journal; a standard gives a
+  presumption of conformity only once it is cited there. Until then, BSI
   [TR-03183-2](https://www.bsi.bund.de/dok/TR-03183) is the most concrete
-  technical reading, and it is the one SBOM Lens checks against.
+  technical reading of the SBOM obligation, and it is the one SBOM Lens
+  checks against.
 
-Check the current state on [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2024/2847/oj)
-and the [Commission's CRA reporting page](https://digital-strategy.ec.europa.eu/en/policies/cra-reporting)
+Check the current state on [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2024/2847/oj),
+the [Commission's CRA reporting page](https://digital-strategy.ec.europa.eu/en/policies/cra-reporting)
+and [CEN-CENELEC](https://www.cencenelec.eu/news-events/news/2026/en-in-the-spotlight/2026-11-19-cra-standards-en-40000-1-1-and-en-40000-1-2/)
 before relying on these dates.
 
 ## What SBOM Lens covers

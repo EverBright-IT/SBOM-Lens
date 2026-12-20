@@ -1,7 +1,7 @@
 {
   "name": "@sbomlens/core",
   "version": "0.32.0",
-  "description": "Framework-free SPDX model, parsers, cascade resolution, and analysis for SBOM Lens.",
+  "description": "Framework-free SBOM model (SPDX, CycloneDX), parsers, cascade resolution, and analysis for SBOM Lens and OCM Lens.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",

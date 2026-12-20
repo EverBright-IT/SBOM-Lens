@@ -1,7 +1,7 @@
 {
   "name": "@sbomlens/web",
   "version": "0.32.0",
-  "description": "SBOM Lens web app: a fast, minimal viewer for SPDX SBOMs.",
+  "description": "SBOM Lens web app: a fast, minimal viewer for SPDX and CycloneDX SBOMs.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",

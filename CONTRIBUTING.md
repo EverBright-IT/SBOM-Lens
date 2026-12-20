@@ -61,6 +61,11 @@ between, and `CHANGELOG.md` names every change a release brings.
   pinned byte-for-byte by tests.
 - **Keep the UI lean.** System fonts, slate + one accent color, no component
   libraries. Large lists must be virtualized.
+- **Docs move with the code.** A change that users see updates the README or
+  the page under `docs/` that describes it, and `CHANGELOG.md` (OCM Lens:
+  `apps/ocm-lens/CHANGELOG.md`). The README screenshot comes from
+  `npm run screenshot -w @sbomlens/web` (set `SCREENSHOT_URL` when the app
+  does not run on the dev server's port).
 
 ## Commit style
 

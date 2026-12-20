@@ -87,8 +87,8 @@ and in the Markdown report.
 
 The EU roadmap, PCI DSS and BSI TR-02102-1 presets use profile schema v7 (see
 [compliance-profiles.md](compliance-profiles.md)): the BSI rows on a parameter,
-mode or curve scope by the identified class, so a 1.6 CBOM no longer reads
-"none in scope" there; the EU roadmap adds rows for the identified class, for
+mode or curve scope by the identified class, so they count the assets of a
+1.6 CBOM too; the EU roadmap adds rows for the identified class, for
 where each asset is used, and for whether a stated relationship ties it to a
 component; the PCI rows on algorithms count only what a cipher suite lists.
 The DORA preset reads certificates and keys and is unchanged.

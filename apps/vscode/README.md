@@ -1,7 +1,6 @@
 # SBOM Lens for VS Code
 
 [![Open VSX Version](https://img.shields.io/open-vsx/v/everbright-it/sbomlens?label=Open%20VSX)](https://open-vsx.org/extension/everbright-it/sbomlens)
-[![VS Marketplace](https://img.shields.io/visual-studio-marketplace/v/everbright-it.sbomlens?label=VS%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=everbright-it.sbomlens)
 
 View SPDX and CycloneDX SBOMs and CBOMs, including cascading document
 hierarchies, right in your editor. The full [SBOM Lens](https://sbom-lens.everbright-it.de/) viewer as a
@@ -22,8 +21,8 @@ conflicts, release diff, and quality reports.
 - **Any other file name**: open the file, then run *Open with SBOM Lens*
   from the command palette. It opens the active file whatever it is
   called; the content decides what it is.
-- **Open folder with SBOM Lens**: right-click a folder, and every SPDX
-  document under it loads into one panel.
+- **Open folder with SBOM Lens**: right-click a folder, and every SBOM under
+  it with one of those file names loads into one panel.
 - **SBOM Lens: Scan workspace for SBOMs**: the command-palette way to load
   the whole workspace (files over 50 MB are skipped).
 - **From URL**: fetches run in the extension host, so browser CORS limits
@@ -75,14 +74,14 @@ conflicts, release diff, and quality reports.
   looking at. A reading aid, not a conformance verdict.
 - **Private by design.** Documents are parsed locally inside the editor.
   Nothing is uploaded anywhere.
-- Field info tooltips carry the SPDX 2.3 spec docs and link into the exact
-  section of the specification; the theme follows your editor.
+- Field info tooltips carry the SPDX 2.3 and 3.0.1 spec docs and link into
+  the exact section of the specification; the theme follows your editor.
 
 > Working with **Open Component Model** deliveries (component descriptors,
 > CTF / component archives)? That is
 > [OCM Lens](https://open-vsx.org/extension/everbright-it/ocmlens), the
-> sibling extension built from the same codebase. SBOM Lens stays a focused
-> SPDX viewer.
+> sibling extension built from the same codebase. SBOM Lens reads SBOMs, not
+> deliveries.
 
 ## Limits
 

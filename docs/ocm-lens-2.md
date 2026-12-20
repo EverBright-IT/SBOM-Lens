@@ -1,13 +1,16 @@
-# OCM Lens 2.0 - the OCM-native delivery explorer
+# OCM Lens 2.x: the OCM-native delivery explorer
 
-> **This is the 2.0 rebuild** (`apps/ocm-lens`): a standalone app that models
-> OCM in the spec's own vocabulary. The 1.x flavor (OCM mapped onto the SPDX
-> document model inside `apps/web`) is frozen and will be removed once the
-> VS Code extension has moved over. Code home is this monorepo; OCM Lens 2.0
-> versions independently (2.x, own changelog in `apps/ocm-lens/`).
+> **OCM Lens 2.x** (`apps/ocm-lens`) is a standalone app that models OCM in
+> the spec's own vocabulary. It versions independently of SBOM Lens (its own
+> 2.x line and changelog in `apps/ocm-lens/`). The VS Code extension
+> `everbright-it.ocmlens` runs it on the pre-release channel, and the web app
+> runs at <https://ocm-lens.everbright-it.de/beta/>. OCM Lens 1.x, which maps
+> OCM onto the SPDX document model inside `apps/web`, is frozen
+> ([docs/ocm.md](ocm.md)); 2.x replaces it. The product home is
+> <https://gitlab.com/everbrightit-group/ocm-lens>.
 
-Open a delivery - a CTF (`.ctf`/`.tar`/`.tgz`), a component archive, or a
-bare component descriptor - and see it as one picture: which component
+Open a delivery (a CTF as `.ctf`, `.tar` or `.tgz`, a component archive, or a
+bare component descriptor) and see it as one picture: which component
 versions it aggregates, what actually ships, whether the bytes match the
 descriptor, and whether the signatures hold. Everything parses client-side
 in a worker; files never leave the machine.
@@ -19,14 +22,14 @@ in a worker; files never leave the machine.
 
 - **Component versions** (`OcmCv`): identity, provider, labels, repository
   contexts, signatures, resources/sources (`OcmArtifact`), references
-  (`OcmRef`), plus the verbatim parsed descriptor root - the exact bytes-shape
+  (`OcmRef`), plus the verbatim parsed descriptor root: the exact shape
   signature verification normalizes.
 - **The reference graph**, reconstructed from the flat archive: aggregation
   is by identity with unbounded depth (the spec sets no limit). Roots are
   CVs nothing points at; a CV referenced twice is `shared` (diamond); a
   cycle-closing edge (the spec is silent on cycles) is marked `cyclic`,
-  excluded from incoming-edge counting - which provably leaves every
-  strongly connected subgraph with a natural entry point - and shown broken
+  excluded from incoming-edge counting (which provably leaves every
+  strongly connected subgraph with a natural entry point), and shown broken
   in the UI.
 - **Transport classification** per artifact: `transported` (localBlob with
   bytes in the archive), `external` (ociArtifact, github, s3, ...),
@@ -51,7 +54,7 @@ in a worker; files never leave the machine.
   version a tag already delivered.
 - **Completeness**: resources only (sources are provenance, not deployment
   need). `airGapReady` additionally requires a complete in-bundle reference
-  closure - an unresolved reference is a network dependency in disguise.
+  closure: an unresolved reference is a network dependency in disguise.
 - **Blob statistics** over the content-addressed store: unique blobs,
   sharing, dedup savings.
 
@@ -61,7 +64,7 @@ opened.
 
 ## The views (apps/ocm-lens)
 
-- **Dashboard**: the delivery at a glance - CV/root counts, archive size and
+- **Dashboard**: the delivery at a glance: CV and root counts, archive size and
   dedup, transported vs external vs broken, digest mismatches, reference
   closure, signatures and SBOM coverage, findings. Every card jumps into the view that explains
   it.
@@ -86,8 +89,8 @@ opened.
 - **Verify**: digests aggregated (checked at load time, mismatches linked;
   "all match" only when every declared digest was checked, otherwise the
   number not checked), signature verification against pinned keys (pref key
-  shared with 1.x) or a pasted PEM key/certificate (chain NOT validated -
-  the certificate is used only for its key), and the acceptance-report
+  shared with 1.x) or a pasted PEM key or certificate (the chain is NOT
+  validated; the certificate is used only for its key), and the acceptance-report
   export. A signature reads *valid* only when the component versions the
   signed descriptor references are part of the delivery and match the
   digests it records; a differing one makes it *invalid*, a missing one
@@ -258,11 +261,10 @@ under `digests.mismatch` and keeps its shape.
 verdict the product can give: three aggregation levels
 (platform, observability, base), a diamond (base referenced twice), one
 external `ociArtifact`, a deliberate digest mismatch (`obs-config`), two
-embedded SPDX SBOMs - and `ecme.org/webstack`, signed with the **current
-ocm CLI (v0.13.0, RSASSA-PSS, jsonNormalisation/v4alpha1)** against the
-committed test keypair. Paste or pin `examples/ecme-public-key.pem` in the
-Verify view and the signature turns green; the original July verification
-engine handles the new toolchain's output unchanged. Fixture facts are
+embedded SPDX SBOMs, and `ecme.org/webstack`, signed with the **ocm CLI
+v0.13.0 (RSASSA-PSS, jsonNormalisation/v4alpha1)** against the committed test
+keypair. Paste or pin `examples/ecme-public-key.pem` in the Verify view and
+the signature turns green. Fixture facts are
 pinned by `bundle.demo.test.ts`; the generator guards the signed blobs'
 bytes by hash.
 
@@ -314,28 +316,12 @@ app talks to it through a small host layer (`apps/ocm-lens/src/host/`):
   open the panel shows; the app drops an answer that arrives for a
   delivery opened earlier.
 
-## Release procedure (2.x version line)
+## Releases
 
-OCM Lens 2.x versions independently: `apps/ocm-lens/package.json` and
-`apps/vscode-ocm/package.json` carry the same 2.x number (the UI reads it
-from package.json; `apps/ocm-lens/src/version.test.ts` enforces the 2.x
-line and the match) while the monorepo stays on its 0.x lockstep. The
-lockstep command `npm version <v> --workspaces` bumps every workspace,
-these included; the same test fails the suite when that happens and names
-the one-line fix.
-
-To release: bump both package.json files plus `apps/ocm-lens/CHANGELOG.md`
-(then `npm install --package-lock-only`), and tag `ocm-lens-v<version>`.
-That tag namespace runs `vsix-ocm` (packaged with `--pre-release` while
-2.x is in beta), the manual publish jobs for Open VSX and the Marketplace
-(both `--pre-release`; `vsce` refuses a package that was not packed as
-one), and the release jobs. The mirrored tag also runs `release-ocm` in
-the GitHub release workflow, which marks the GitHub release as a
-pre-release. The plain `v*` tags no longer build or publish OCM Lens. When
-2.x goes stable, switch `vsix-ocm` and `release-ocm` to `npm run package`,
-drop `--pre-release` from the publish jobs, and replace `--prerelease`
-with `--latest=false` on GitHub; the stable version must be higher than
-the last pre-release.
+OCM Lens 2.x has its own version line and tags (`ocm-lens-v<version>`); the
+two package.json files that carry the version, the changelog, and the move
+from the pre-release channel to the stable one are described in
+[apps/vscode/DEVELOPMENT.md](../apps/vscode/DEVELOPMENT.md).
 
 ## Size behavior (air-gap scale)
 
@@ -383,8 +369,10 @@ the last pre-release.
 
 ## Limits (deliberate, 2.x)
 
-- Read-only; no signing, no registry writes. Registry browsing returns with
-  the extension move (stage H).
+- Read-only; no signing, no registry writes. A component version comes from
+  a registry only in the VS Code extension (*Open component version from
+  registry*); the browser cannot reach registries, which answer no
+  cross-origin requests.
 - Registry access (VS Code extension): the token service has to live on the
   registry's own host or be one of the known token hosts (Docker Hub,
   gitlab.com); a self-managed GitLab with a separate registry domain does
@@ -397,9 +385,12 @@ the last pre-release.
   only in their OCI grammar.
 - Signature verification: RSASSA-PSS and PKCS#1 v1.5 over
   `jsonNormalisation/v2|v3|v4alpha1`; certificate chains and trust policies
-  are not validated (key pinning is the honest alternative). The first 32
-  signatures of a component version are checked; the rest is listed as
-  not checked.
+  are not validated (key pinning is the honest alternative). Since 0.23 the
+  ocm CLI signs with `jsonNormalisation/v4alpha3` by default, and such a
+  signature reads *unverifiable* until OCM Lens computes that form
+  ([OCM-Lens#1](https://github.com/EverBright-IT/OCM-Lens/issues/1)). The
+  first 32 signatures of a component version are checked; the rest is listed
+  as not checked.
 - SBOMs are graded as evidence (binding, coverage, fact sheet), and their
   packages are listed with where they ship. Vulnerability statements come
   only from VEX and CSAF files (in the delivery or added), never from an
@@ -407,8 +398,8 @@ the last pre-release.
   stay in SBOM Lens; files listed in SBOMs are counted, not listed, so a
   statement that names a product only by a file hash reaches a package
   with that checksum or with a distribution artifact of that hash, never a
-  file entry (it then shows as a statement without a package). SBOMs and VEX documents attached to images as OCI
-  referrers are not read.
+  file entry (it then shows as a statement without a package). SBOMs and VEX
+  documents attached to images as OCI referrers are not read.
 - Stored images and charts are checked byte by byte: the resource digest
   covers the manifest or index, and every blob below it (the manifests an
   index names, every config and layer) is hashed against the digest
@@ -422,4 +413,4 @@ the last pre-release.
   unchecked.
 - Archive limits are inherited from the shared walker (see
   [docs/ocm.md](ocm.md)): entry caps, preview caps.
-- One delivery at a time; delivery-to-delivery diff is on the 2.x roadmap.
+- One delivery at a time; comparing two deliveries is not built.

@@ -2,7 +2,7 @@
 
 [![Open VSX Version](https://img.shields.io/open-vsx/v/everbright-it/ocmlens?label=Open%20VSX)](https://open-vsx.org/extension/everbright-it/ocmlens)
 
-> **OCM Lens 2.0 is on the pre-release channel.** In the Extensions view,
+> **OCM Lens 2.x is on the pre-release channel.** In the Extensions view,
 > open OCM Lens and choose **Switch to Pre-Release Version**. Editors that
 > support pre-releases keep the release channel on OCM Lens 1.x until 2.x
 > goes stable.
@@ -13,7 +13,7 @@ and see what the delivery is: which component versions it aggregates, what
 actually ships, whether it can be deployed without network access, and
 whether digests and signatures hold.
 
-![OCM Lens 2.0: the delivery dashboard with component versions, transport status, reference closure, signatures, and embedded SBOMs](https://gitlab.com/everbrightit-group/sbom-lens/-/raw/main/docs/ocm-lens-2-hero.png)
+![OCM Lens 2.x: the delivery dashboard with component versions, transport status, reference closure, signatures, and embedded SBOMs](https://gitlab.com/everbrightit-group/sbom-lens/-/raw/main/docs/ocm-lens-2-hero.png)
 
 ## Opening deliveries
 
@@ -57,7 +57,7 @@ whether digests and signatures hold.
   an SBOM, say). License identifiers counted, versions that differ between
   artifacts, export as CSV or JSON.
 - **Vulnerabilities.** What the supplier states about known
-  vulnerabilities in the shipped packages, from OpenVEX and CSAF 2.0
+  vulnerabilities in the shipped packages, from OpenVEX and CSAF 2.0 or 2.1
   documents in the delivery or added by you, read offline: status per
   package and image, the supplier's action or justification, and the
   statements that name nothing in the package list. OCM Lens does not scan;
@@ -79,13 +79,13 @@ whether digests and signatures hold.
 
 ## Coming from 1.x
 
-2.0 is a rebuild around the OCM model, and V1 deliberately leaves some 1.x
+2.0 is a rebuild around the OCM model, and it deliberately left some 1.x
 features out: the Inventory, Conflicts, Licenses, Map, and Diff views,
 comparing two registry versions, the VEX/CSAF overlay, compliance profiles
 (`.ocmlens/profile.json`), and spec info tooltips. 2.1 brought SBOM
-evidence, 2.2 the Packages view, which takes over from Inventory,
-Conflicts and Licenses for a delivery, and 2.3 the VEX/CSAF overlay; the
-delivery diff comes next. One delivery is open at a time. Keys you pinned
+evidence, 2.2 the Packages view, which takes over from Inventory, Conflicts
+and Licenses for a delivery, and 2.3 the VEX/CSAF overlay. A diff of two
+deliveries is not there yet. One delivery is open at a time. Keys you pinned
 in 1.x carry over. The full list is in the
 [changelog](https://gitlab.com/everbrightit-group/sbom-lens/-/blob/main/apps/ocm-lens/CHANGELOG.md).
 
@@ -96,6 +96,9 @@ in 1.x carry over. The full list is in the
 - **Signatures:** certificate chains, trust policies, timestamping, and the
   deprecated `jsonNormalisation/v1` are out of scope and reported as
   unverifiable rather than guessed. A certificate is used only for its key.
+  Signatures the `ocm` CLI writes since 0.23 use `jsonNormalisation/v4alpha3`
+  by default and read as unverifiable for now
+  ([issue #1](https://github.com/EverBright-IT/OCM-Lens/issues/1)).
 - **Archives:** up to 10,000 entries; compressed `.tgz` up to 2 GiB
   decompressed (repack larger ones as plain `.tar`); links inside tars are
   never followed. Content previews are capped (64 KB of text, 500 files).
@@ -107,7 +110,7 @@ in 1.x carry over. The full list is in the
 - **VS Code Marketplace**:
   [`everbright-it.ocmlens`](https://marketplace.visualstudio.com/items?itemName=everbright-it.ocmlens).
 
-Then switch to the pre-release version to get 2.0.
+Then switch to the pre-release version to get 2.x.
 
 ## Links
 

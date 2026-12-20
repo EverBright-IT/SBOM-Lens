@@ -1,10 +1,11 @@
 # Compliance profiles
 
-SBOM Lens ships the [NTIA minimum elements (2021)](https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom) as its default quality
-report, and
-lets every organization define its **own** minimum elements as a small JSON
-file. The active profile drives the Quality section of each document and its
-Markdown export; nothing else in the app changes.
+SBOM Lens ships the
+[NTIA minimum elements (2021)](https://www.ntia.gov/report/2021/minimum-elements-software-bill-materials-sbom)
+as its default quality report, several presets (below), and lets every
+organization define its **own** minimum elements as a small JSON file. The
+active profile drives the Quality section of each document and its Markdown
+export; nothing else in the app changes.
 
 Profiles are pure data. There is no code execution, and license checks stay
 field-level (presence, patterns): SBOM Lens does not do legal interpretation.
@@ -394,8 +395,11 @@ match), ids unique, `algorithms` ≤ 8 entries.
 ## Importing a profile
 
 - **Drop it into the window** (or pick *Compliance profile...* in the Open
-  menu). Detection is content-based (the `schema` field), not by file name.
-  Imported profiles persist in the browser/editor and auto-activate.
+  menu, or load it in the URL dialog). Detection is content-based (the
+  `schema` field), not by file name. Imported profiles persist in the browser
+  or editor and become the active profile. A profile that answers a fetch
+  for a document (a deep link, an SBOM source of the catalog, a reference
+  fetch) is named and not imported.
 - **Deployment catalog**: `sbomlens.catalog.json` may list profiles the
   instance rolls out to everyone (never auto-activated):
 
@@ -404,21 +408,16 @@ match), ids unique, `algorithms` ≤ 8 entries.
   ```
 
 - **VS Code**: put `.sbomlens/profile.json` into the workspace; the
-  extension pushes it into every SBOM Lens panel automatically. In **OCM
-  Lens** the same mechanism reads `.ocmlens/profile.json`: each product
-  keeps its own directory so both can live in one workspace with different
-  rules.
+  extension pushes it into every SBOM Lens panel automatically.
 
 Switch profiles in the Quality section's dropdown; `×` removes an imported
-profile (falls back to the builtin: NTIA minimum elements (2021) in SBOM Lens,
-OCM component essentials in OCM Lens); **Export** writes the current report
-as Markdown for audits. Up to 16 imported profiles (256 KB total) persist;
+profile (the report falls back to the builtin, NTIA minimum elements (2021));
+**Export** writes the current report as Markdown for audits. Up to 16 imported profiles (256 KB total) persist;
 anything beyond that stays session-only with a notice.
 
 ## Builtin presets
 
-Besides the default (NTIA minimum elements (2021) for SPDX documents, OCM
-component essentials for component descriptors), the dropdown offers:
+Besides the default (NTIA minimum elements (2021)), the dropdown offers:
 
 - **[CISA 2026 minimum elements](https://www.cisa.gov/resources-tools/resources/2026-minimum-elements-software-bill-materials-sbom)**: the data fields of the *2026 Minimum
   Elements for a Software Bill of Materials* (CISA, NSA, FBI and 16
@@ -610,18 +609,19 @@ component essentials for component descriptors), the dropdown offers:
 Builtin presets are code, not stored data: they cannot be removed, and the
 selection persists per product.
 
-## Norm scores in CI
+## Scores in CI
 
-For scoring SBOMs against the published standards themselves, use
+For scoring SBOMs against the published standards in a pipeline, use
 [sbomqs](https://github.com/interlynk-io/sbomqs): it implements BSI
-TR-03183-2 (v1.1, v2.0, v2.1), the NTIA minimum elements, FSCT v3, and
-OpenChain Telco, reads both SPDX and CycloneDX, and is actively
-maintained. As of sbomqs v2.0.12 it carries no scorer for the 2026
-minimum elements. SBOM Lens deliberately does not compete on standards breadth;
-the BSI preset above stays a viewer-side approximation.
+TR-03183-2 (v1.1, v2.0 and v2.1), the NTIA minimum elements and, since
+v2.1.0 (August 2026), their 2026 successor, FSCT v3 and OpenChain Telco,
+reads both SPDX and CycloneDX, and is actively maintained. SBOM Lens
+deliberately does not compete on standards breadth; the BSI preset above
+stays a viewer-side approximation.
 
-Profiles cover what a standards scorer cannot: checks you define yourself
-(field patterns, thresholds, format baselines), evaluation of a resolved
-multi-document cascade as one workspace, and one rule set driving the
-viewer and the gate alike. The two combine well in a pipeline: sbomqs for
-the standard score, your own profile for the acceptance rules.
+Profiles cover what a standards scorer does not: checks you define yourself
+(field patterns, thresholds, format baselines), and a resolved multi-document
+cascade measured as one workspace, in the browser or in VS Code, next to the
+documents they judge. SBOM Lens has no command-line version: for a gate in
+CI, sbomqs is the tool; for reading why a document passes or fails, the
+profile report in SBOM Lens.

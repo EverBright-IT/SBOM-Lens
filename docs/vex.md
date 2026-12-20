@@ -6,14 +6,14 @@
 > lookup, no version-range analysis, and no scanning. If nobody issued a
 > statement, the viewer shows nothing, and says so.
 
-Load an [OpenVEX](https://github.com/openvex/spec) or
+Load an [OpenVEX](https://github.com/openvex/spec),
 [CSAF 2.0](https://docs.oasis-open.org/csaf/csaf/v2.0/csaf-v2.0.html) or
 [CSAF 2.1](https://docs.oasis-open.org/csaf/csaf/v2.1/csaf-v2.1.html)
 document next to your SBOMs. Drop it, pick it, or fetch it from a URL,
-exactly like any other file (the content sniff recognizes both), and every
-statement is matched against the loaded inventory by package URL. The two
-formats share one overlay: load them together and their findings merge,
-arbitrated by the same time rule.
+exactly like any other file (the content sniff recognizes both formats), and
+every statement is matched against the loaded inventory by package URL, CPE
+or file hash. The two formats share one overlay: load them together and
+their findings merge, arbitrated by the same time rule.
 
 ## What you see
 
@@ -64,8 +64,9 @@ id. SBOM Lens resolves that indirection before matching:
   description/summary note the description. `document.tracking` supplies
   the id, timestamp, version and status; `document.category` (the profile),
   `title` and the TLP label are shown next to the document.
-- CSAF 2.1 (Committee Specification Draft 04, 21 October 2026) is read
-  alongside 2.0: `metrics[]` replaces `scores[]` (the TR-03191 CVSS row
+- CSAF 2.1 is read alongside 2.0. The reader was checked against Committee
+  Specification Draft 04 (21 October 2026); the Committee Specification of
+  9 November 2026 keeps the same JSON schema: `metrics[]` replaces `scores[]` (the TR-03191 CVSS row
   reads either), the remediation categories `fix_planned` and
   `optional_patch` are shown as stated and count as neither a fix nor a
   no-fix for the TR-03191 fixing-versions row, and the `csaf_withdrawn`,
@@ -107,7 +108,7 @@ windows and the 48-hour reaction to BSI warnings cannot be read off a file
 and are not measured.
 
 A handful of CSAF schema facts this reader relies on are reported as spec
-findings (`CSAF_SCHEMA_*`, nine codes): the version (2.0 or 2.1), the
+findings (`CSAF_SCHEMA_*`): the version (2.0 or 2.1), the
 mandatory tracking and publisher fields, the CVE id pattern, product ids
 referenced anywhere (status buckets, remediations, flags, threats, 2.0
 scores, 2.1 metrics and first known exploitation dates) but never defined
@@ -211,5 +212,5 @@ covered).
 The demo cascade ships two synthetic advisories over the same packages,
 `examples/acme-advisories.openvex.json` and
 `examples/acme-advisories.csaf.json` (fictional CVE ids marked as demo
-data), so *Load example* in the SBOM flavor shows both formats in one
-overlay with one click.
+data), so *Load example* in SBOM Lens shows both formats in one overlay with
+one click.

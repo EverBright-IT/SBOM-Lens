@@ -1,10 +1,12 @@
-# OCM deliveries (Software Bill of Delivery)
+# OCM Lens 1.x: OCM deliveries in the SBOM viewer (frozen)
 
-> **This is OCM Lens.** Component descriptors and delivery archives belong to
-> the OCM flavor of this codebase: SBOM Lens is an SPDX viewer and ships
-> none of this code (`@sbomlens/core/ocm` + `HAS_DELIVERIES`, proven by a CI
-> gate). Build it with `npm run build:ocm`, or install the *OCM Lens*
-> extension.
+> **OCM Lens 1.x is frozen.** This page describes the 1.x flavor, which maps
+> OCM onto the SPDX document model inside `apps/web` (`npm run build:ocm`).
+> It still serves the web app at <https://ocm-lens.everbright-it.de/app/> and
+> is the version on the release channel of the VS Code Marketplace (0.29.6),
+> but it gets no features or fixes of its own. OCM Lens 2.x replaces it:
+> [docs/ocm-lens-2.md](ocm-lens-2.md). SBOM Lens ships none of this code
+> (`@sbomlens/core/ocm` and `HAS_DELIVERIES`, proven by a CI gate).
 >
 > **Read-only.** Deliveries are displayed, never modified. Blob digests of
 > artifacts inside a loaded delivery are checked against the actual bytes,
@@ -122,8 +124,8 @@ the **Signatures** section, paste a public key (PEM) or a certificate and OCM
 Lens verifies it entirely in your browser via `crypto.subtle`: no server, no
 upload.
 
-- **Normalisation**: `jsonNormalisation/v4alpha1` (the current `ocm` CLI
-  default), `/v3`, and `/v2`. OCM Lens recomputes the normalised digest and
+- **Normalisation**: `jsonNormalisation/v4alpha1` (the default of the `ocm`
+  CLI up to 0.22), `/v3`, and `/v2`. OCM Lens recomputes the normalised digest and
   reports whether it matches the one the signature records.
 - **Signature**: RSASSA-PSS (`application/vnd.ocm.signature.rsa.pss`) and
   RSASSA-PKCS1-v1_5 (`application/vnd.ocm.signature.rsa`), SHA-256/512. The
@@ -180,6 +182,6 @@ descriptors here. OCM Lens 2 does that in its Verify view.
 
 Fixtures for all of this are generated deterministically
 (`npm run generate:ocm-fixtures -w @sbomlens/core`) and pinned byte-for-byte
-by tests. Real `ocm` CLI output can be smoke-tested by dropping any CTF -
-if a layout variant misbehaves, the archive falls back to a content sweep
+by tests. Real `ocm` CLI output can be smoke-tested by dropping any CTF: if
+a layout variant misbehaves, the archive falls back to a content sweep
 and reports diagnostics instead of failing.
