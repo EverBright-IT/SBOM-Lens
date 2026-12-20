@@ -76,10 +76,7 @@ export function detect(text: string): Detection {
     return { format: 'spdx2-tag-value' };
   }
 
-  const looksLikeYamlCd =
-    (/(^|\n)meta:/.test(head) && /(^|\n)component:/.test(head) && /schemaVersion/.test(head)) ||
-    /(^|\n)apiVersion:[ \t]*(['"]?)ocm\.software\//.test(head);
-  if (/(^|\n)[ \t]*(['"]?)spdxVersion\2[ \t]*:/.test(head) || looksLikeYamlCd) {
+  if (/(^|\n)[ \t]*(['"]?)spdxVersion\2[ \t]*:/.test(head) || looksLikeYamlCd(head, text)) {
     if (!yamlParser) {
       return unsupported('YAML_SUPPORT_UNAVAILABLE', 'YAML support is not loaded in this context.');
     }
@@ -96,6 +93,32 @@ export function detect(text: string): Detection {
     'UNRECOGNIZED_FORMAT',
     'Unrecognized file format: expected SPDX as tag-value (*.spdx), JSON, or YAML, or CycloneDX as JSON or XML.',
   );
+}
+
+/**
+ * Whether a YAML text is worth parsing as an OCM component descriptor. This
+ * only gates the parser: classifyObject decides on the parsed structure, so
+ * a false alarm costs a parse, not a wrong format.
+ *
+ * v3alpha1 opens with `apiVersion: ocm.software/...`. A v2 descriptor has
+ * two top-level keys, `meta` (holding `schemaVersion`) and `component`, and
+ * their order is up to the writer. Written by hand, `meta:` comes first.
+ * The legacy ocm CLI (0.56) and Gardener's release tooling write YAML with
+ * the keys in alphabetical order, so `component:` opens the file and
+ * `meta:` comes after every reference and resource, followed only by
+ * `nestedDigests` and `signatures`: in gardener/gardener v1.156.0 (199,185
+ * bytes) it starts at byte 199,126. (The current ocm CLI writes JSON, which
+ * is parsed whole.) A window at the end would not catch every file either,
+ * because signatures with certificates or time stamps and the nested
+ * digests of many references can fill it. So a top-level `meta:` or
+ * `component:` in the head opens the gate, and only then is the whole text
+ * searched for both keys and `schemaVersion`. Any other text costs the head
+ * scan alone, and every pattern here runs in linear time.
+ */
+function looksLikeYamlCd(head: string, text: string): boolean {
+  if (/(^|\n)apiVersion:[ \t]*(['"]?)ocm\.software\//.test(head)) return true;
+  if (!/(^|\n)(?:meta|component):/.test(head)) return false;
+  return /(^|\n)meta:/.test(text) && /(^|\n)component:/.test(text) && /schemaVersion/.test(text);
 }
 
 function classifyObject(parsed: unknown, serialization: 'json' | 'yaml'): Detection {

@@ -6,6 +6,20 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- **A YAML component descriptor larger than 64 KiB opens, whatever the
+  order of its keys.** Detection looked for `meta:` in the first 64 KiB
+  only. The legacy ocm CLI (0.56) and Gardener's release tooling write the
+  keys in alphabetical order, which puts `meta:` after every resource, so
+  such a descriptor was refused as a file ("Not an OCM component
+  descriptor or delivery archive") and skipped in a CTF ("A
+  component-descriptor layer did not parse as an OCM CD"). The published
+  descriptor of gardener/gardener v1.156.0 (199,185 bytes) is one: opened
+  together with the 23 component versions it references, the root was
+  missing and its references had nothing to attach to. Now the whole text
+  is searched once its head shows a top-level `component:` or `meta:`, and
+  the root opens with its references attached. SPDX, CycloneDX, OpenVEX
+  and CSAF documents are recognized as before. The current ocm CLI writes
+  descriptors as JSON, which were not affected.
 - **Inherited from the shared core.** In a CycloneDX SBOM of a delivery, a
   component that states an OmniBOR id (`omniborId`) or a SWHID (`swhid`),
   both 1.6 and later, now counts on the "purl or other ID" line of the SBOM
