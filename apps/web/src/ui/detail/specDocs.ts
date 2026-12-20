@@ -1,4 +1,4 @@
-import type { SbomDocument, SpecFieldDoc } from '@sbomlens/core';
+import type { SbomDocument, SbomElement, SpecFieldDoc } from '@sbomlens/core';
 import { SPDX23_DOCS, SPDX3_DOCS, cdxDocsFor } from '@sbomlens/core';
 import { OCM_DOCS } from '@sbomlens/core/ocm';
 import { HAS_DELIVERIES } from '../../app/brand';
@@ -27,4 +27,16 @@ export function docsFor(doc: SbomDocument): SpecDocs {
   if (doc.spec.model === 'spdx-3') return SPDX3_DOCS;
   if (doc.spec.model === 'cyclonedx') return cdxDocsFor(doc.spec.version);
   return SPDX23_DOCS;
+}
+
+/**
+ * What the detail view calls an element's id. CycloneDX has no SPDXID: the id
+ * is the component's bom-ref, or one the parser generated where the BOM states
+ * none or repeats one (parse/cdx/json.ts). A generated id is not in the file,
+ * so it must not pass for a bom-ref.
+ */
+export function elementIdLabel(doc: SbomDocument, element: SbomElement): string {
+  if (doc.spec.model !== 'cyclonedx') return 'SPDXID';
+  const stated = element.raw.kind === 'json' ? element.raw.value['bom-ref'] : undefined;
+  return stated === element.spdxId ? 'bom-ref' : 'Generated id';
 }

@@ -1,9 +1,9 @@
-import type { SbomDocument } from '@sbomlens/core';
+import type { SbomDocument, SbomElement } from '@sbomlens/core';
 import { SPDX23_DOCS, SPDX3_DOCS, cdxDocsFor } from '@sbomlens/core';
 import { parseOcmComponentDescriptor, registerOcmParser } from '@sbomlens/core/ocm';
 import { loadFixtureDocument, loadedFromText } from '@sbomlens/core/test-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { docsFor } from './specDocs';
+import { docsFor, elementIdLabel } from './specDocs';
 
 /**
  * Which field documentation a document gets. A wrong pick is a confidently
@@ -70,5 +70,52 @@ describe('docsFor', () => {
         urlsOf(cdxDocsFor('CycloneDX-1.6')),
       );
     });
+  });
+});
+
+describe('elementIdLabel', () => {
+  const label = (doc: SbomDocument, match: (element: SbomElement) => boolean): [string, string] => {
+    const element = doc.elements.find(match)!;
+    return [elementIdLabel(doc, element), element.spdxId];
+  };
+
+  it.each(['cdx/origin.cdx.json', 'cdx/origin.cdx.xml'])(
+    'calls the id of a component in %s its bom-ref',
+    (name) => {
+      expect(label(fixture(name), (element) => element.name === 'ecme-auth')).toEqual([
+        'bom-ref',
+        'ecme-auth',
+      ]);
+    },
+  );
+
+  it('does not pass a generated id off as a bom-ref', () => {
+    const { document } = loadedFromText(
+      'ids.cdx.json',
+      JSON.stringify({
+        bomFormat: 'CycloneDX',
+        specVersion: '1.6',
+        components: [
+          { type: 'library', name: 'no-ref' },
+          { type: 'library', name: 'first', 'bom-ref': 'twice' },
+          { type: 'library', name: 'second', 'bom-ref': 'twice' },
+        ],
+      }),
+    );
+    expect(label(document, (element) => element.name === 'no-ref')).toEqual([
+      'Generated id',
+      'SPDXRef-no-ref',
+    ]);
+    expect(label(document, (element) => element.name === 'first')).toEqual(['bom-ref', 'twice']);
+    expect(label(document, (element) => element.name === 'second')).toEqual([
+      'Generated id',
+      'twice-2',
+    ]);
+  });
+
+  it('keeps SPDXID for SPDX documents', () => {
+    for (const name of ['minimal.spdx', 'minimal.spdx.json', 'spdx3/webstack.spdx3.json']) {
+      expect(label(fixture(name), () => true)[0], name).toBe('SPDXID');
+    }
   });
 });

@@ -18,7 +18,7 @@ import { PropertiesSection } from './PropertiesSection';
 import { RelationshipList } from './RelationshipList';
 import { VexElementSection } from './VexSection';
 import { AcceptanceElementSection } from './AcceptanceSection';
-import { docsFor } from './specDocs';
+import { docsFor, elementIdLabel } from './specDocs';
 
 const FILE_LIST_CAP = 200;
 
@@ -90,7 +90,13 @@ export function ElementDetail({
         <FieldRow label="Completeness" value={dependencies?.completeness.join(', ') || undefined} />
         <FieldRow label="Description" value={element.description} info={P.description} />
         <FieldRow label="Comment" value={element.comment} info={(isFile ? F : P).comment} />
-        <FieldRow label="SPDXID" value={element.spdxId} mono copyable info={P.SPDXID} />
+        <FieldRow
+          label={elementIdLabel(loaded.document, element)}
+          value={element.spdxId}
+          mono
+          copyable
+          info={P.SPDXID}
+        />
         <FieldRow label="Document" value={loaded.document.name} />
       </Section>
 

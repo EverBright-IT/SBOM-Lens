@@ -19,6 +19,11 @@ Lens 2.x keeps its own changelog in
   supplier and originator countries and the supplier of the described
   component carry the icon as well.
 
+### Changed
+- The id of a CycloneDX component is labelled `bom-ref`, its name in
+  CycloneDX, instead of SPDXID. Where a BOM states none or uses one twice,
+  SBOM Lens generates the id, and the label now says `Generated id`.
+
 ## [0.32.0] - 2026-12-18
 
 ### Added
