@@ -1,18 +1,24 @@
-# SBOM Lens for VS Code: development & publishing
+# VS Code extensions: development and publishing
 
-Maintainer documentation. The user-facing extension page is
-[README.md](README.md): it is rendered verbatim as the store listing, so
-keep build/publish details out of it.
+Maintainer documentation for both extensions: SBOM Lens (`apps/vscode`) and
+OCM Lens (`apps/vscode-ocm`). The user-facing extension pages are the READMEs
+next to their manifests ([SBOM Lens](README.md),
+[OCM Lens](../vscode-ocm/README.md)): they are rendered verbatim as the store
+listings, so keep build and publish details out of them.
 
 ## Development
 
 ```sh
-npm install                                # repo root
-npm run build:vscode -w @sbomlens/web      # webview bundle into apps/web/dist-vscode
-npm run compile -w sbomlens                # extension bundle + media copy
+npm install                                    # repo root
+npm run build:vscode -w @sbomlens/web          # SBOM Lens webview into apps/web/dist-vscode
+npm run compile -w sbomlens                    # extension bundle + media copy
+npm run build:vscode -w @sbomlens/ocm-lens     # OCM Lens webview into apps/ocm-lens/dist-vscode
+npm run compile -w ocmlens
 ```
 
-Then open the repo in VS Code and press **F5** ("Run SBOM Lens extension").
+Then open the repo in VS Code and press **F5**: "Run SBOM Lens extension" or
+"Run OCM Lens extension". Their pre-launch tasks run the two build steps of
+that extension.
 
 ### Manual F5 checklist
 
@@ -45,14 +51,12 @@ Then open the repo in VS Code and press **F5** ("Run SBOM Lens extension").
       (`retainContextWhenHidden`).
 - [ ] Remote/WSL window, if available: all of the above.
 
-OCM Lens 2.x on top ("Run OCM Lens extension" launch config; its
-pre-launch task runs `npm run build:vscode -w @sbomlens/ocm-lens` and
-`npm run compile -w ocmlens`):
+OCM Lens 2.x ("Run OCM Lens extension"):
 
 - [ ] Open a `.ctf` (custom editor): the 2.0 dashboard shows the delivery;
       Components, Resources, and Verify work.
 - [ ] Right-click a folder with several `component-descriptor.yaml` files
-      -> "Open folder with OCM Lens": ONE bundle, references resolved
+      then "Open folder with OCM Lens": ONE bundle, references resolved
       across the files.
 - [ ] "OCM Lens: Open component version from registry..." against
       `ghcr.io/open-component-model/ocm` / `ocm.software/ocmcli`: tags list,
@@ -77,115 +81,82 @@ pre-launch task runs `npm run build:vscode -w @sbomlens/ocm-lens` and
 ## Packaging
 
 ```sh
-npm run package -w sbomlens                # writes sbomlens.vsix (repo root)
+npm run package -w sbomlens        # writes sbomlens.vsix (repo root)
+npm run package:pre -w ocmlens     # writes ocmlens.vsix, flagged for the pre-release channel
 ```
 
 The vsix ships zero runtime dependencies (`vsce --no-dependencies`; the
-extension is a single esbuild bundle). CI builds the vsix on every tag.
-`.vscodeignore` is an allowlist: new files are excluded from the package
-unless explicitly added there.
+extension is a single esbuild bundle). `.vscodeignore` is an allowlist: new
+files are excluded from the package unless explicitly added there.
+
+## Releasing
+
+- **SBOM Lens** releases on the 0.x line shared by the root package and the
+  workspaces `@sbomlens/core`, `@sbomlens/vscode-shell`, `@sbomlens/web` and
+  `sbomlens`: bump them together, date the section in `CHANGELOG.md`, run
+  `npm install --package-lock-only`, and tag `v<version>`.
+- **OCM Lens** has its own 2.x line: `apps/ocm-lens/package.json` and
+  `apps/vscode-ocm/package.json` carry the same version (the UI reads it from
+  package.json). Bump both and `apps/ocm-lens/CHANGELOG.md`, run
+  `npm install --package-lock-only`, and tag `ocm-lens-v<version>`. A lockstep
+  `npm version <v> --workspaces` bumps these two as well;
+  `apps/ocm-lens/src/version.test.ts` fails the suite when that happens and
+  names the fix.
+
+A tag pipeline builds the vsix and the release. GitLab creates the release on
+gitlab.com, where the mirrored tag runs the pipeline (`release-gitlab`,
+`release-gitlab-ocm`); `.github/workflows/release.yml` creates the GitHub
+release. Both take the version's section of the changelog as the notes. An
+SBOM Lens tag also builds the container image, scans it, and attaches the
+release's own SBOM.
+
+OCM Lens 2.x is packed for the pre-release channel (`package:pre`), its
+publish jobs add `--pre-release`, and its GitHub release is marked as a
+pre-release, which keeps the SBOM Lens release marked "Latest" on GitHub.
+When 2.x goes stable, switch `vsix-ocm` and `release-ocm` to
+`npm run package`, drop `--pre-release` from the publish jobs, and replace
+`--prerelease` with `--latest=false` on GitHub; the stable version must be
+higher than the last pre-release.
 
 ## Publishing
 
-Two registries matter; both are one-time account setups followed by a
-one-command publish. The `publisher` in `package.json` is `everbright-it` -
-the account ids MUST match it.
+Publishing is a manual job per product and registry in the tag pipeline:
+`publish-sbomlens` and `publish-ocmlens` (Open VSX), `publish-vsce-sbomlens`
+and `publish-vsce-ocmlens` (VS Code Marketplace). Manual on purpose: a
+published version is immutable, so a tag never publishes on its own. Each
+job verifies its token first and refuses to run when the tag and the
+manifest version disagree.
 
-### Open VSX (VSCodium, Gitpod, Theia, Cursor...)
+The jobs read `OVSX_TOKEN` and `VSCE_TOKEN`, masked and protected CI
+variables; the comments next to the jobs in `.gitlab-ci.yml` say which token
+each one is. A protected variable only reaches pipelines on protected refs,
+so the release tags (`v*` and `ocm-lens-v*`) are protected tags. A tag
+pipeline created before its pattern was protected sees an empty token; push
+a fresh tag rather than retrying the job.
 
-Published: the listing lives at
-<https://open-vsx.org/extension/everbright-it/sbomlens>. OCM Lens publishes
-to the same namespace as `everbright-it.ocmlens`.
-
-**CI does this.** A `v*` tag builds SBOM Lens and offers the manual
-`publish-sbomlens` job; an `ocm-lens-v*` tag builds OCM Lens 2.x (packaged
-for the **pre-release** channel while 2.x is in beta) and offers the manual
-`publish-ocmlens` job. They are manual on purpose: an Open VSX version is
-immutable, so nobody can take back an accidental publish. Each job verifies
-the token, then refuses to run if the tag and the manifest version
-disagree.
-
-One-time setup:
-
-1. Log in at <https://open-vsx.org> with GitHub, link the Eclipse account,
-   and sign the publisher agreement. (Done.)
-2. Create an access token (user settings), then once:
-   `npx ovsx create-namespace everbright-it -p <TOKEN>`. (Done; the
-   namespace *claim*, i.e. verified-publisher status, runs separately via an
-   EclipseFdn issue + DNS TXT record.)
-3. Add that token as **`OVSX_TOKEN`**, a *masked* and *protected* CI variable.
-   `ovsx` reads it from the environment as `OVSX_PAT`, so it never reaches a
-   command line or a job log.
-4. **Protect the release tags** so the protected variable actually reaches the
-   publish job: *Settings > Repository > Protected tags*, protect `v*` AND
-   `ocm-lens-v*` (OCM Lens 2.x has its own tag namespace). A
-   protected variable is passed *only* to pipelines on protected branches or
-   protected tags; without this the job sees an empty token and stops with
-   "OVSX_TOKEN is not set". If a tag pipeline was created before you protected
-   the pattern, push a fresh tag rather than retrying the old job.
-
-Publishing by hand still works, e.g. before the variable exists:
+By hand, with the token in the environment (`OVSX_PAT`, `VSCE_PAT`) so it
+stays out of the shell history:
 
 ```sh
-npx ovsx publish sbomlens.vsix -p <TOKEN>
-npx ovsx publish ocmlens.vsix --pre-release -p <TOKEN>
+npx ovsx publish sbomlens.vsix
+npx ovsx publish ocmlens.vsix --pre-release
+npx @vscode/vsce publish --packagePath sbomlens.vsix
+npx @vscode/vsce publish --packagePath ocmlens.vsix --pre-release
 ```
 
-OCM Lens 2.x stays on the pre-release channel until it goes stable; the
-packaged vsix carries the pre-release flag itself, so the Marketplace web
-upload below needs no extra step. Open VSX resolves `latest` to the highest
-version even when it is a pre-release: its listing and version badge show
-2.x as soon as it is published, and clients that ignore the flag install it.
+The Marketplace manage portal (publisher `everbright-it`) also accepts a vsix
+by web upload, without a token.
 
-### VS Code Marketplace
-
-1. Sign in at <https://marketplace.visualstudio.com/manage> with a Microsoft
-   account and **create the publisher `everbright-it`** (display name free).
-   (Done.)
-2. Publish. Two ways, and the second is not a consolation prize: for a fresh
-   Microsoft account it is often the only one that works at all.
-
-   - **Web upload**: *New extension > Visual Studio Code* in the manage
-     portal, hand it `sbomlens.vsix` / `ocmlens.vsix`; for an extension that
-     is already listed, use its *... > Update* instead. No token anywhere.
-   - **CI**: the manual `publish-vsce-sbomlens` / `publish-vsce-ocmlens` jobs
-     on a tag. They need `VSCE_TOKEN` as a masked, protected variable: an
-     Azure DevOps **Personal Access Token** from <https://dev.azure.com>
-     (*User settings > Personal access tokens*), Organization = *All
-     accessible organizations*, Scope = **Marketplace > Manage**
-     (`Show all scopes` first, or Marketplace is not offered).
-
-   The PAT is not always obtainable, and the failure is structural rather
-   than a mistake to debug: a PAT needs an Azure DevOps organization, and
-   creating a *new* organization now requires an active Azure subscription.
-   Without an organization <https://dev.azure.com/_usersSettings/tokens> is a
-   plain 404: there is no token page to find. The Azure *portal*
-   (portal.azure.com) is a different product and never has one. This
-   project has the token: `VSCE_TOKEN` is set, and the manual CI jobs
-   publish both extensions from their tag pipelines. The web upload stays
-   the fallback for when the PAT expires or the jobs cannot run.
-
-3. Build fresh, then publish:
-
-   ```sh
-   npm run build:vscode -w @sbomlens/web
-   npm run compile -w sbomlens
-   npm run package -w sbomlens
-   npx @vscode/vsce publish --packagePath sbomlens.vsix
-   ```
-
-   `--packagePath` reads the manifest out of the vsix, so this runs from the
-   repo root and needs no `cd`. Leave `-p` off: vsce takes the token from
-   `VSCE_PAT` in the environment, which keeps it out of the shell history.
+Open VSX resolves `latest` to the highest version even when it is a
+pre-release: its listing and version badge show OCM Lens 2.x, and clients
+that ignore the flag install it. On the VS Code Marketplace the release
+channel stays on 1.x (0.29.6) until 2.x goes stable.
 
 ### Notes
 
-- The store pages render `README.md`; the icon comes from `icon.png`
-  (rasterized from `docs/brand/vscode-icon.svg`). Images/links in the README
-  must be absolute URLs: relative paths break on the registry pages.
+- The store pages render the extension's `README.md`; the icon comes from
+  `icon.png` (SBOM Lens: rasterized from `docs/brand/vscode-icon.svg`).
+  Images and links in those READMEs must be absolute URLs: relative paths
+  break on the registry pages.
 - Versions are immutable per registry: bump before re-publishing. Publishing
-  the same version twice fails loudly rather than silently doing nothing,
-  which is the point: a no-op that looks like success is worse than an error.
-- Store the PATs outside the repo. Both registries publish from manual CI
-  jobs on a tag; both read their token from the environment rather than a
-  command line.
+  the same version twice fails loudly rather than silently doing nothing.

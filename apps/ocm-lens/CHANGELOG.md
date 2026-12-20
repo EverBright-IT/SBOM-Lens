@@ -1,6 +1,6 @@
-# Changelog - OCM Lens
+# OCM Lens changelog
 
-OCM Lens 2.0 versions independently of the monorepo's 0.x line. The format
+OCM Lens 2.x versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2.4.3] - pre-release
@@ -506,10 +506,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **The OCM-native rebuild.** OCM Lens no longer maps deliveries onto an
-  SPDX document model: a CTF opens as what it is - component versions,
-  artifacts, references, a content-addressed blob store. Four views answer
+  SPDX document model: a CTF opens as what it is (component versions,
+  artifacts, references, a content-addressed blob store). Four views answer
   the delivery questions in order: Dashboard (what is this bundle), Components
-  (how does it aggregate - roots, diamonds, cycles shown honestly, unlimited
+  (how does it aggregate: roots, diamonds, cycles shown honestly, unlimited
   depth), Resources (what actually ships, with content previews and
   download-on-demand), Verify (do digests and signatures hold).
 - **Transport truth.** Every resource is classified transported / external /
@@ -518,7 +518,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in disguise.
 - **Acceptance report.** One export (Markdown + JSON,
   `ocm-lens-acceptance-report/v1`) documents verdict, components, transport
-  gaps, digest integrity, signature results, and SBOM coverage -
+  gaps, digest integrity, signature results, and SBOM coverage,
   deterministic and golden-tested.
 - **Signature verification against the current toolchain.** The demo
   delivery carries a component signed with ocm CLI v0.13.0 (RSASSA-PSS,
@@ -552,16 +552,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   you select, filter, and export speaks OCM vocabulary (component version,
   resource, reference, access, transport), not SPDX vocabulary.
 - **One delivery at a time.** 1.x kept a multi-document workspace; 2.0
-  deliberately holds ONE delivery - the product's job is understanding
+  deliberately holds ONE delivery: the product's job is understanding
   THIS bundle. Opening another delivery replaces the current one.
 - **Embedded SBOMs are evidence, not documents.** 1.x parsed embedded
   SPDX/CycloneDX files into the workspace for full analysis; 2.0 lists
-  them per resource, shows coverage, and offers extraction/download - deep
+  them per resource, shows coverage, and offers extraction/download; deep
   SBOM analysis is SBOM Lens' job, one download away.
 - **The version line restarts at 2.x** with this changelog; 1.x history
   stays in the monorepo CHANGELOG under its 0.x releases.
 
-### Removed (vs. the 1.x OCM flavor - deliberate V1 scope, not oversights)
+### Removed (compared with the 1.x OCM flavor, on purpose)
 - **Inventory, Conflicts, Licenses, Map, Diff views.** They operated on
   the SPDX mapping; their OCM-native successors are scoped for 2.x
   (delivery-to-delivery diff first). Until then the 1.x flavor remains

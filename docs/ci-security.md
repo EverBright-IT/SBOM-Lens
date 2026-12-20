@@ -1,58 +1,60 @@
-# CI security & supply-chain hygiene
+# CI security and supply-chain hygiene
 
 What runs, when, and what it blocks. GitLab (`.gitlab-ci.yml`) is the primary
-pipeline; the GitHub workflow mirrors the quality gates and the osv scan.
+pipeline; the GitHub workflows run the same quality gates, the osv-scanner
+check, and the releases of the mirrored tags.
 
 | Job | Pipeline | When | Blocking | What it does |
 | --- | --- | --- | --- | --- |
-| `test` | GitLab + GitHub | every push/MR | yes | lint, typecheck, unit tests, and the generated SPDX License List and Cryptography Registry modules must match their sources (`--check` mode of the generators) |
-| `osv-scan` | GitLab + GitHub | every push/MR | yes | known CVEs in `package-lock.json` via [osv-scanner](https://google.github.io/osv-scanner/) |
-| `semgrep-sast` | GitLab (template) | every push/MR | findings reported as artifacts | static analysis of the TS/JS sources |
-| `secret_detection` | GitLab (template) | every push/MR | findings reported as artifacts | committed-credential scan |
-| `renovate` | GitLab | **scheduled pipeline only** | - | opens dependency-update MRs |
-| `image-scan` | GitLab | tags | yes | Trivy scan of the released container image (HIGH/CRITICAL, fixable) |
-| `self-sbom` | GitLab | tags | no | syft generates `sbomlens-<tag>.spdx.json`: every release ships its own SBOM (open it in SBOM Lens) |
+| `test` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | lint, typecheck, unit tests, and the generated SPDX License List and Cryptography Registry modules must match their sources (`--check` mode of the generators) |
+| `osv-scan` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | known vulnerabilities in `package-lock.json` via [osv-scanner](https://google.github.io/osv-scanner/) |
+| `build`, `build-ocm`, `build-ocm2` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | production builds, with gates that fail when one product's name or OCM delivery code reaches the other product's bundle |
+| `semgrep-sast` | GitLab (template) | every push | findings reported as artifacts | static analysis of the TS/JS sources |
+| `secret_detection` | GitLab (template) | every push | findings reported as artifacts | committed-credential scan |
+| `renovate` | GitLab | scheduled pipeline only | - | opens dependency-update merge requests |
+| `image-scan` | GitLab | tags | yes | Trivy scan of the released container image (HIGH and CRITICAL, fixable) |
+| `self-sbom` | GitLab + GitHub | tags | no | syft generates `sbomlens-<tag>.spdx.json`: every release ships its own SBOM, which opens in SBOM Lens |
 
 Build outputs, fixtures, and bundled examples are excluded from SAST via
-`SAST_EXCLUDED_PATHS`: the fixtures deliberately contain odd-looking data.
+`SAST_EXCLUDED_PATHS`: the fixtures deliberately contain odd-looking data. The
+throwaway signing key of the OCM test fixtures is excluded from secret
+detection for the same reason (`packages/core/fixtures/ocm/keys/README.md`).
 
-## Renovate setup (one-time, GitLab UI)
+## Renovate
 
-Renovate runs inside this project as a scheduled pipeline; nothing runs until
-both steps below are done.
+Renovate runs inside the GitLab project as a scheduled pipeline that sets
+`RENOVATE_RUN=true`; every other job skips itself in that pipeline. It needs a
+project access token in the CI variable `RENOVATE_TOKEN` (scopes `api` and
+`write_repository`). Its behavior lives in [`renovate.json`](../renovate.json):
+non-major devDependency bumps are grouped into one merge request, runtime
+dependencies get their own, `overrides` get their own (see below), and the
+lockfile is refreshed weekly.
 
-1. **Bot token**: create a project (or group) access token with the `api` and
-   `write_repository` scopes and the Developer role. Store it under
-   *Settings > CI/CD > Variables* as `RENOVATE_TOKEN` (masked; protected only
-   if the schedule runs on a protected branch).
-2. **Schedule**: *Build > Pipeline schedules > New*: cron e.g.
-   `0 6 * * 1` (Mondays 06:00), target branch `main`, and add the variable
-   `RENOVATE_RUN = true`. That variable is what routes the pipeline to the
-   `renovate` job: every other job skips itself when it is set.
+The weekly lockfile refresh is what keeps the osv-scanner gate green. Most
+advisories that reach this tree are transitive, and their fixes usually sit
+inside the declared ranges: the lockfile only moves when something moves it.
+OSV alerting (`osvVulnerabilityAlerts`) covers direct dependencies only, and
+Renovate's `vulnerabilityAlerts` reads GitHub's Dependabot alerts, which are
+off on the mirror. So the refresh runs weekly and is exempt from
+`prConcurrentLimit`, so that open update requests never hold it back.
 
-Renovate behavior lives in [`renovate.json`](../renovate.json): non-major
-devDependency bumps are grouped into one MR, runtime dependencies get
-individual MRs, lockfile maintenance runs weekly.
-
-**GitHub mirror:** Dependabot stays off on purpose. The mirror is read-only -
-update PRs must originate on the internal GitLab so history never diverges.
+**GitHub mirror:** Dependabot stays off on purpose. The mirror is read-only,
+so update requests come from the primary repository and history never
+diverges.
 
 ## Suppressing findings
 
-- **osv-scanner**: add an `osv-scanner.toml` at the repo root with
-  `[[IgnoredVulns]]` entries (`id`, `reason`, ideally an expiry note). Keep
-  every ignore reviewed: the file is diffed like code. The expiry key is
-  `ignoreUntil` for now. osv-scanner 2.7.1 deprecates it in favour of
-  `effectiveUntil`, so the CI job (image `:latest`) prints a deprecation
-  warning while still honouring the date. Releases before 2.7.1 reject
-  `effectiveUntil` in this table as an unknown key and stop with an error
-  (checked with 2.7.0), so a config written with it fails the gate there.
-  Switch the key once every scanner that runs the gate, local ones included,
-  is 2.7.1 or newer.
+- **osv-scanner**: add an `osv-scanner.toml` at the repository root with
+  `[[IgnoredVulns]]` entries (`id`, `reason`, and an expiry). Every ignore is
+  reviewed like code. The expiry key is `ignoreUntil` for now: osv-scanner
+  2.7.1 deprecates it in favour of `effectiveUntil` but still honours it,
+  while releases before 2.7.1 reject `effectiveUntil` as an unknown key.
+  Switch once every scanner that runs the gate, local ones included, is 2.7.1
+  or newer. The repository carries no ignore today.
 - **Trivy**: add a `.trivyignore` file (one CVE id per line, with a comment
   why). `--ignore-unfixed` is already set, so only fixable findings block.
-- **SAST/Secret Detection**: prefer fixing; for true false positives use the
-  vendored `// nosemgrep` comment with a justification.
+- **SAST and secret detection**: prefer fixing; for a true false positive use
+  a `// nosemgrep` comment with a justification.
 
 ## Forcing a transitive fix (`overrides`)
 
@@ -74,42 +76,16 @@ reason and an exit condition:
 | `minimatch: ^11.0.1`, scoped to `eslint`, `@typescript-eslint/typescript-estree` and `@vscode/vsce` | GHSA-g3hv-75wg-m249 (6.9); the fix is a major version and the three declare `^10.x`. Scoped to those three so the `minimatch@5` chain under workbox-build is untouched; minimatch 11 is ESM-only, and all three load it on Node 22 (the lint run and the vsix packaging are the exercise) | once each of the three depends on minimatch 11 |
 | `workbox-build > glob: ^14.0.2` | GHSA-3g3m-2fjr-6pw4 (6.3); the fix is three majors up and workbox-build declares `^11.0.1`. Scoped to workbox-build, the only glob in the tree; glob 14 is ESM-only and brings minimatch 11 with it, and the PWA build (generateSW) exercises it | once workbox-build depends on glob 14 |
 
-Two practical notes, both learned the hard way:
+Two practical notes:
 
 - **Adding the entry is not enough.** `npm install` keeps an already-resolved
   version; the lockfile only moves after an explicit `npm update <package>`.
-  Always re-run the scanner afterwards to prove the override took.
+  Re-run the scanner afterwards to prove the override took.
 - **A major jump has to be exercised, not assumed.** These packages sit in the
   build toolchain, so "tests pass" proves little. Run the consumers: the PWA
   build (workbox requires brace-expansion through minimatch) and eslint (same
   chain), plus `npm ci --dry-run` for lockfile consistency.
 
-Renovate treats `overrides` as its own dependency type, so a stale entry
+Renovate treats `overrides` as a dependency type of its own, so a stale entry
 surfaces as its own merge request (see the `overrides` rule in
 `renovate.json`) instead of hiding inside a grouped devDependency bump.
-
-**Why the lockfile refreshes weekly.** Three releases in a row failed the
-osv-scanner gate on advisories published between refreshes: the fixes were
-already inside the declared ranges, but a lockfile only moves when something
-moves it. Monthly maintenance left a window in which every release tripped over
-a fix it could already have had. `lockFileMaintenance` now runs weekly, and
-carries `prConcurrentLimit: 0` so the refresh is never skipped because five
-other update MRs happen to be open.
-
-**Which alerts actually reach us.** `vulnerabilityAlerts` on its own does
-nothing here: Renovate declares it `supportedPlatforms: ['github']`, it reads
-GitHub's Dependabot alerts, and Dependabot is off on the mirror on purpose
-(see above). The platform-independent source is `osvVulnerabilityAlerts`,
-which queries the OSV database and is enabled. Its documented limit matters
-for us: OSV alerts cover **direct dependencies only**, while every advisory
-that has broken a release so far was transitive. So the weekly lockfile
-refresh, not the alerting, is what closes that gap; the `vulnerabilityAlerts`
-block now only labels whatever PRs the OSV path raises.
-
-## Verifying after a push
-
-The jobs above only prove themselves in a real pipeline run (the local
-sandbox has no Docker/GitLab). After the next push: check that `osv-scan`,
-`semgrep-sast`, and `secret_detection` appear and pass on the branch
-pipeline, and that a tag pipeline additionally runs `image-scan` and
-`self-sbom` (grab the SPDX artifact and drop it into SBOM Lens).

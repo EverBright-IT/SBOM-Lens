@@ -2,7 +2,9 @@
 
 All notable changes to SBOM Lens. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
-[SemVer](https://semver.org) (0.x: the API surface is the app itself).
+[SemVer](https://semver.org) (0.x: the API surface is the app itself). OCM
+Lens 2.x keeps its own changelog in
+[apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 
 ## [0.32.0] - 2026-12-18
 
@@ -746,9 +748,9 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 - The tag-versus-manifest guard in the four publish jobs used a template literal
   inside a double-quoted shell line; Alpine `sh` rejected it ("bad substitution")
   and the guard never ran. It now concatenates strings and actually guards.
-- `release-gitlab` runs only on gitlab.com, where the `release` keyword works; the
-  internal custom executor cannot run release-cli and failed every tag pipeline
-  since v0.28.0. GitHub releases come from the workflow as before.
+- `release-gitlab` runs only on gitlab.com, where the `release` keyword works,
+  and no longer fails the tag pipelines elsewhere, as it did since v0.28.0.
+  GitHub releases come from the workflow as before.
 
 ## [0.29.5] - 2026-10-10
 
@@ -1189,7 +1191,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 - **Both extension listings now link to a tracker that exists.** Neither
   manifest declared `bugs`, so Open VSX and the VS Marketplace derived
   "Support" from `repository` and pointed at the GitLab monorepo's issue
-  list - where issues are switched off on the public mirror, so every
+  list, where issues are switched off on the public mirror, so every
   support link answered 404. Both now name the GitHub tracker explicitly,
   and OCM Lens points at its own product repository rather than the one
   named after the other product. The READMEs say the same thing, so the
@@ -1239,7 +1241,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
   to "this SBOM, rendered" instead of "download this file, then find a
   viewer": `https://sbom-lens.everbright-it.de/?url=<sbom-url>`, repeatable so
   a whole cascade travels in one link. Only http(s) reaches a fetch, at most
-  eight documents per link, and stored access tokens are never attached - a
+  eight documents per link, and stored access tokens are never attached: a
   link someone sent must not spend the recipient's credentials. When a source
   answers 401/403 the From-URL dialog opens prefilled instead.
 - **[OCM Lens] Pinned signature keys verify documents automatically.** Public
@@ -1248,7 +1250,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
   shows its green chip without any manual paste.
 - **[OCM Lens] Multi-GB deliveries open in the extension too.** The webview
   streams large local `.ctf` and component archives in chunks instead of the
-  extension host buffering them whole - the streaming path the browser has had
+  extension host buffering them whole: the streaming path the browser has had
   since 0.16.0, now on both surfaces. This closes the chunk-bridge item left
   open in 0.18.1.
 - **[OCM Lens] Compare two registry versions in one step.** Pick two versions
@@ -1342,7 +1344,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
   verbatim (the SPDX 3.x IRI precedent) instead of a sanitized
   `SPDXRef-` form, so a fragment like `#jwt-lib` finds the element it names
   in the linked BOM. Before, the tree silently fell back to the linked
-  BOM's root when a fragment pointed at a non-root element - plausible but
+  BOM's root when a fragment pointed at a non-root element: plausible but
   wrong nesting. A test now pins the invariant.
 - **BOM-Link URNs match case-insensitively** (namespace and link are both
   lowercased): mixed-case serial numbers no longer silently fail to
@@ -1383,7 +1385,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 
 ### Added
 - **CPE matching for the VEX overlay, both products.** Statements that
-  identify a product by CPE — the common case in BSI-CERT advisories — now
+  identify a product by CPE (the common case in BSI-CERT advisories) now
   match the inventory through the SECURITY `cpe22Type`/`cpe23Type` external
   references, alongside purl. CPE 2.3 formatted strings and 2.2 URIs
   normalise onto one key (case-folded, unescaped); the purl version rule
@@ -1402,7 +1404,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 
 ### Fixed
 - **SPDX 3.x cascades no longer show "(missing element)".** An element's
-  global id is `documentId#spdxId`, decoded on the last `#` — which broke for
+  global id is `documentId#spdxId`, decoded on the last `#`, which broke for
   SPDX 3.x, whose element ids are full IRIs carrying their own `#fragment`.
   The described root of a 3.x document then resolved to nothing and rendered
   as a missing element. Decoding now splits on the first `#` (a document
@@ -1413,23 +1415,23 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 ### Added
 - **CSAF 2.0 as a second VEX source, both products.** Load a CSAF 2.0
   advisory (the BSI exchange format) next to your SBOMs, alongside OpenVEX.
-  The product tree — full product names, a recursive branch tree, and
-  relationships — is resolved to package URLs, the four `product_status`
+  The product tree (full product names, a recursive branch tree, and
+  relationships) is resolved to package URLs, the four `product_status`
   buckets map onto the VEX statuses, and `flags`/`remediations`/`threats`/
   notes fill justification/action/impact/description. Both formats share one
   overlay and the same time rule; each loaded document is tagged OpenVEX or
   CSAF. Matching stays purl-based for now: CPE-only products are reported,
   not matched. See [docs/vex.md](docs/vex.md).
-- **Delivery acceptance: verify delivered files against the SBOM.** *Open →
-  Check delivery…* hashes the files you were actually delivered and compares
-  them, path by path, to the SBOM's file checksums — match, mismatch
+- **Delivery acceptance: verify delivered files against the SBOM.** *Open >
+  Check delivery...* hashes the files you were actually delivered and compares
+  them, path by path, to the SBOM's file checksums: match, mismatch
   (tampered or corrupt), missing, or unverifiable, plus extras the SBOM
   never mentioned. Hashing runs in the worker; the delivered bytes never
   reach the UI thread. The SPDX-side counterpart to OCM Lens's blob-digest
   check. See [docs/acceptance.md](docs/acceptance.md).
 - **One-click demos for every feature.** The demo catalog gained a delivery
   acceptance run (a file-level SBOM plus a delivery that hits all four
-  verdicts), an SPDX 3.0.1 cascade, and — in OCM Lens — a signed component
+  verdicts), an SPDX 3.0.1 cascade, and, in OCM Lens, a signed component
   descriptor with its public key. A catalog source can now carry an optional
   `delivery` list of files to check against the SBOM it loads.
 
@@ -1452,7 +1454,7 @@ see [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 ### Added
 - **VEX API, verify-ready.** `vexCoverage()` classifies the package
   inventory as covered / uncovered (matchable purl, no statement) /
-  unmatchable (no usable purl) — one shared classification for the UI
+  unmatchable (no usable purl): one shared classification for the UI
   and report consumers. Findings carry `sourceFile` next to `source` as
   an unambiguous join key back to the VEX document, plus
   `supersededCount` for statements the time rule discarded. The
@@ -1744,10 +1746,8 @@ Hardening release after an internal review of 0.12.0.
   job, which runs on the same pipeline.
 
 ### Changed
-- Plain punctuation across every public text: the READMEs, the store
-  descriptions of both extensions, the docs, and this changelog. Em-dashes
-  read as machine-written, and the store listing is the first thing a user
-  sees of either product.
+- Plain punctuation across the READMEs, the store descriptions of both
+  extensions, the docs, and this changelog.
 
 ## [0.11.2] - 2026-07-15
 
@@ -1781,7 +1781,7 @@ Hardening release after an internal review of 0.12.0.
 ### Added
 - **[OCM Lens]** The repository now ships a second branded product: OCM Lens,
   a delivery-first viewer for Open Component Model component versions, built
-  from the same codebase as a web app (`vite --mode ocm` → `dist-ocm`, own
+  from the same codebase as a web app (`vite --mode ocm`, built to `dist-ocm`, own
   PWA manifest/favicon) and a VS Code extension (`apps/vscode-ocm`, editor
   for `component-descriptor.yaml|yml|json` and `.ctf` archives: it takes
   `*.ctf` by default; SBOM Lens keeps it under "Open With..."). Branding,
@@ -1875,8 +1875,7 @@ Hardening release after an internal review of 0.12.0.
 
 ### Changed
 - GitLab Pages now serves the project landing page at `/` (pulled from the
-  [sbom-lens-web](https://gitlab.com/everbrightit-group/sbom-lens-web) repo at
-  deploy time); the viewer moved to `/app/`. A self-destroying service-worker
+  landing page's own repository at deploy time); the viewer moved to `/app/`. A self-destroying service-worker
   stub at the root scope migrates returning visitors whose browsers still hold
   the old root-scope PWA registration.
 
@@ -1952,7 +1951,7 @@ Hardening release after an internal review of 0.12.0.
   elements as a small `sbomlens-profile/v1` JSON: document-field presence
   with regex/allow-list modifiers, relationship minimums, created-recency,
   and per-package coverage gates with thresholds. Import per drag&drop
-  (content-detected), *Open → Compliance profile...*, a URL, the deployment
+  (content-detected), *Open > Compliance profile...*, a URL, the deployment
   catalog (`profiles` field: rolled out to every user of an instance), or
   `.sbomlens/profile.json` in a VS Code workspace. The Quality section gains
   a profile picker, threshold-aware meters (`>=N%`, amber when failing), and
@@ -1972,7 +1971,7 @@ Hardening release after an internal review of 0.12.0.
   the document column in the Inventory, and the nodes in both maps carry a
   deterministic color per document name: the same document is recognizable
   at a glance everywhere.
-- **Theme switch**: a topbar toggle cycles system → light → dark (persisted
+- **Theme switch**: a topbar toggle cycles system, light, dark (persisted
   as a preference; "system" keeps following the OS or editor theme live).
 - Topbar links to the GitLab repository and the GitHub mirror.
 
@@ -2098,7 +2097,7 @@ Hardening release after an internal review of 0.12.0.
 ## [0.1.0] - 2026-07-11
 
 Initial release: SPDX 2.3 viewer (tag-value + JSON) with cascading
-`externalDocumentRef` resolution (checksum → namespace → manual, suggestions
+`externalDocumentRef` resolution (checksum, then namespace, then manual; suggestions
 for drifted names), lazily derived cross-document tree with placeholders and
 cycle guard, worker-based parsing, virtualized UI, ranked search with facets,
 diagnostics, file/folder/URL loading with per-host session tokens, bundled
