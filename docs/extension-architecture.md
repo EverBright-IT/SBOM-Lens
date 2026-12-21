@@ -37,7 +37,7 @@ Each app picks its host once, at startup, before anything renders.
 | | Browser (`webHost.ts`) | VS Code webview (`vscodeHost.ts`) |
 | --- | --- | --- |
 | `fetchDocument` | `fetch` under CORS; a redirect is refused, so a token never follows one | the extension host fetches: no CORS, redirects followed by hand (see below) |
-| `readPref`, `persistPref` | `localStorage` | the snapshot the shell injects; writes go to the extension's `globalState` |
+| `readPref`, `persistPref` | `localStorage` | the snapshot the shell injects, kept current by `prefs` messages; writes go to the extension's `globalState` |
 | `secretGet`, `secretSet` (access tokens) | `sessionStorage`, gone with the tab | VS Code secret storage |
 | `exportFile` | a download link | VS Code's save dialog |
 | `openExternal` | `window.open` | `vscode.env.openExternal` |
@@ -94,6 +94,13 @@ profiles, and an optional `extraBridge` for messages only one product uses.
   open. The listener of the setup before is disposed, a setup that is no
   longer current neither touches the panel nor posts into it, and the
   listener goes with the panel when it closes.
+- **Preferences stay current:** the snapshot in a page's HTML is as old as
+  the HTML, and VS Code loads the shared panel again from the same HTML
+  whenever its tab was hidden. The shell therefore posts the stored
+  preferences when a page sends `ready`, and posts a changed one to every
+  other open page, so what one tab clears does not come back from another.
+  OCM Lens reads its pinned keys from them; pinning stores the whole list,
+  and an older one would drop the keys pinned since.
 - **The bridge** (`src/bridge.ts`): one handler per panel answers the
   webview: fetch a URL, read or store a secret, persist a preference, save
   a file as text or bytes, open a link. A product's `extraBridge` sees every
@@ -163,9 +170,13 @@ finds.
 
 **OCM Lens on top of the shell** (`apps/vscode-ocm/src/extension.ts`):
 
-- **Open from a registry:** a QuickPick flow in the extension host: the
-  registry (from the `ocmlens.registries` setting, or typed), the component
-  name, then a version from the tag list. The shell's registry client
+- **Open from a registry:** a QuickPick flow in the extension host: a
+  component used before, or the registry (from the `ocmlens.registries`
+  setting, or typed) and the component name, then a version from the tag
+  list. The five pairs used last come from `src/recentComponents.ts` in the
+  shell, which keeps names only, in the extension's `globalState` and
+  outside the preference namespace, so they never reach the webview's page.
+  The shell's registry client
   (`createOcmRegistryClient` in `src/ocmRegistry.ts`) speaks the OCI
   distribution API: it lists the tags under
   `<registry>/component-descriptors/<component>`, downloads the manifest

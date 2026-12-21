@@ -3,7 +3,7 @@
   "displayName": "OCM Lens",
   "icon": "icon.png",
   "description": "Understand an OCM delivery right in your editor: component versions, artifacts, completeness, digests and signatures, which SBOM describes which artifact, the packages that ship, and what the supplier states about their vulnerabilities. CTF and component archives.",
-  "version": "2.4.3",
+  "version": "2.5.0",
   "publisher": "everbright-it",
   "license": "Apache-2.0",
   "private": true,
@@ -131,6 +131,12 @@
           },
           "default": [],
           "markdownDescription": "OCI registries offered by **OCM Lens: Open component version from registry** (e.g. `ghcr.io/open-component-model/ocm`). For private registries, store a per-host `user:token` credential via **OCM Lens: Set registry credential**."
+        },
+        "ocmlens.rememberComponents": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Offer the last five components used with **OCM Lens: Open component version from registry**. Only the names of the registry and the component are kept, in the storage VS Code gives this extension. Turning this off removes them."
         }
       }
     }
@@ -138,8 +144,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "compile": "node esbuild.mjs && rm -rf media && cp -R ../ocm-lens/dist-vscode media && cp ../../LICENSE . && cp ../ocm-lens/CHANGELOG.md .",
-    "package": "vsce package --no-dependencies -o ../../ocmlens.vsix",
-    "package:pre": "vsce package --no-dependencies --pre-release -o ../../ocmlens.vsix"
+    "package": "vsce package --no-dependencies -o ../../ocmlens.vsix"
   },
   "devDependencies": {
     "@types/vscode": "^1.90.0",

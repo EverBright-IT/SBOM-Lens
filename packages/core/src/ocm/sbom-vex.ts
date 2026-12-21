@@ -1,6 +1,7 @@
 import type { VexDocument, VexFinding, VexStatement, VexStatus } from '../analysis/vex';
 import { VEX_INDEX_MAX, VEX_MATCH_MAX, VEX_STATUS_ORDER, matchVexWithin, worstVexStatus } from '../analysis/vex';
 import type { OcmBundle } from '../model/ocm-bundle';
+import { localBlobReference } from '../parse/ocm/access';
 import type { ResourceRef } from './sbom-evidence';
 import type { DeliveryPackage, DeliveryPackages, PackagePlace } from './sbom-packages';
 
@@ -75,12 +76,7 @@ export function vexResources(bundle: OcmBundle): VexResource[] {
       if (!typed && !VEX_MARKERS.some((marker) => preview.includes(marker))) return;
       const ref = { cvId: cv.id, index };
       if (artifact.transport === 'transported' && artifact.blob) {
-        const localReference =
-          typeof access.localReference === 'string'
-            ? access.localReference
-            : typeof access.filename === 'string'
-              ? access.filename
-              : undefined;
+        const localReference = localBlobReference(access);
         if (localReference) {
           found.push({
             ref,

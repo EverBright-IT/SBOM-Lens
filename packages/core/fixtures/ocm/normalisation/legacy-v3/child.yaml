@@ -1,0 +1,28 @@
+component:
+  componentReferences: []
+  creationTime: "2026-12-11T19:49:15Z"
+  labels:
+  - name: acme.org/child-signed
+    signing: true
+    value: c
+    version: v1
+  name: acme.org/norm/legacy-child
+  provider: ACME
+  repositoryContexts: []
+  resources:
+  - access:
+      localReference: sha256:5db477763bb8326164da55ecbd012d4cc2cba7fd5340379eae62414776209d94
+      mediaType: text/plain
+      type: localBlob
+    digest:
+      hashAlgorithm: SHA-256
+      normalisationAlgorithm: genericBlobDigest/v1
+      value: 5db477763bb8326164da55ecbd012d4cc2cba7fd5340379eae62414776209d94
+    name: note
+    relation: local
+    type: blob
+    version: 1.0.0
+  sources: []
+  version: 1.0.0
+meta:
+  schemaVersion: v2

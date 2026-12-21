@@ -3,8 +3,8 @@ import { createServer } from 'node:http';
 import type { RequestListener, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readOcmDelivery } from '@sbomlens/core/ocm';
-import { createOcmBridgeHandler, createOcmRegistryClient, repoFor, tagFromVersion, versionFromTag } from './ocmRegistry';
+import { readOcmBundle } from '@sbomlens/core/ocm';
+import { createOcmRegistryClient, repoFor, tagFromVersion, versionFromTag } from './ocmRegistry';
 import { writeTar } from './tar';
 
 /**
@@ -220,13 +220,14 @@ describe('fetchComponentVersion', () => {
     expect(result.fileName).toBe('registry.example/acme.org/fetched@1.2.3.ctf');
     expect(result.skippedLayers).toBe(0);
 
-    const delivery = await readOcmDelivery(result.fileName, result.ctf);
-    expect(delivery.documents).toHaveLength(1);
-    const doc = delivery.documents[0]!.document;
-    expect(doc.name).toBe('acme.org/fetched');
-    const config = doc.elements.find((e) => e.name === 'runtime-config')!;
-    expect(config.ocm!.blob!.kind).toBe('text');
-    expect(config.ocm!.blob!.digestCheck).toBe('match');
+    const delivery = await readOcmBundle(result.fileName, result.ctf);
+    expect(delivery.bundle!.componentVersions).toHaveLength(1);
+    const cv = delivery.bundle!.componentVersions[0]!;
+    expect(cv.name).toBe('acme.org/fetched');
+    const config = cv.resources.find((r) => r.name === 'runtime-config')!;
+    expect(config.transport).toBe('transported');
+    expect(config.blob!.kind).toBe('text');
+    expect(config.blob!.digestCheck).toBe('match');
   });
 
   it('skips layers above the cap but still delivers the descriptor', async () => {
@@ -236,8 +237,8 @@ describe('fetchComponentVersion', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.skippedLayers).toBe(1);
-    const delivery = await readOcmDelivery(result.fileName, result.ctf);
-    expect(delivery.documents[0]!.document.name).toBe('acme.org/fetched');
+    const delivery = await readOcmBundle(result.fileName, result.ctf);
+    expect(delivery.bundle!.componentVersions[0]!.name).toBe('acme.org/fetched');
   });
 
   it('fails honestly when the manifest has no component-descriptor layer', async () => {
@@ -275,6 +276,83 @@ describe('fetchComponentVersion', () => {
     const client = createOcmRegistryClient({ fetchFn });
     const result = await client.fetchComponentVersion('registry.example/acme', 'acme.org/fetched', '1.2.3');
     expect(result.ok).toBe(true);
+  });
+});
+
+/**
+ * The ocm CLI tags an OCI index for a component version that stores images
+ * or charts next to its descriptor; the descriptor manifest need not come
+ * first. The client resolves the index the way the delivery walker does.
+ */
+describe('fetchComponentVersion over an index', () => {
+  const TAG_URL = 'https://registry.example/v2/acme/component-descriptors/acme.org/fetched/manifests/1.2.3';
+
+  function imageManifest(i: number): string {
+    return JSON.stringify({
+      schemaVersion: 2,
+      mediaType: 'application/vnd.oci.image.manifest.v1+json',
+      config: { mediaType: 'application/vnd.oci.image.config.v1+json', digest: `sha256:${sha256(`config ${i}`)}`, size: 8 },
+      layers: [{ mediaType: 'application/vnd.oci.image.layer.v1.tar+gzip', digest: `sha256:${sha256(`layer ${i}`)}`, size: 7 }],
+    });
+  }
+
+  /** The fake registry behind an index: `entries` lists image manifests by number and the descriptor as 'cd'. */
+  async function indexed(entries: (number | 'cd')[], typed = false) {
+    const registry = fakeRegistry();
+    const cdManifest = new Uint8Array(await (await registry.fetchFn(TAG_URL)).arrayBuffer());
+    const byDigest = new Map<string, Uint8Array>();
+    const listed = entries.map((entry) => {
+      const bytes = entry === 'cd' ? cdManifest : new TextEncoder().encode(imageManifest(entry));
+      const digest = `sha256:${sha256(bytes)}`;
+      byDigest.set(digest, bytes);
+      return {
+        mediaType: 'application/vnd.oci.image.manifest.v1+json',
+        digest,
+        size: bytes.byteLength,
+        ...(typed && entry === 'cd' ? { artifactType: 'application/vnd.ocm.software.component-descriptor.v2' } : {}),
+      };
+    });
+    const manifestCalls: string[] = [];
+    const fetchFn = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/manifests/')) {
+        const reference = url.slice(url.lastIndexOf('/') + 1);
+        manifestCalls.push(reference);
+        if (reference === '1.2.3') {
+          return Response.json({ schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json', manifests: listed });
+        }
+        const bytes = byDigest.get(reference);
+        return bytes ? new Response(new Uint8Array(bytes)) : new Response('not found', { status: 404 });
+      }
+      return registry.fetchFn(input, init);
+    }) as typeof fetch;
+    const result = await createOcmRegistryClient({ fetchFn }).fetchComponentVersion('registry.example/acme', 'acme.org/fetched', '1.2.3');
+    return { result, manifestCalls };
+  }
+
+  it('finds the descriptor manifest after the images an index lists first', async () => {
+    const { result } = await indexed([1, 2, 'cd']);
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    if (!result.ok) return;
+    const delivery = await readOcmBundle(result.fileName, result.ctf);
+    expect(delivery.bundle!.componentVersions.map((cv) => cv.name)).toEqual(['acme.org/fetched']);
+  });
+
+  it('takes the entry the index types as the descriptor without looking at the others', async () => {
+    const { result, manifestCalls } = await indexed([1, 2, 3, 'cd'], true);
+    expect(result.ok).toBe(true);
+    expect(manifestCalls).toHaveLength(2); // the index, then the typed entry
+  });
+
+  it('says so when no manifest of the index carries a descriptor', async () => {
+    const { result } = await indexed([1, 2]);
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('carries a component descriptor') });
+  });
+
+  it('looks at no more than 16 manifests of an untyped index', async () => {
+    const { result, manifestCalls } = await indexed([...Array.from({ length: 20 }, (_, i) => i), 'cd']);
+    expect(result.ok).toBe(false);
+    expect(manifestCalls).toHaveLength(1 + 16);
   });
 });
 
@@ -538,13 +616,14 @@ describe.runIf(process.env.GHCR_SMOKE === '1')('live: ghcr.io/open-component-mod
     expect(resolved.ok, JSON.stringify(resolved)).toBe(true);
     if (!resolved.ok) return;
 
-    const delivery = await readOcmDelivery(resolved.fileName, resolved.ctf);
-    expect(delivery.documents, JSON.stringify(delivery.diagnostics)).toHaveLength(1);
-    expect(delivery.documents[0]!.document.name).toBe(component);
+    const delivery = await readOcmBundle(resolved.fileName, resolved.ctf);
+    expect(delivery.bundle?.componentVersions, JSON.stringify(delivery.diagnostics)).toHaveLength(1);
+    const cv = delivery.bundle!.componentVersions[0]!;
+    expect(cv.name).toBe(component);
      
     console.log(
       `live smoke: ${component}@${version}, ctf ${Math.round(resolved.ctf.byteLength / 1024)} KB, ` +
-        `${resolved.skippedLayers} layers skipped, ${delivery.documents[0]!.document.elements.length} elements`,
+        `${resolved.skippedLayers} layers skipped, ${cv.resources.length} resources`,
     );
   }, 120_000);
 });
@@ -561,51 +640,5 @@ describe('tar writer parity', () => {
     ]);
     expect(a).toEqual(b);
     expect(sha256(a)).toBe(sha256(b));
-  });
-});
-
-describe('createOcmBridgeHandler', () => {
-  it('answers ocmListVersions and claims the message', async () => {
-    const posted: unknown[] = [];
-    const handler = createOcmBridgeHandler(
-      {
-        listVersions: async () => ({ ok: true, versions: ['1.0.0'] }),
-        fetchComponentVersion: async () => ({ ok: false, error: 'unused' }),
-      },
-      (m) => posted.push(m),
-    );
-    const claimed = await handler({ type: 'ocmListVersions', id: 7, registry: 'r', component: 'c' });
-    expect(claimed).toBe(true);
-    expect(posted).toEqual([{ type: 'ocmVersions', id: 7, ok: true, versions: ['1.0.0'] }]);
-  });
-
-  it('pushes the resolved CTF as an ingest, then reports ocmResolved', async () => {
-    const posted: { type: string }[] = [];
-    const ctf = new Uint8Array([1, 2, 3]);
-    const handler = createOcmBridgeHandler(
-      {
-        listVersions: async () => ({ ok: false, error: 'unused' }),
-        fetchComponentVersion: async () => ({ ok: true, fileName: 'r/c@1.ctf', ctf, skippedLayers: 2 }),
-      },
-      (m) => posted.push(m),
-    );
-    await handler({ type: 'ocmResolve', id: 9, registry: 'r', component: 'c', version: '1' });
-    expect(posted.map((m) => m.type)).toEqual(['ingestFiles', 'ocmResolved']);
-    expect(posted[1]).toMatchObject({ id: 9, ok: true, skippedLayers: 2 });
-  });
-
-  it('reports failures without an ingest push and ignores foreign messages', async () => {
-    const posted: { type: string }[] = [];
-    const handler = createOcmBridgeHandler(
-      {
-        listVersions: async () => ({ ok: false, error: 'unused' }),
-        fetchComponentVersion: async () => ({ ok: false, error: 'HTTP 404' }),
-      },
-      (m) => posted.push(m),
-    );
-    await handler({ type: 'ocmResolve', id: 1, registry: 'r', component: 'c', version: '1' });
-    expect(posted.map((m) => m.type)).toEqual(['ocmResolved']);
-    expect(posted[0]).toMatchObject({ ok: false, error: 'HTTP 404' });
-    expect(await handler({ type: 'ready' })).toBe(false);
   });
 });

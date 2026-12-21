@@ -22,23 +22,6 @@ export interface ParseResult {
   diagnostics: Diagnostic[];
 }
 
-/**
- * OCM is registered, not imported — the same seam `registerYamlParser` uses.
- * Only products that want component descriptors pull in `@sbomlens/core/ocm`
- * and wire it up; an SPDX-only build carries no mapper, tar reader, or gzip
- * path at all, and still recognizes a descriptor well enough to say so.
- */
-export type OcmParser = (
-  input: SourceInput,
-  root: Record<string, unknown>,
-  serialization: 'json' | 'yaml',
-) => ParseResult;
-let ocmParser: OcmParser | null = null;
-
-export function registerOcmParser(parser: OcmParser): void {
-  ocmParser = parser;
-}
-
 export function parseDocument(input: SourceInput): ParseResult {
   const detection = detect(input.text);
   switch (detection.format) {
@@ -50,19 +33,15 @@ export function parseDocument(input: SourceInput): ParseResult {
       return parseSpdx3Json(input, detection.parsed);
     case 'cdx-json':
       return parseCdxJson(input, detection.parsed, detection.serialization);
+    // OCM component descriptors are OCM Lens' (apps/ocm-lens); SBOM Lens
+    // recognizes one well enough to say so.
     case 'ocm-cd':
-      return ocmParser
-        ? ocmParser(input, detection.parsed, detection.serialization)
-        : {
-            document: null,
-            diagnostics: [
-              diag(
-                'error',
-                'OCM_CD_UNSUPPORTED',
-                'This is an OCM component descriptor, not an SPDX document.',
-              ),
-            ],
-          };
+      return {
+        document: null,
+        diagnostics: [
+          diag('error', 'OCM_CD_UNSUPPORTED', 'This is an OCM component descriptor, not an SPDX document.'),
+        ],
+      };
     case 'unsupported':
       return {
         document: null,

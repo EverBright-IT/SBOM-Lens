@@ -61,6 +61,10 @@ OCM Lens 2.x ("Run OCM Lens extension"):
 - [ ] "OCM Lens: Open component version from registry..." against
       `ghcr.io/open-component-model/ocm` / `ocm.software/ocmcli`: tags list,
       the version opens in the 2.0 views.
+- [ ] Run the same command again: the component is offered first, opens
+      without further questions, and its close button removes it from the
+      list. "Other component..." leads to the two questions. With
+      `ocmlens.rememberComponents` off, nothing is offered.
 - [ ] "OCM Lens: Set registry credential..." stores/clears a `user:token`.
 - [ ] Deep link: `open 'vscode://everbright-it.ocmlens/open?path=...'`
       with an absolute `.ctf` path opens the delivery after the consent
@@ -82,7 +86,7 @@ OCM Lens 2.x ("Run OCM Lens extension"):
 
 ```sh
 npm run package -w sbomlens        # writes sbomlens.vsix (repo root)
-npm run package:pre -w ocmlens     # writes ocmlens.vsix, flagged for the pre-release channel
+npm run package -w ocmlens         # writes ocmlens.vsix (repo root)
 ```
 
 The vsix ships zero runtime dependencies (`vsce --no-dependencies`; the
@@ -110,13 +114,10 @@ release. Both take the version's section of the changelog as the notes. An
 SBOM Lens tag also builds the container image, scans it, and attaches the
 release's own SBOM.
 
-OCM Lens 2.x is packed for the pre-release channel (`package:pre`), its
-publish jobs add `--pre-release`, and its GitHub release is marked as a
-pre-release, which keeps the SBOM Lens release marked "Latest" on GitHub.
-When 2.x goes stable, switch `vsix-ocm` and `release-ocm` to
-`npm run package`, drop `--pre-release` from the publish jobs, and replace
-`--prerelease` with `--latest=false` on GitHub; the stable version must be
-higher than the last pre-release.
+Both extensions are on the release channel of both stores, OCM Lens since
+2.5.0 (2.0.0 to 2.4.x were pre-releases). The GitHub release of OCM Lens is
+created with `--latest=false`, which keeps the SBOM Lens release marked
+"Latest" there.
 
 ## Publishing
 
@@ -139,18 +140,17 @@ stays out of the shell history:
 
 ```sh
 npx ovsx publish sbomlens.vsix
-npx ovsx publish ocmlens.vsix --pre-release
+npx ovsx publish ocmlens.vsix
 npx @vscode/vsce publish --packagePath sbomlens.vsix
-npx @vscode/vsce publish --packagePath ocmlens.vsix --pre-release
+npx @vscode/vsce publish --packagePath ocmlens.vsix
 ```
 
 The Marketplace manage portal (publisher `everbright-it`) also accepts a vsix
 by web upload, without a token.
 
-Open VSX resolves `latest` to the highest version even when it is a
-pre-release: its listing and version badge show OCM Lens 2.x, and clients
-that ignore the flag install it. On the VS Code Marketplace the release
-channel stays on 1.x (0.29.6) until 2.x goes stable.
+OCM Lens 1.x (0.29.6) stays in both version lists and gets no further
+updates. Do not delete it: a published version cannot come back, and installs
+pinned to it would break.
 
 ### Notes
 

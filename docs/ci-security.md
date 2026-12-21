@@ -8,7 +8,7 @@ check, and the releases of the mirrored tags.
 | --- | --- | --- | --- | --- |
 | `test` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | lint, typecheck, unit tests, and the generated SPDX License List and Cryptography Registry modules must match their sources (`--check` mode of the generators) |
 | `osv-scan` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | known vulnerabilities in `package-lock.json` via [osv-scanner](https://google.github.io/osv-scanner/) |
-| `build`, `build-ocm`, `build-ocm2` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | production builds, with gates that fail when one product's name or OCM delivery code reaches the other product's bundle |
+| `build`, `build-ocm2` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | production builds, with gates that fail when one product's name or OCM delivery code reaches the other product's bundle |
 | `semgrep-sast` | GitLab (template) | every push | findings reported as artifacts | static analysis of the TS/JS sources |
 | `secret_detection` | GitLab (template) | every push | findings reported as artifacts | committed-credential scan |
 | `renovate` | GitLab | scheduled pipeline only | - | opens dependency-update merge requests |

@@ -31,8 +31,9 @@ export interface LensShellConfig {
   /** Fallback file name for uris without a basename. */
   defaultFileName: string;
   /**
-   * Flavor-specific bridge extension, created once per webview panel with
-   * that panel's post function (OCM Lens registers its registry handler).
+   * Product-specific bridge extension, created once per webview panel with
+   * that panel's post function. It sees every message first and claims the
+   * ones it answers.
    */
   extraBridge?: (post: (message: HostToWebviewMessage) => void) => (message: WebviewToHostMessage) => Promise<boolean>;
 }
@@ -239,9 +240,13 @@ interface PanelState {
   /** The setup started last, while it still prepares its page. */
   pending: object | null;
   listener?: vscode.Disposable;
+  /** Posts to the page the panel shows. */
+  post?: (message: HostToWebviewMessage) => void;
   closed: boolean;
 }
 const panelStates = new WeakMap<vscode.WebviewPanel, PanelState>();
+/** The panels that show a page, which a changed preference has to reach. */
+const openPanels = new Set<PanelState>();
 
 function stateOf(panel: vscode.WebviewPanel): PanelState {
   const known = panelStates.get(panel);
@@ -250,6 +255,7 @@ function stateOf(panel: vscode.WebviewPanel): PanelState {
   panelStates.set(panel, state);
   panel.onDidDispose(() => {
     state.closed = true;
+    openPanels.delete(state);
     state.serving = null;
     state.pending = null;
     state.listener?.dispose();
@@ -311,20 +317,24 @@ async function serveWebview(
     enableScripts: true,
     localResourceRoots: [mediaRoot, ...largeParents],
   };
+  const storedPrefs = () =>
+    prefsSnapshot(
+      context.globalState.keys(),
+      (key) => context.globalState.get(key),
+      config.prefPrefix,
+    );
   panel.webview.html = buildWebviewHtml(rawHtml, {
     baseHref: `${panel.webview.asWebviewUri(mediaRoot).toString()}/`,
     cspSource: panel.webview.cspSource,
     nonce: randomBytes(16).toString('base64url'),
-    prefs: prefsSnapshot(
-      context.globalState.keys(),
-      (key) => context.globalState.get(key),
-      config.prefPrefix,
-    ),
+    prefs: storedPrefs(),
   });
 
   const post = (message: HostToWebviewMessage) => {
     if (current()) void panel.webview.postMessage(message);
   };
+  state.post = post;
+  openPanels.add(state);
   // Where a save dialog opens: the workspace folder and a plain file name,
   // whatever path the webview's name (a resource name, a version) spells.
   const saveTarget = (fileName: string) =>
@@ -337,7 +347,13 @@ async function serveWebview(
     secretGet: (key) => context.secrets.get(key),
     secretStore: (key, value) => context.secrets.store(key, value),
     secretDelete: (key) => context.secrets.delete(key),
-    persistPref: (key, value) => context.globalState.update(key, value),
+    persistPref: async (key, value) => {
+      await context.globalState.update(key, value);
+      if (!key.startsWith(config.prefPrefix)) return;
+      for (const other of openPanels) {
+        if (other !== state) other.post?.({ type: 'prefs', prefs: { [key]: value } });
+      }
+    },
     saveFile: async (fileName, text) => {
       const target = await vscode.window.showSaveDialog({ defaultUri: saveTarget(fileName) });
       if (target) await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(text));
@@ -348,6 +364,7 @@ async function serveWebview(
     },
     openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     onReady: () => {
+      post({ type: 'prefs', prefs: storedPrefs(), complete: true });
       void (async () => {
         const files: { fileName: string; bytes: Uint8Array }[] = [];
         const handles: { fileName: string; uri: string }[] = [];

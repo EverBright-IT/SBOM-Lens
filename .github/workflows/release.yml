@@ -96,13 +96,12 @@ jobs:
           v=$(node -p "require('./apps/vscode-ocm/package.json').version")
           [ "$GITHUB_REF_NAME" = "ocm-lens-v$v" ] || { echo "Tag $GITHUB_REF_NAME does not match apps/vscode-ocm version $v"; exit 1; }
 
-      # Same recipe as the GitLab vsix-ocm job: packed for the pre-release
-      # channel while 2.x is in beta (`npm run package` once it is stable).
+      # Same recipe as the GitLab vsix-ocm job: packed for the release channel.
       - name: Package ocmlens.vsix
         run: |
           npm run build:vscode -w @sbomlens/ocm-lens
           npm run compile -w ocmlens
-          npm run package:pre -w ocmlens
+          npm run package -w ocmlens
 
       - name: Assemble release notes
         run: |
@@ -110,22 +109,22 @@ jobs:
           awk -v ver="$ver" 'index($0,"## ["ver"]")==1{f=1;next} /^## \[/{f=0} f' apps/ocm-lens/CHANGELOG.md > changelog-section.md
           [ -s changelog-section.md ] || echo "_No CHANGELOG section found for this tag._" > changelog-section.md
           {
-            echo "OCM Lens $ver (pre-release channel: in VS Code, choose 'Switch to Pre-Release Version')."
+            echo "OCM Lens $ver."
             echo
             cat changelog-section.md
             echo
             echo "Install: [OCM Lens on Open VSX](https://open-vsx.org/extension/everbright-it/ocmlens)"
           } > release-notes.md
 
-      # --prerelease also keeps the SBOM Lens release marked "Latest" on this
-      # repository. When 2.x goes stable, replace it with --latest=false.
+      # --latest=false keeps the SBOM Lens release marked "Latest" on this
+      # repository: both products release from it.
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --verify-tag \
-            --prerelease \
+            --latest=false \
             --title "$GITHUB_REF_NAME" \
             --notes-file release-notes.md \
             ocmlens.vsix

@@ -1,9 +1,7 @@
 /**
- * OCM-native extension data. The SPDX-shaped base model stays the shared
- * substrate; everything the Open Component Model adds beyond it (labels,
- * access specs, signatures, repository contexts, identities) rides in
- * optional `ocm` attachments on document/element/reference. Presence of
- * `ocm` gates all OCM-specific UI — SPDX parsers never touch these.
+ * The pieces of an OCM component descriptor the bundle model of OCM Lens
+ * carries (labels, digests, signatures, repository contexts, access specs)
+ * and what the walk learns about a delivered blob.
  */
 
 export interface OcmLabel {
@@ -43,15 +41,6 @@ export interface OcmAccessInfo {
   type?: string;
   /** The full access node, verbatim — rendered as key/value rows. */
   raw: Record<string, unknown>;
-}
-
-/** Extra data on an OCM component-descriptor document. */
-export interface OcmDocumentExt {
-  schemaVersion: string;
-  provider?: { name?: string; labels?: OcmLabel[] };
-  labels?: OcmLabel[];
-  repositoryContexts?: OcmRepositoryContext[];
-  signatures?: OcmSignatureInfo[];
 }
 
 /** One previewable text pulled out of a delivery blob (hard-capped). */
@@ -104,26 +93,11 @@ export interface OcmBlobInfo {
    * image ID, one of the identities an SBOM may state for its subject).
    */
   oci?: { layers: OcmOciLayerInfo[]; config?: OcmOciLayerInfo };
+  /**
+   * For an image stored as one artifact set and declared with
+   * ociArtifactDigest/v1: how many blobs below its main artifact the set
+   * lacks. Such a digest is not confirmed.
+   */
+  partsMissing?: number;
 }
 
-/** Extra data on a component/resource/source element. */
-export interface OcmElementExt {
-  role: 'component' | 'resource' | 'source';
-  /** Artifact type verbatim (ociImage, helmChart, sbom, …). */
-  type?: string;
-  relation?: string;
-  extraIdentity?: Record<string, string>;
-  access?: OcmAccessInfo;
-  digest?: OcmDigest;
-  labels?: OcmLabel[];
-  /** Present only when the artifact's bytes travel inside a loaded delivery. */
-  blob?: OcmBlobInfo;
-}
-
-/** Extra data on a componentReference-backed external document ref. */
-export interface OcmReferenceExt {
-  componentName?: string;
-  digest?: OcmDigest;
-  extraIdentity?: Record<string, string>;
-  labels?: OcmLabel[];
-}

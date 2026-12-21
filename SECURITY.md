@@ -33,8 +33,10 @@ In scope:
   file-system paths, and links inside archives are never followed), and the
   digest and signature verdicts of OCM Lens.
 - The web apps and their PWA and service-worker behavior, the deployment
-  catalog (`sbomlens.catalog.json`) and its URL restrictions, deep links, and
-  token handling (sessionStorage, VS Code secret storage).
+  catalog (`sbomlens.catalog.json`) and its URL restrictions, deep links,
+  token handling (sessionStorage, VS Code secret storage), and what the apps
+  keep on the device besides (preferences, pinned keys, recently used
+  registry components): no secret may end up there.
 - The VS Code extensions: webview CSP, the extension-host bridge (fetch,
   secrets, preferences, export, registry access), and the vsix build.
 - The published container image and the CI supply chain of this repository.
@@ -51,9 +53,8 @@ Out of scope:
 
 The latest release of each product receives fixes: SBOM Lens (0.x, `v*`
 tags) and OCM Lens 2.x (`ocm-lens-v*` tags). There are no long-term support
-branches. The OCM Lens 1.x extension (0.29.6, still the version on the
-release channel of the VS Code Marketplace) is frozen and receives no fixes;
-switch to the 2.x pre-release.
+branches. OCM Lens 1.x (0.29.6) receives no fixes; since 2.5.0 both stores carry
+2.x on the release channel, and editors update to it.
 
 ## Our own supply chain
 

@@ -1,15 +1,16 @@
 import * as vscode from 'vscode';
-import type { RegistryCredential } from '@sbomlens/vscode-shell';
+import type { RecentComponent, RegistryCredential } from '@sbomlens/vscode-shell';
 import {
   INLINE_PUSH_BYTES,
   activateLens,
-  createOcmBridgeHandler,
   createOcmRegistryClient,
   localPathRoute,
   plainMessage,
+  recentComponentStore,
 } from '@sbomlens/vscode-shell';
 
 const VIEW_TYPE = 'ocmlens.viewer';
+const REMEMBER_SETTING = 'rememberComponents';
 
 /** OCM Lens: the delivery-first flavor. All mechanics live in the shared shell. */
 export function activate(context: vscode.ExtensionContext): void {
@@ -35,8 +36,19 @@ export function activate(context: vscode.ExtensionContext): void {
     filesNoun: 'OCM component descriptors',
     prefPrefix: 'ocmlens.',
     defaultFileName: 'component-descriptor.yaml',
-    extraBridge: (post) => createOcmBridgeHandler(client, post),
   });
+
+  const recent = recentComponentStore(
+    context.globalState,
+    () => vscode.workspace.getConfiguration('ocmlens').get<boolean>(REMEMBER_SETTING, true),
+  );
+  // Turning the setting off drops the list at once, or at the next start.
+  void recent.applySetting();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(`ocmlens.${REMEMBER_SETTING}`)) void recent.applySetting();
+    }),
+  );
 
   context.subscriptions.push(
     vscode.commands.registerCommand('ocmlens.openFromRegistry', () => void openFromRegistry()),
@@ -106,6 +118,50 @@ export function activate(context: vscode.ExtensionContext): void {
       // The path comes out of a link someone else wrote.
       void vscode.window.showErrorMessage(plainMessage(`OCM Lens: could not open ${path} (${String(error)})`));
     }
+  }
+
+  /**
+   * The components used before, each with a button that removes it, and a way
+   * to the prompts. Undefined: the list was dismissed.
+   */
+  function pickRecentComponent(): Promise<RecentComponent | 'other' | undefined> {
+    type Item = vscode.QuickPickItem & { target: RecentComponent | 'other' };
+    const remove: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('close'),
+      tooltip: 'Remove from this list',
+    };
+    return new Promise((resolve) => {
+      const picker = vscode.window.createQuickPick<Item>();
+      let picked: Item['target'] | undefined;
+      const fill = () => {
+        picker.items = [
+          ...recent.list().map((target) => ({
+            label: target.component,
+            description: target.registry,
+            buttons: [remove],
+            target,
+          })),
+          { label: 'Other component...', alwaysShow: true, target: 'other' as const },
+        ];
+      };
+      picker.title = 'Open component version from registry';
+      picker.placeholder = 'A component used before, or another one';
+      picker.matchOnDescription = true;
+      fill();
+      picker.onDidTriggerItemButton(async ({ item }) => {
+        if (item.target !== 'other') await recent.forget(item.target);
+        fill();
+      });
+      picker.onDidAccept(() => {
+        picked = picker.selectedItems[0]?.target;
+        picker.hide();
+      });
+      picker.onDidHide(() => {
+        picker.dispose();
+        resolve(picked);
+      });
+      picker.show();
+    });
   }
 
   /** Shared prompts: registry (setting or free text) → component name. */
@@ -187,12 +243,15 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   }
 
-  /** QuickPick flow: registry (setting or free text) → component → version. */
+  /** QuickPick flow: a component used before, or registry (setting or free text) → component; then the version. */
   async function openFromRegistry(): Promise<void> {
-    const target = await pickRegistryAndComponent();
+    const known = recent.list().length > 0 ? await pickRecentComponent() : 'other';
+    const target = known === 'other' ? await pickRegistryAndComponent() : known;
     if (!target) return;
     const versions = await listVersionsReported(target.registry, target.component);
     if (!versions) return;
+    // Only now: a mistyped name does not stay in the list.
+    await recent.remember(target.registry, target.component);
     const version = await vscode.window.showQuickPick([...versions].reverse(), {
       title: `${target.component}: pick a version`,
     });

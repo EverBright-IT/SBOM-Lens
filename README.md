@@ -484,11 +484,10 @@ deliveries ([docs/ocm-lens-2.md](docs/ocm-lens-2.md); product home
 [gitlab.com/everbrightit-group/ocm-lens](https://gitlab.com/everbrightit-group/ocm-lens)).
 It is its own app and shares the framework-free core. The split is structural,
 not cosmetic: the delivery walker, the tar reader, and gzip live behind
-`@sbomlens/core/ocm`, and a CI gate fails the build if a byte of that code
-reaches the SBOM Lens bundle. SBOM Lens reads SBOMs: it recognizes a component
-descriptor only well enough to tell you it isn't one. The frozen OCM Lens 1.x
-([docs/ocm.md](docs/ocm.md)) still builds from `apps/web` until 2.x takes
-over on the web.
+`@sbomlens/core/ocm`, a lint rule keeps SBOM Lens from importing it, and a CI
+gate fails the build if a byte of that code reaches the SBOM Lens bundle. SBOM
+Lens reads SBOMs: it recognizes a component descriptor only well enough to
+tell you it isn't one.
 
 `packages/core/fixtures/` contains synthetic documents reproducing every
 real-world quirk the parser supports;

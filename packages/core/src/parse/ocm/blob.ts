@@ -1,10 +1,15 @@
-import type { OcmBlobInfo, OcmBlobPreview, OcmOciLayerInfo } from '../../model/ocm';
+import type { OcmBlobInfo, OcmBlobPreview } from '../../model/ocm';
 import { GunzipLimitError, gunzip, sniffContainer } from '../../util/binary';
-import { asRecordArray, asString, isRecord } from '../../util/narrow';
+import { asString } from '../../util/narrow';
 import { hashHex } from '../../util/sha1';
 import type { TarEntry } from '../../util/tar';
 import { readTar } from '../../util/tar';
-import { OCI_EMPTY_DIGEST } from './oci';
+import type { ArtifactPartsState } from './artifact-set';
+import { artifactSetParts, memorySetEntries, readArtifactSet, setIndexEntry, setOciInfo } from './artifact-set';
+import { declaresDigest } from './declared-digest';
+
+export type { ArtifactPartsState } from './artifact-set';
+export { declaresDigest, declaresNoDigest } from './declared-digest';
 
 /**
  * Inspects one localBlob of a delivery inside the worker: what kind of
@@ -36,15 +41,14 @@ export interface BlobDigestSubjects {
   /** The OCI artifact set's manifest bytes, when one was identified. */
   manifest?: Uint8Array;
   /**
-   * For an OCI artifact set: whether the config and layers its manifest
-   * names are in the set with the bytes their digests record. A matching
-   * manifest alone vouches for nothing the manifest points at.
+   * For an OCI artifact set: whether every manifest, config and layer below
+   * its main artifact is in the set with the bytes its digest records. A
+   * matching main artifact alone vouches for nothing it points at.
    */
   artifactParts?: ArtifactPartsState;
+  /** For an OCI artifact set: how many of those blobs the set lacks. */
+  artifactPartsMissing?: number;
 }
-
-/** intact: every named blob present and matching; altered: one does not match; incomplete: one is missing or not checkable. */
-export type ArtifactPartsState = 'intact' | 'altered' | 'incomplete';
 
 export interface BlobInspection {
   /** Content summary without a digest verdict (that is per resource). */
@@ -94,7 +98,7 @@ export async function inspectBlob(
 
     // Helm charts pack as <chart>/Chart.yaml (one directory level).
     const chartYaml = named.find((e) => /^([^/]+\/)?Chart\.yaml$/.test(e.name));
-    const indexEntry = named.find((e) => e.name === 'artifact-set-descriptor.json' || e.name === 'index.json');
+    const indexEntry = setIndexEntry(named);
     if (chartYaml) {
       info.kind = 'helm-chart';
       const dir = chartYaml.name.includes('/') ? chartYaml.name.slice(0, chartYaml.name.lastIndexOf('/') + 1) : '';
@@ -102,12 +106,15 @@ export async function inspectBlob(
       info.previews = [textPreview(chartYaml), ...(valuesYaml ? [textPreview(valuesYaml)] : [])];
     } else if (indexEntry) {
       info.kind = 'oci-artifact';
-      const manifestEntry = resolveManifest(indexEntry, named);
-      if (manifestEntry) {
-        subjects.manifest = manifestEntry.bytes;
-        subjects.artifactParts = await artifactPartsState(manifestEntry, named);
-        info.previews = [textPreview({ ...manifestEntry, name: manifestEntry.name || 'manifest.json' })];
-        info.oci = { layers: manifestLayers(manifestEntry) };
+      const entries = memorySetEntries(named);
+      const set = await readArtifactSet(entries);
+      if (set?.main) {
+        const parts = await artifactSetParts(set, entries);
+        subjects.manifest = set.main.bytes;
+        subjects.artifactParts = parts.state;
+        if (parts.missing > 0) subjects.artifactPartsMissing = parts.missing;
+        info.previews = [previewOf(set.main.name || 'manifest.json', set.main.bytes)];
+        info.oci = setOciInfo(set);
       }
     } else {
       info.kind = 'tar';
@@ -144,77 +151,6 @@ function textKind(bytes: Uint8Array, windowText: string, mediaType: string | und
   return media.includes('yaml') ? 'yaml' : 'text';
 }
 
-/** OCI index or manifest JSON → the entry holding the layer list. */
-function resolveManifest(indexEntry: TarEntry, entries: TarEntry[]): TarEntry | undefined {
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(indexEntry.bytes));
-    if (!isRecord(parsed)) return undefined;
-    if (Array.isArray(parsed.layers)) return indexEntry;
-    const manifests = asRecordArray(parsed.manifests);
-    const digest = manifests.length > 0 ? asString(manifests[0]!.digest) : undefined;
-    if (!digest) return undefined;
-    return entries.find((e) => e.name === `blobs/${digest.replace(':', '.')}`);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Hold every blob an artifact set's manifest names (config and layers)
- * against the digest the manifest records for it. All copies under a name
- * must match. Only SHA-256 and SHA-512 digests are computable; anything else
- * leaves the set incomplete rather than guessed.
- */
-async function artifactPartsState(
-  manifestEntry: TarEntry,
-  entries: TarEntry[],
-): Promise<ArtifactPartsState> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(manifestEntry.bytes));
-  } catch {
-    return 'incomplete';
-  }
-  if (!isRecord(parsed)) return 'incomplete';
-  const parts = [
-    ...(isRecord(parsed.config) ? [parsed.config] : []),
-    ...asRecordArray(parsed.layers),
-  ];
-  let state: ArtifactPartsState = 'intact';
-  for (const part of parts) {
-    const digest = asString(part.digest)?.toLowerCase();
-    const named = digest ? /^(sha256|sha512):([0-9a-f]+)$/.exec(digest) : null;
-    if (!digest || !named) {
-      state = 'incomplete';
-      continue;
-    }
-    const [, algorithm, hex] = named;
-    const copies = entries.filter((e) => e.name === `blobs/${algorithm}.${hex}` || e.name === `blobs/${digest}`);
-    if (copies.length === 0) {
-      if (digest !== OCI_EMPTY_DIGEST) state = 'incomplete';
-      continue;
-    }
-    for (const copy of copies) {
-      if ((await hashHex(algorithm === 'sha256' ? 'SHA-256' : 'SHA-512', copy.bytes)) !== hex) return 'altered';
-    }
-  }
-  return state;
-}
-
-function manifestLayers(manifestEntry: TarEntry): OcmOciLayerInfo[] {
-  try {
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(manifestEntry.bytes));
-    if (!isRecord(parsed)) return [];
-    return asRecordArray(parsed.layers).map((layer) => ({
-      digest: asString(layer.digest),
-      size: typeof layer.size === 'number' ? layer.size : undefined,
-      mediaType: asString(layer.mediaType),
-    }));
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Per-resource digest verdict. genericBlobDigest/v1 hashes the blob bytes
  * (stored, with the uncompressed bytes accepted as an alternative until the
@@ -226,8 +162,8 @@ export async function checkDeclaredDigest(
   subjects: BlobDigestSubjects,
   declared: Record<string, unknown> | undefined,
 ): Promise<OcmBlobInfo['digestCheck']> {
-  const value = asString(declared?.value);
-  if (!value) return undefined;
+  if (!declaresDigest(declared)) return undefined;
+  const value = asString(declared.value)!;
   const algorithm = webCryptoName(asString(declared?.hashAlgorithm));
   const normalisation = asString(declared?.normalisationAlgorithm) ?? '';
   if (!algorithm) return 'unchecked';
@@ -273,10 +209,10 @@ export async function checkDeclaredDigestIndexed(
   declared: Record<string, unknown> | undefined,
   actualSha256: () => Promise<string>,
 ): Promise<OcmBlobInfo['digestCheck']> {
-  const value = asString(declared?.value);
-  if (!value) return undefined;
-  const algorithm = (asString(declared?.hashAlgorithm) ?? '').toLowerCase().replace(/-/g, '');
-  const normalisation = asString(declared?.normalisationAlgorithm) ?? '';
+  if (!declaresDigest(declared)) return undefined;
+  const value = asString(declared.value)!;
+  const algorithm = (asString(declared.hashAlgorithm) ?? '').toLowerCase().replace(/-/g, '');
+  const normalisation = asString(declared.normalisationAlgorithm) ?? '';
   if (algorithm !== 'sha256' || normalisation !== 'genericBlobDigest/v1') return 'unchecked';
 
   const expected = value.toLowerCase().replace(/^sha\d+:/, '');
@@ -291,7 +227,12 @@ function webCryptoName(hashAlgorithm: string | undefined): 'SHA-256' | 'SHA-512'
 }
 
 function textPreview(entry: TarEntry): OcmBlobPreview {
-  return cap(entry.name, new TextDecoder().decode(entry.bytes.subarray(0, Math.min(entry.bytes.byteLength, BLOB_PREVIEW_MAX * 2))));
+  return previewOf(entry.name, entry.bytes);
+}
+
+/** A capped text preview of a named file, as the inspection shows one. */
+export function previewOf(name: string, bytes: Uint8Array): OcmBlobPreview {
+  return cap(name, new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.byteLength, BLOB_PREVIEW_MAX * 2))));
 }
 
 function cap(name: string, text: string): OcmBlobPreview {

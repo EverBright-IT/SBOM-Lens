@@ -108,36 +108,20 @@ build:
     - when: on_success
   script:
     - npm run build
-    # Brand-leak gate: the SBOM flavor must not carry OCM-Lens branding.
+    # Brand-leak gate: the SBOM Lens build must not carry OCM Lens branding.
     - 'if grep -riq "OCM Lens" apps/web/dist/index.html apps/web/dist/assets; then echo "brand leak: OCM Lens in the SBOM build"; exit 1; fi'
-    # Separation gate: SBOM Lens is an SPDX viewer. Not one line of the
-    # descriptor mapper, the tar reader, or the gzip path may reach its
-    # bundle: that is what @sbomlens/core/ocm and HAS_DELIVERIES are for.
+    # Separation gate: SBOM Lens reads SBOMs, OCM Lens reads deliveries. Not
+    # one line of the delivery walker, the tar reader, or the gzip path may
+    # reach the SBOM Lens bundle; @sbomlens/core/ocm keeps them apart, and a
+    # lint rule keeps apps/web from importing it. The counter-check (the
+    # marker is in the OCM Lens build) runs in build-ocm2.
     # ("ustar" is NOT a marker: sniffContainer's magic-byte check belongs here.)
     - 'if grep -raEq "TAR_CORRUPT|ARCHIVE_LIMIT_EXCEEDED|artifact-index\.json|componentReferences|DecompressionStream" apps/web/dist/assets; then echo "separation leak: OCM delivery code in the SBOM build"; exit 1; fi'
   artifacts:
     paths: [apps/web/dist]
     expire_in: 1 week
 
-# OCM Lens: the second product flavor built from the same codebase.
-build-ocm:
-  stage: build
-  rules:
-    - if: $RENOVATE_RUN == "true"
-      when: never
-    - when: on_success
-  script:
-    - npm run build:ocm
-    # Brand-leak gate: the OCM flavor must not carry SBOM-Lens branding.
-    - 'if grep -riq "SBOM Lens" apps/web/dist-ocm/index.html apps/web/dist-ocm/assets; then echo "brand leak: SBOM Lens in the OCM build"; exit 1; fi'
-    # Counter-check to the SBOM separation gate: a passing gate must mean
-    # "correctly excluded", never "silently never built".
-    - 'grep -raq "artifact-index.json" apps/web/dist-ocm/assets'
-  artifacts:
-    paths: [apps/web/dist-ocm]
-    expire_in: 1 week
-
-# OCM Lens 2.0: the OCM-native rebuild, its own app on its own version line.
+# OCM Lens (apps/ocm-lens): its own app on its own 2.x version line.
 build-ocm2:
   stage: build
   rules:
@@ -148,10 +132,11 @@ build-ocm2:
     - npm run build -w @sbomlens/ocm-lens
     # The webview build the VS Code extension ships (stage H).
     - npm run build:vscode -w @sbomlens/ocm-lens
-    # No 1.x-style brand-ban here: 2.0 deliberately points at SBOM Lens for
-    # deep SBOM analysis (the products are siblings, not strangers). The gate
-    # that matters is structural: the bundle model's marker must be present,
-    # proving the OCM walk is actually in the build.
+    # No brand ban here: OCM Lens deliberately points at SBOM Lens for deep
+    # SBOM analysis (the products are siblings, not strangers). The gate that
+    # matters is structural: the walker's marker must be present, proving the
+    # delivery walk is in the build, and so that the separation gate of the
+    # SBOM Lens build means "correctly excluded", never "never built".
     - 'grep -raq "artifact-index.json" apps/ocm-lens/dist/assets'
     # The demo delivery ships with the app and must match the core fixture.
     - 'cmp apps/ocm-lens/public/examples/ecme-delivery.ctf.tar packages/core/fixtures/ocm/ecme-delivery.ctf.tar'
@@ -198,10 +183,9 @@ vsix-ocm:
   script:
     - npm run build:vscode -w @sbomlens/ocm-lens
     - npm run compile -w ocmlens
-    # Pre-release channel while 2.x is in beta: users opt in via VS Code's
-    # 'Switch to Pre-Release Version'; the release channel stays on 0.29.6.
-    # Switch to `npm run package` when 2.x goes stable.
-    - npm run package:pre -w ocmlens
+    # The release channel: since 2.5.0, editors that follow it update from
+    # OCM Lens 1.x (0.29.6, no further updates) to 2.x.
+    - npm run package -w ocmlens
   artifacts:
     paths: [ocmlens.vsix]
     expire_in: 4 weeks
@@ -260,7 +244,7 @@ publish-ocmlens:
     - test -n "$OVSX_TOKEN" || { echo "OVSX_TOKEN is not set. Add it as a masked CI variable."; exit 1; }
     - npx --yes ovsx@$OVSX_VERSION verify-pat everbright-it
     - node -e "const v=require('./apps/vscode-ocm/package.json').version; if ('ocm-lens-v'+v !== process.env.CI_COMMIT_TAG) { console.error('vsix is '+v+', tag is '+process.env.CI_COMMIT_TAG); process.exit(1); }"
-    - npx --yes ovsx@$OVSX_VERSION publish ocmlens.vsix --pre-release
+    - npx --yes ovsx@$OVSX_VERSION publish ocmlens.vsix
   rules:
     - if: $CI_COMMIT_TAG =~ /^ocm-lens-v\d/
       when: manual
@@ -322,7 +306,7 @@ publish-vsce-ocmlens:
     - test -n "$VSCE_TOKEN" || { echo "VSCE_TOKEN is not set. Add it as a masked, protected CI variable, and protect the release tags."; exit 1; }
     - npx --yes @vscode/vsce@$VSCE_VERSION verify-pat everbright-it
     - node -e "const v=require('./apps/vscode-ocm/package.json').version; if ('ocm-lens-v'+v !== process.env.CI_COMMIT_TAG) { console.error('vsix is '+v+', tag is '+process.env.CI_COMMIT_TAG); process.exit(1); }"
-    - npx --yes @vscode/vsce@$VSCE_VERSION publish --packagePath ocmlens.vsix --pre-release
+    - npx --yes @vscode/vsce@$VSCE_VERSION publish --packagePath ocmlens.vsix
   rules:
     - if: $CI_COMMIT_TAG =~ /^ocm-lens-v\d/
       when: manual
@@ -413,7 +397,7 @@ release-assets-ocm:
     - '[ -s changelog-section.md ] || echo "_No CHANGELOG section found for this tag._" > changelog-section.md'
     - |
       {
-        echo "OCM Lens ${CI_COMMIT_TAG#ocm-lens-v} (pre-release channel: in VS Code, choose 'Switch to Pre-Release Version')."
+        echo "OCM Lens ${CI_COMMIT_TAG#ocm-lens-v}."
         echo
         cat changelog-section.md
         echo

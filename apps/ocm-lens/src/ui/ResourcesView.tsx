@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
 import type { OcmArtifact, OcmCv, OcmTransport } from '@sbomlens/core/ocm';
-import { coveragePlaceKey } from '@sbomlens/core/ocm';
+import { coveragePlaceKey, declaresNoDigest } from '@sbomlens/core/ocm';
 import { useSbomEvidence } from '../app/evidence';
 import { declaredDigest, extractBlob, runDigestChecks } from '../app/ingest';
 import { saveBytes } from '../app/download';
@@ -327,6 +327,14 @@ function ArtifactDetail({ row }: { row: Row }) {
           <KV label="Value" mono>
             {artifact.digest.value ?? '-'}
           </KV>
+          {declaresNoDigest(artifact.digest) && (
+            <div className="mt-1 flex items-center gap-2">
+              <Chip>no digest by design</Chip>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                The descriptor marks this artifact as having no digest, so there is nothing to check.
+              </span>
+            </div>
+          )}
           {artifact.blob?.digestCheck && (
             <div className="mt-1 flex items-center gap-2">
               {artifact.blob.digestCheck === 'match' && (

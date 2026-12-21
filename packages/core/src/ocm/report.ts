@@ -1,4 +1,5 @@
 import type { OcmArtifact, OcmBundle, OcmCv } from '../model/ocm-bundle';
+import { declaresNoDigest } from '../parse/ocm/declared-digest';
 import type { ResourceRef, SbomAnalysis, SbomBinding, SbomCoverageRow, SbomEvidence } from './sbom-evidence';
 import { bsiLabel, ntiaLabel, ntiaSummary, sbomEvidence } from './sbom-evidence';
 import type { DeliveryConflict, DeliveryLicenses, DeliveryPackages, SbomPackageList } from './sbom-packages';
@@ -21,6 +22,8 @@ export interface AcceptanceSignatureEntry {
   reason?: string;
   /** Which key vouched: a pinned key's label, or "pasted key". */
   keyLabel?: string;
+  /** What the signature carries besides, shown but not checked (certificate, time stamp). */
+  note?: string;
 }
 
 export interface AcceptanceReportInput {
@@ -58,8 +61,10 @@ export interface DigestSummary {
   checked: number;
   match: number;
   mismatch: { cvId: string; artifact: string }[];
-  /** Declared but not checkable (unsupported algorithm or normalisation). */
+  /** Declared but not checkable: an unsupported algorithm or normalisation, or parts that could not all be read. */
   unchecked: number;
+  /** Marked as having no digest by design (NO-DIGEST, EXCLUDE-FROM-SIGNATURE): nothing to check. */
+  noDigest: number;
   /** Deferred at load time (eager-hash budget); checkable on demand. */
   pending: number;
   pendingBytes: number;
@@ -85,11 +90,13 @@ export function digestSummary(bundle: OcmBundle): DigestSummary {
     match: 0,
     mismatch: [],
     unchecked: 0,
+    noDigest: 0,
     pending: 0,
     pendingBytes: 0,
   };
   for (const cv of bundle.componentVersions) {
     for (const artifact of [...cv.resources, ...cv.sources]) {
+      if (declaresNoDigest(artifact.digest)) summary.noDigest++;
       const check = artifact.blob?.digestCheck;
       if (!check) continue;
       if (check === 'pending') {
@@ -218,7 +225,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
   push(`- ${bundle.componentVersions.length} component version(s), ${bundle.roots.length} root(s)${bundle.shared.length > 0 ? `, ${bundle.shared.length} shared via multiple references` : ''}`);
   push(`- Resources: ${c.transported} transported, ${c.external} external, ${c.broken} broken, ${c.unknown} unknown`);
   push(`- Reference closure: ${c.unresolvedRefs === 0 ? 'complete in-bundle' : `${c.unresolvedRefs} reference(s) open`}`);
-  push(`- Blob digests: ${digests.checked} checked, ${digests.match} match, ${digests.mismatch.length} mismatch${digests.unchecked > 0 ? `, ${digests.unchecked} declared but not checkable` : ''}${digests.pending > 0 ? `, ${digests.pending} deferred (not checked in this run)` : ''}`);
+  push(`- Blob digests: ${digests.checked} checked, ${digests.match} match, ${digests.mismatch.length} mismatch${digests.unchecked > 0 ? `, ${digests.unchecked} declared but not checkable` : ''}${digests.pending > 0 ? `, ${digests.pending} deferred (not checked in this run)` : ''}${digests.noDigest > 0 ? `, ${digests.noDigest} without a digest by design` : ''}`);
   push(
     signedCvs.length === 0
       ? '- Signatures: none in this delivery'
@@ -274,7 +281,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
   } else if (verdict === 'match') {
     push(`All ${digests.match} declared digest(s) match the delivered bytes.`);
   } else if (verdict === 'incomplete') {
-    push(`**NOT ALL CHECKED**: ${digests.match} of ${digests.match + digests.unchecked + digests.pending} declared digest(s) match the delivered bytes; the rest is not confirmed.${digests.unchecked > 0 ? ` ${digests.unchecked} digest(s) are declared but not checkable (unsupported algorithm or normalisation).` : ''}`);
+    push(`**NOT ALL CHECKED**: ${digests.match} of ${digests.match + digests.unchecked + digests.pending} declared digest(s) match the delivered bytes; the rest is not confirmed.${digests.unchecked > 0 ? ` ${digests.unchecked} digest(s) are declared but not checkable (an unsupported algorithm or normalisation, or an artifact whose parts could not all be read; see the findings).` : ''}`);
   } else {
     push(`**${digests.mismatch.length} MISMATCH(ES)**. The delivered bytes do not match the descriptor:`);
     push();
@@ -292,7 +299,8 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
     push('| Component | Signature | Verdict | Key | Detail |');
     push('| --- | --- | --- | --- | --- |');
     for (const entry of signatures) {
-      push(`| ${inline(entry.cvId)} | ${inline(entry.name)} | ${entry.verdict} | ${inline(entry.keyLabel ?? '-')} | ${inline(entry.reason ?? '-')} |`);
+      const detail = [entry.reason, entry.note].filter(Boolean).join('; ') || '-';
+      push(`| ${inline(entry.cvId)} | ${inline(entry.name)} | ${entry.verdict} | ${inline(entry.keyLabel ?? '-')} | ${inline(detail)} |`);
     }
   }
 
@@ -361,6 +369,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
       mismatch: digests.mismatch,
       unchecked: digests.unchecked,
       pending: digests.pending,
+      noDigest: digests.noDigest,
     },
     signatures: signatures ?? null,
     ...(evidence ? { sbomEvidence: evidenceJson(bundle, evidence, input.sbomAnalyses!) } : {}),

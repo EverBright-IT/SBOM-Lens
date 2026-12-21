@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadFixture } from '../../test-fixtures';
 import { detect } from '../detect';
-import { parseOcmComponentDescriptor } from './cd';
-import type { SourceInput } from '../parser';
+import { normalizeCd } from './cd';
+import { validateCdStructure } from './validate';
 
 /**
  * Structural lint (OCM_SCHEMA_*): one negative case per rule, plus the
@@ -10,16 +10,17 @@ import type { SourceInput } from '../parser';
  * a lint that cries wolf on clean descriptors would be worse than none.
  */
 
-const input: SourceInput = { fileName: 'test.yaml', text: '', sha1: 'f'.repeat(40), byteSize: 0 };
-
-function parse(yaml: string) {
-  const detection = detect(yaml);
+/** The structural lint of a descriptor text, as the bundle builder runs it. */
+function lint(text: string) {
+  const detection = detect(text);
   if (detection.format !== 'ocm-cd') throw new Error('fixture is not detected as a CD');
-  return parseOcmComponentDescriptor(input, detection.parsed, 'yaml');
+  const normalized = normalizeCd(detection.parsed);
+  if (!normalized) throw new Error('fixture has no name and version');
+  return validateCdStructure(detection.parsed, normalized);
 }
 
-function codes(yaml: string): string[] {
-  return parse(yaml).diagnostics.filter((d) => d.code.startsWith('OCM_SCHEMA_')).map((d) => d.code);
+function codes(text: string): string[] {
+  return lint(text).filter((d) => d.code.startsWith('OCM_SCHEMA_')).map((d) => d.code);
 }
 
 const base = (collections: string) => `meta:
@@ -138,10 +139,6 @@ component:
 
   it('counter-proof: the well-formed fixtures produce zero schema warnings', () => {
     expect(codes(loadFixture('ocm/cd-v2.yaml'))).toEqual([]);
-    const signed = JSON.parse(loadFixture('ocm/signed-descriptor.json')) as Record<string, unknown>;
-    const detection = detect(JSON.stringify(signed));
-    if (detection.format !== 'ocm-cd') throw new Error('signed fixture not detected');
-    const result = parseOcmComponentDescriptor(input, detection.parsed, 'json');
-    expect(result.diagnostics.filter((d) => d.code.startsWith('OCM_SCHEMA_'))).toEqual([]);
+    expect(codes(loadFixture('ocm/signed-descriptor.json'))).toEqual([]);
   });
 });

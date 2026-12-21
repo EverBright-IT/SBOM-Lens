@@ -9,16 +9,157 @@ export class KeyImportError extends Error {}
 
 export type PemBlock = { label: string; der: Uint8Array };
 
-/** Decode every PEM block in a text (a key, a cert, or a chain). */
-export function decodePem(text: string): PemBlock[] {
-  const blocks: PemBlock[] = [];
+/** A PEM block with the RFC 1421 headers it may open with ("Name: value" lines, then a blank line). */
+type PemBlockWithHeaders = PemBlock & { headers: Map<string, string> };
+
+/** Every PEM block in a text, headers included. */
+function readPemBlocks(text: string): PemBlockWithHeaders[] {
+  const blocks: PemBlockWithHeaders[] = [];
   const re = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    blocks.push({ label: match[1]!.trim(), der: base64ToBytes(match[2]!.replace(/\s+/g, '')) });
+    const lines = match[2]!.split(/\r?\n/);
+    const headers = new Map<string, string>();
+    let line = 0;
+    while (line < lines.length && lines[line]!.trim() === '') line++;
+    // Base64 has no colon, so a colon marks the header lines.
+    if (line < lines.length && lines[line]!.includes(':')) {
+      for (; line < lines.length && lines[line]!.trim() !== ''; line++) {
+        const colon = lines[line]!.indexOf(':');
+        if (colon <= 0) throw new KeyImportError('malformed PEM header');
+        headers.set(lines[line]!.slice(0, colon).trim(), lines[line]!.slice(colon + 1).trim());
+      }
+    }
+    blocks.push({ label: match[1]!.trim(), headers, der: base64ToBytes(lines.slice(line).join('').replace(/\s+/g, '')) });
   }
+  return blocks;
+}
+
+/** Decode every PEM block in a text (a key, a cert, or a chain). */
+export function decodePem(text: string): PemBlock[] {
+  const blocks = readPemBlocks(text).map(({ label, der }) => ({ label, der }));
   if (blocks.length === 0) throw new KeyImportError('no PEM block found');
   return blocks;
+}
+
+/**
+ * A signature the ocm CLI wrote with signatureEncodingPolicy PEM: a
+ * SIGNATURE block whose "Signature Algorithm" header names the algorithm,
+ * followed by the signer's certificate and any intermediates.
+ */
+export interface PemSignature {
+  /** The algorithm the block's header names, verbatim. */
+  algorithm?: string;
+  signature: Uint8Array;
+  /** DER of every certificate in the value, leaf first. */
+  certificates: Uint8Array[];
+}
+
+export function parsePemSignature(text: string): PemSignature {
+  const blocks = readPemBlocks(text);
+  const signature = blocks.find((block) => block.label === 'SIGNATURE');
+  if (!signature || signature.der.byteLength === 0) throw new KeyImportError('no SIGNATURE block found');
+  const algorithm = signature.headers.get('Signature Algorithm');
+  return {
+    ...(algorithm ? { algorithm } : {}),
+    signature: signature.der,
+    certificates: blocks.filter((block) => block.label === 'CERTIFICATE').map((block) => block.der),
+  };
+}
+
+/** What a certificate says about itself, for display: nothing in it is checked. */
+export interface CertificateInfo {
+  /** Common name of the subject, else its organisation. */
+  subject?: string;
+  issuer?: string;
+  /** Validity as calendar dates (YYYY-MM-DD). */
+  notBefore?: string;
+  notAfter?: string;
+}
+
+/**
+ * Subject, issuer and validity of an X.509 certificate, read with the same
+ * minimal DER walk as the key. A certificate that does not read gives an
+ * empty answer, never an error: it only ever annotates a verdict.
+ */
+export function certificateInfo(der: Uint8Array): CertificateInfo {
+  try {
+    const cert = readTlv(der, 0);
+    if (cert.tag !== 0x30) return {};
+    const tbs = children(der, cert)[0];
+    if (!tbs || tbs.tag !== 0x30) return {};
+    const fields = children(der, tbs);
+    // tbsCertificate: [0] version (optional), serial, signature, issuer, validity, subject, ...
+    const first = fields[0]?.tag === 0xa0 ? 1 : 0;
+    const issuer = fields[first + 2];
+    const validity = fields[first + 3];
+    const subject = fields[first + 4];
+    const info: CertificateInfo = {};
+    const subjectName = subject ? nameOf(der, subject) : undefined;
+    const issuerName = issuer ? nameOf(der, issuer) : undefined;
+    if (subjectName) info.subject = subjectName;
+    if (issuerName) info.issuer = issuerName;
+    if (validity?.tag === 0x30) {
+      const [from, to] = children(der, validity);
+      const notBefore = from ? timeOf(der, from) : undefined;
+      const notAfter = to ? timeOf(der, to) : undefined;
+      if (notBefore) info.notBefore = notBefore;
+      if (notAfter) info.notAfter = notAfter;
+    }
+    return info;
+  } catch {
+    return {};
+  }
+}
+
+const OID_COMMON_NAME = '550403';
+const OID_ORGANIZATION = '55040a';
+
+/** The common name of an X.501 Name, else its organisation. */
+function nameOf(der: Uint8Array, name: Tlv): string | undefined {
+  if (name.tag !== 0x30) return undefined;
+  const values = new Map<string, string>();
+  for (const rdn of children(der, name)) {
+    if (rdn.tag !== 0x31) continue;
+    for (const attribute of children(der, rdn)) {
+      if (attribute.tag !== 0x30) continue;
+      const [oid, value] = children(der, attribute);
+      if (!oid || oid.tag !== 0x06 || !value) continue;
+      const key = [...der.subarray(oid.contentStart, oid.contentEnd)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      if (!values.has(key)) values.set(key, stringOf(der, value));
+    }
+  }
+  // A certificate is delivery data: control characters never reach a line of text.
+  const raw = values.get(OID_COMMON_NAME) ?? values.get(OID_ORGANIZATION) ?? '';
+  const text = [...raw].map((ch) => (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f ? ' ' : ch)).join('').trim();
+  return text ? text.slice(0, 200) : undefined;
+}
+
+function stringOf(der: Uint8Array, value: Tlv): string {
+  const bytes = der.subarray(value.contentStart, value.contentEnd);
+  if (value.tag === 0x1e) {
+    // BMPString: UTF-16BE.
+    let text = '';
+    for (let i = 0; i + 1 < bytes.length; i += 2) text += String.fromCharCode((bytes[i]! << 8) | bytes[i + 1]!);
+    return text;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+/** UTCTime or GeneralizedTime as a calendar date. */
+function timeOf(der: Uint8Array, time: Tlv): string | undefined {
+  const text = new TextDecoder().decode(der.subarray(time.contentStart, time.contentEnd));
+  if (time.tag === 0x17) {
+    const utc = /^(\d{2})(\d{2})(\d{2})/.exec(text);
+    if (!utc) return undefined;
+    const year = Number(utc[1]);
+    return `${year < 50 ? 2000 + year : 1900 + year}-${utc[2]}-${utc[3]}`;
+  }
+  if (time.tag === 0x18) {
+    const generalized = /^(\d{4})(\d{2})(\d{2})/.exec(text);
+    return generalized ? `${generalized[1]}-${generalized[2]}-${generalized[3]}` : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -147,7 +288,12 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 }
 
 function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
+  let bin: string;
+  try {
+    bin = atob(b64);
+  } catch {
+    throw new KeyImportError('PEM block is not valid base64');
+  }
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;

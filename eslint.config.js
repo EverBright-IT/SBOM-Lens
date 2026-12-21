@@ -8,8 +8,6 @@ export default tseslint.config(
     ignores: [
       '**/dist',
       '**/dist-vscode',
-      '**/dist-ocm',
-      '**/dist-vscode-ocm',
       'coverage',
       'node_modules',
       'apps/vscode/media',
@@ -77,6 +75,21 @@ export default tseslint.config(
         'error',
         { name: 'localStorage', message: 'Use host().readPref/persistPref instead.' },
         { name: 'sessionStorage', message: 'Use host().secretGet/secretSet instead.' },
+      ],
+    },
+  },
+  {
+    // SBOM Lens reads SBOMs; deliveries are OCM Lens' (apps/ocm-lens). The
+    // delivery entry point of the core stays out of the SBOM Lens app and its
+    // extension, so the separation gate of the build can never be crossed by
+    // an import.
+    files: ['apps/web/**/*.{ts,tsx,mjs}', 'apps/vscode/**/*.{ts,mjs}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [{ name: '@sbomlens/core/ocm', message: 'OCM deliveries belong to OCM Lens (apps/ocm-lens), not to SBOM Lens.' }],
+        },
       ],
     },
   },

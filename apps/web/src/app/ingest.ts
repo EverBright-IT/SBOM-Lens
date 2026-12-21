@@ -13,7 +13,6 @@ import {
 } from '@sbomlens/core';
 import { host } from '../host/adapter';
 import type { ParseJobRequest, ParseJobResponse } from '../worker/protocol';
-import { HAS_DELIVERIES } from './brand';
 import { VEX_CAPPED_NOTE, useAppStore } from './store';
 import { importProfileText, withinProfileSizeCap } from './profiles';
 import { authHeaders, tokenForUrl } from './tokens';
@@ -75,18 +74,8 @@ function hashInWorker(fileName: string, buffer: ArrayBuffer, algorithms: string[
   });
 }
 
-/**
- * Parse one entry off-thread; report failures; no workspace mutation yet.
- * Delivery archives come back pre-expanded: the contained component
- * descriptors are already mapped, the extracted SPDX blobs re-enter this
- * same path (depth-capped — archives inside archives are consumed inside
- * the walker, never re-dispatched).
- */
-async function parseEntry(
-  fileName: string,
-  payload: ArrayBuffer | Blob,
-  depth = 0,
-): Promise<LoadedDocument[]> {
+/** Parse one entry off-thread; report failures; no workspace mutation yet. */
+async function parseEntry(fileName: string, payload: ArrayBuffer | Blob): Promise<LoadedDocument[]> {
   const { actions } = useAppStore.getState();
   const response = await parseInWorker(fileName, payload);
   actions.parsingDone();
@@ -98,28 +87,6 @@ async function parseEntry(
     });
     actions.toast(`${response.fileName}: ${response.error}`, 'error');
     return [];
-  }
-
-  if (response.kind === 'expanded') {
-    if (response.diagnostics.length > 0) {
-      actions.recordFailure({ fileName: response.fileName, diagnostics: response.diagnostics });
-    }
-    const docs: LoadedDocument[] = response.documents.map((d) => ({
-      document: d.document,
-      indexes: buildIndexes(d.document),
-      source: { fileName: d.fileName, byteSize: d.byteSize, sha1: d.sha1, text: d.text },
-    }));
-    if (response.documents.length === 0 && response.extracted.length === 0) {
-      const reason = response.diagnostics[0]?.message ?? 'Empty archive.';
-      actions.toast(`${response.fileName}: ${reason}`, 'error');
-      return docs;
-    }
-    if (depth >= 1) return docs;
-    actions.parsingBegin(response.extracted.length);
-    const nested = await Promise.all(
-      response.extracted.map((entry) => parseEntry(entry.fileName, entry.buffer, depth + 1)),
-    );
-    return [...docs, ...nested.flat()];
   }
 
   // Hash jobs never travel this path (they resolve through hashInWorker); the
@@ -342,16 +309,8 @@ export async function ingestPush(
   actions.setView('diff');
 }
 
-// Archive extensions only make sense where deliveries do — the SPDX-only
-// product would just hand a tarball to a parser that cannot read it.
-const ACCEPTED_FILE = HAS_DELIVERIES
-  ? /\.(spdx|json|jsonld|yaml|yml|xml|rdf|tar|tgz|gz|ctf)$/i
-  : /\.(spdx|json|jsonld|yaml|yml|xml|rdf)$/i;
-// These never buffer up front: the worker streams them via Blob.slice().
-const DELIVERY_FILE = /\.(tar|tgz|gz|ctf)$/i;
-const SKIP_HINT = HAS_DELIVERIES
-  ? 'not .spdx/.json/.yaml/.xml or a .tar/.tgz delivery'
-  : 'not .spdx/.json/.yaml/.xml';
+const ACCEPTED_FILE = /\.(spdx|json|jsonld|yaml|yml|xml|rdf)$/i;
+const SKIP_HINT = 'not .spdx/.json/.yaml/.xml';
 
 export async function ingestFiles(files: ReadonlyArray<File>): Promise<DocumentId[]> {
   const accepted = files.filter((f) => ACCEPTED_FILE.test(f.name));
@@ -362,11 +321,7 @@ export async function ingestFiles(files: ReadonlyArray<File>): Promise<DocumentI
       .actions.toast(`Skipped ${skipped} file${skipped === 1 ? '' : 's'} (${SKIP_HINT})`, 'info');
   }
   const entries = await Promise.all(
-    accepted.map(async (f): Promise<IngestEntry> =>
-      HAS_DELIVERIES && DELIVERY_FILE.test(f.name)
-        ? { fileName: f.name, blob: f }
-        : { fileName: f.name, buffer: await f.arrayBuffer() },
-    ),
+    accepted.map(async (f): Promise<IngestEntry> => ({ fileName: f.name, buffer: await f.arrayBuffer() })),
   );
   return ingestBuffers(entries);
 }

@@ -1,12 +1,11 @@
 import type { DocumentId, ElementId } from './ids';
 import type { Diagnostic } from './diagnostics';
 import type { CryptoElementExt } from './crypto';
-import type { OcmDocumentExt, OcmElementExt, OcmReferenceExt } from './ocm';
 
 export type Serialization = 'json' | 'yaml' | 'tag-value' | 'xml';
 
 export interface SpecInfo {
-  model: 'spdx-2' | 'spdx-3' | 'cyclonedx' | 'ocm';
+  model: 'spdx-2' | 'spdx-3' | 'cyclonedx';
   /** Raw version string, e.g. "SPDX-2.3". */
   version: string;
   serialization: Serialization;
@@ -24,8 +23,6 @@ export interface ExternalDocumentRef {
   docRef: string;
   uri: string;
   checksum?: Checksum;
-  /** OCM componentReference extras (digest, extraIdentity, labels). */
-  ocm?: OcmReferenceExt;
 }
 
 /**
@@ -152,8 +149,6 @@ export interface SbomElement {
   occurrences?: Occurrence[];
   /** How many occurrences the element states, when more than `occurrences` holds (which may be none of them). */
   occurrencesStated?: number;
-  /** OCM artifact extras (type, relation, access, digest, labels). */
-  ocm?: OcmElementExt;
   /** CycloneDX cryptoProperties (CBOM): present on cryptographic-asset components. */
   crypto?: CryptoElementExt;
   raw: RawFields;
@@ -280,8 +275,6 @@ export interface SbomDocument {
   /** Whether the document carries vulnerability information (TR-03183-2 3.1). Absent: the parser has no reader for it. */
   vulnerabilityData?: VulnerabilityData;
   diagnostics: Diagnostic[];
-  /** OCM component-descriptor extras (provider, labels, contexts, signatures). */
-  ocm?: OcmDocumentExt;
 }
 
 /** One CycloneDX property: a name and a value, both verbatim. */

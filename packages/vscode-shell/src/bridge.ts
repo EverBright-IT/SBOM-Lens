@@ -25,9 +25,8 @@ export interface BridgeContext {
   /** Called when the webview reports ready — time to push initial documents. */
   onReady(): void;
   /**
-   * Flavor-specific message extension (OCM Lens registers its registry
-   * handler here). Runs FIRST; returning true claims the message. The
-   * shared handlers below stay flavor-agnostic.
+   * Product-specific message extension. Runs FIRST; returning true claims
+   * the message. The shared handlers below stay product-agnostic.
    */
   extraMessage?(message: WebviewToHostMessage): Promise<boolean>;
 }

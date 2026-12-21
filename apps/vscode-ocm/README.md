@@ -2,11 +2,6 @@
 
 [![Open VSX Version](https://img.shields.io/open-vsx/v/everbright-it/ocmlens?label=Open%20VSX)](https://open-vsx.org/extension/everbright-it/ocmlens)
 
-> **OCM Lens 2.x is on the pre-release channel.** In the Extensions view,
-> open OCM Lens and choose **Switch to Pre-Release Version**. Editors that
-> support pre-releases keep the release channel on OCM Lens 1.x until 2.x
-> goes stable.
-
 Understand an [Open Component Model](https://ocm.software/) delivery right
 in your editor. Open a CTF, a component archive, or a component descriptor
 and see what the delivery is: which component versions it aggregates, what
@@ -25,7 +20,9 @@ whether digests and signatures hold.
   resolved across the files.
 - **OCM Lens: Open component version from registry...**: pull a component
   version straight from an OCI registry (for example
-  `ghcr.io/open-component-model/ocm`) into the same views. Private
+  `ghcr.io/open-component-model/ocm`) into the same views. The five
+  components used last are offered first, by name only; the setting
+  `ocmlens.rememberComponents` turns that off and drops them. Private
   registries: store a `user:token` per host via *OCM Lens: Set registry
   credential*. It is only sent to a token endpoint on the registry's own
   host (Docker Hub and gitlab.com: their known token hosts).
@@ -63,9 +60,11 @@ whether digests and signatures hold.
   statements that name nothing in the package list. OCM Lens does not scan;
   a package without a statement is not cleared.
 - **Verify.** Declared blob digests are recomputed from the delivered
-  bytes; signatures (RSASSA-PSS and PKCS1-v1_5 over
-  `jsonNormalisation/v4alpha1`, v3, v2) verify against a pinned or pasted
-  public key, byte-exact with the real `ocm` CLI. Export a **delivery
+  bytes, down to every layer of an image, whether the delivery stores it
+  flat or as one artifact set. Signatures (RSASSA-PSS and PKCS1-v1_5, hex
+  or PEM encoded) verify against a pinned or pasted public key, byte-exact
+  with the `ocm` CLIs: `jsonNormalisation/v4alpha3`, v4alpha2 and v4alpha1
+  from the current CLI, v3 and v2 from the legacy one. Export a **delivery
   acceptance report** as Markdown or JSON.
 - **Built for transfer-medium sizes.** Large deliveries stream from disk;
   entries over 8 GiB parse; digest checks beyond 256 MB run on demand
@@ -79,26 +78,24 @@ whether digests and signatures hold.
 
 ## Coming from 1.x
 
-2.0 is a rebuild around the OCM model, and it deliberately left some 1.x
-features out: the Inventory, Conflicts, Licenses, Map, and Diff views,
-comparing two registry versions, the VEX/CSAF overlay, compliance profiles
-(`.ocmlens/profile.json`), and spec info tooltips. 2.1 brought SBOM
-evidence, 2.2 the Packages view, which takes over from Inventory, Conflicts
-and Licenses for a delivery, and 2.3 the VEX/CSAF overlay. A diff of two
-deliveries is not there yet. One delivery is open at a time. Keys you pinned
-in 1.x carry over. The full list is in the
+OCM Lens 2.x replaces 1.x, which gets no further updates: editors that
+follow the release channel move from 1.x (0.29.6) to 2.x. 2.x is a
+rebuild around the OCM model and leaves some 1.x features out: the Map and
+Diff views, comparing two registry versions, compliance profiles
+(`.ocmlens/profile.json`), and spec info tooltips. The Packages view takes
+over from Inventory, Conflicts and Licenses for a delivery, and the
+Vulnerabilities view from the VEX/CSAF overlay. One delivery is open at a
+time. Keys you pinned in 1.x carry over. The full list is in the
 [changelog](https://gitlab.com/everbrightit-group/sbom-lens/-/blob/main/apps/ocm-lens/CHANGELOG.md).
 
 ## Limits
 
 - **Read-only.** No signing, no registry writes; registry access is
   pull-only and skips layers over 50 MB (256 MB per component version).
-- **Signatures:** certificate chains, trust policies, timestamping, and the
-  deprecated `jsonNormalisation/v1` are out of scope and reported as
-  unverifiable rather than guessed. A certificate is used only for its key.
-  Signatures the `ocm` CLI writes since 0.23 use `jsonNormalisation/v4alpha3`
-  by default and read as unverifiable for now
-  ([issue #1](https://github.com/EverBright-IT/OCM-Lens/issues/1)).
+- **Signatures:** certificate chains, trust policies and RFC 3161 time
+  stamps are shown, not validated; OpenPGP (GPG) and Sigstore signatures
+  and the deprecated `jsonNormalisation/v1` are named as not checked rather
+  than guessed. A certificate is used only for its key.
 - **Archives:** up to 10,000 entries; compressed `.tgz` up to 2 GiB
   decompressed (repack larger ones as plain `.tar`); links inside tars are
   never followed. Content previews are capped (64 KB of text, 500 files).
@@ -109,8 +106,6 @@ in 1.x carry over. The full list is in the
   [`everbright-it.ocmlens`](https://open-vsx.org/extension/everbright-it/ocmlens).
 - **VS Code Marketplace**:
   [`everbright-it.ocmlens`](https://marketplace.visualstudio.com/items?itemName=everbright-it.ocmlens).
-
-Then switch to the pre-release version to get 2.x.
 
 ## Links
 

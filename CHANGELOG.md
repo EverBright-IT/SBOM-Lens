@@ -39,6 +39,22 @@ Lens 2.x keeps its own changelog in
   file format. Now a top-level `SPDXID:` in the first 64 KiB makes SBOM
   Lens search the whole text for `spdxVersion:`.
 
+### Removed
+- **OCM Lens 1.x is no longer built from this repository.** The OCM flavor
+  of the web app and of the VS Code webview (`npm run build:ocm`, the Vite
+  modes `ocm` and `vscode-ocm`) is removed, and with it the mapping of OCM
+  component descriptors onto the SPDX document model, its signature panel,
+  registry lookup, profile and field help. OCM Lens continues as 2.x in
+  `apps/ocm-lens`, with its own version line and changelog
+  ([apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md)). SBOM Lens
+  works as before and still says so when a file is an OCM component
+  descriptor rather than an SBOM.
+- **The SBOM Lens builds no longer carry OCM Lens files.** The web app, the
+  container image and the VS Code extension shipped the OCM Lens demo
+  delivery with its sample key and descriptor, its catalog file and its
+  field help without using them, and the web app kept some of them in its
+  offline cache. They are left out now.
+
 ## [0.32.0] - 2026-12-18
 
 ### Added

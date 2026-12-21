@@ -2,6 +2,7 @@ import type { Diagnostic } from '../model/diagnostics';
 import { diag } from '../model/diagnostics';
 import type { OcmArtifact, OcmBundle, OcmCv, OcmCvId } from '../model/ocm-bundle';
 import type { ProfileReport } from '../profile/evaluate';
+import { localBlobReference } from '../parse/ocm/access';
 
 /**
  * SBOM evidence for one delivery: which embedded SBOM describes which
@@ -329,7 +330,7 @@ export function artifactIdentity(artifact: OcmArtifact): ArtifactIdentity {
     // A stored image's localReference is its manifest digest, and its
     // referenceName the image reference it was copied from. For any other
     // blob the CLI fills referenceName with the plain resource name.
-    addDigest(access.localReference);
+    addDigest(localBlobReference(access));
     addReference(access.referenceName);
   }
   const globalAccess = access.globalAccess;

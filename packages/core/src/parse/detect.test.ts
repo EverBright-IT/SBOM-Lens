@@ -59,6 +59,23 @@ describe('detect', () => {
   });
 });
 
+describe('detect: OCM component descriptors', () => {
+  it('detects v2 YAML, v3alpha1 YAML, and JSON descriptors', () => {
+    expect(detect(loadFixture('ocm/cd-v2.yaml'))).toMatchObject({ format: 'ocm-cd', serialization: 'yaml' });
+    expect(detect(loadFixture('ocm/cd-v3alpha1.yaml'))).toMatchObject({ format: 'ocm-cd', serialization: 'yaml' });
+    const json = JSON.stringify({ meta: { schemaVersion: 'v2' }, component: { name: 'a', version: '1' } });
+    expect(detect(json)).toMatchObject({ format: 'ocm-cd', serialization: 'json' });
+  });
+
+  it('does not take Trivy-native JSON or a CycloneDX BOM for one', () => {
+    expect(detect(loadFixture('negative/trivy-native.json'))).toMatchObject({
+      format: 'unsupported',
+      code: 'TRIVY_NATIVE_NOT_SUPPORTED',
+    });
+    expect(detect(loadFixture('cdx/minimal.cdx.json'))).toMatchObject({ format: 'cdx-json' });
+  });
+});
+
 describe('detect: JSON-LD contexts and the fallback message', () => {
   const graph = [{ type: 'CreationInfo', '@id': '_:ci', specVersion: '3.0.1', created: '2026-06-01T10:00:00Z' }];
 

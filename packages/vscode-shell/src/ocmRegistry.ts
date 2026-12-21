@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { HostToWebviewMessage, WebviewToHostMessage } from './protocol';
 import { fetchFollowing, readBounded } from './redirects';
 import { writeTar } from './tar';
 
@@ -50,6 +49,11 @@ const TOKEN_MAX_BYTES = 1024 * 1024;
 /** An index may point at a manifest, or at an index that does; no further. */
 const INDEX_DEPTH_MAX = 2;
 /**
+ * Manifests of an index looked at for the descriptor when the index does not
+ * type one; past this many the index is not taken for a component version.
+ */
+const INDEX_PROBE_MAX = 16;
+/**
  * The OCI grammars for a digest and a tag. Both come from the registry and
  * go into request paths, tar entry names and messages, so nothing else is
  * taken for one: no path segments, no query, no brackets.
@@ -58,6 +62,9 @@ const DIGEST = /^[a-z0-9]+(?:[+._-][a-z0-9]+)*:[A-Za-z0-9=_-]+$/;
 const TAG = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 
 const CD_MEDIA_PREFIX = 'application/vnd.ocm.software.component-descriptor';
+/** Markers of a descriptor manifest, as the delivery walker reads them: artifact or layer type, config type. */
+const CD_MARKER = 'component-descriptor';
+const CD_CONFIG_MARKER = 'component.config';
 const MANIFEST_ACCEPT = [
   'application/vnd.oci.image.manifest.v1+json',
   'application/vnd.oci.image.index.v1+json',
@@ -124,13 +131,45 @@ export function createOcmRegistryClient(options?: RegistryClientOptions): OcmReg
     return (await fetchFollowing(fetchFn, url, authorized, PORTABLE)).response;
   }
 
-  /** `reference` is a tag or a digest the caller has checked against the grammar. */
-  async function getManifest(
-    host: string,
-    repo: string,
-    reference: string,
-    depth = 0,
-  ): Promise<{ manifest: Record<string, unknown>; bytes: Uint8Array } | { error: string }> {
+  type Fetched = { manifest: Record<string, unknown>; bytes: Uint8Array } | { error: string };
+
+  /**
+   * The manifest of a component version under a tag or digest. An index
+   * around it (the ocm CLI tags one when it stores images or charts next to
+   * the descriptor) is resolved the way the delivery walker resolves it: the
+   * entry the index types as the descriptor, else the one of its manifests
+   * that carries a descriptor, never simply the first.
+   */
+  async function getManifest(host: string, repo: string, reference: string, depth = 0): Promise<Fetched> {
+    const fetched = await fetchManifest(host, repo, reference);
+    if ('error' in fetched) return fetched;
+    const { manifest } = fetched;
+    if (Array.isArray(manifest.layers) || !Array.isArray(manifest.manifests)) return fetched;
+
+    const refs = (manifest.manifests as unknown[]).filter(
+      (ref): ref is Record<string, unknown> => ref !== null && typeof ref === 'object',
+    );
+    if (refs.length === 0) return { error: `manifest ${reference}: index without manifests` };
+    const typed = refs.find((ref) => typeof ref.artifactType === 'string' && ref.artifactType.includes(CD_MARKER));
+    if (typed) {
+      const digest = typeof typed.digest === 'string' ? typed.digest : undefined;
+      if (!digest || !DIGEST.test(digest)) return { error: `manifest ${reference}: the index names no valid digest` };
+      if (depth >= INDEX_DEPTH_MAX) return { error: `manifest ${reference}: indexes nested too deep` };
+      return getManifest(host, repo, digest, depth + 1);
+    }
+    let probed = 0;
+    for (const ref of refs) {
+      const digest = typeof ref.digest === 'string' ? ref.digest : undefined;
+      if (!digest || !DIGEST.test(digest)) continue;
+      if (probed++ >= INDEX_PROBE_MAX) break;
+      const candidate = await fetchManifest(host, repo, digest);
+      if (!('error' in candidate) && carriesDescriptor(candidate.manifest)) return candidate;
+    }
+    return { error: `manifest ${reference}: no manifest the index lists carries a component descriptor` };
+  }
+
+  /** One manifest or index as stored, not followed. `reference` is a tag or a digest the caller has checked against the grammar. */
+  async function fetchManifest(host: string, repo: string, reference: string): Promise<Fetched> {
     const scope = `repository:${repo}:pull`;
     const response = await authorizedGet(
       host,
@@ -153,19 +192,7 @@ export function createOcmRegistryClient(options?: RegistryClientOptions): OcmReg
       return { error: `manifest ${reference}: not valid JSON` };
     }
     if (parsed === null || typeof parsed !== 'object') return { error: `manifest ${reference}: not an object` };
-    const manifest = parsed as Record<string, unknown>;
-
-    // An image index points at the actual manifest; follow the first entry
-    // (component-descriptor repositories publish exactly one).
-    if (!Array.isArray(manifest.layers) && Array.isArray(manifest.manifests)) {
-      const first = manifest.manifests[0] as Record<string, unknown> | undefined;
-      const digest = typeof first?.digest === 'string' ? first.digest : undefined;
-      if (!digest) return { error: `manifest ${reference}: index without manifests` };
-      if (!DIGEST.test(digest)) return { error: `manifest ${reference}: the index names no valid digest` };
-      if (depth >= INDEX_DEPTH_MAX) return { error: `manifest ${reference}: indexes nested too deep` };
-      return getManifest(host, repo, digest, depth + 1);
-    }
-    return { manifest, bytes };
+    return { manifest: parsed as Record<string, unknown>, bytes };
   }
 
   return {
@@ -280,38 +307,18 @@ export function createOcmRegistryClient(options?: RegistryClientOptions): OcmReg
   };
 }
 
-/**
- * The webview-facing half: claims the ocm* bridge messages and answers them
- * through the given post function. The resolved CTF rides the same
- * ingestFiles push as documents opened from disk, so the webview's ingest
- * pipeline stays one code path.
- */
-export function createOcmBridgeHandler(
-  client: OcmRegistryClient,
-  post: (message: HostToWebviewMessage) => void,
-): (message: WebviewToHostMessage) => Promise<boolean> {
-  return async (message) => {
-    if (message.type === 'ocmListVersions') {
-      const result = await client.listVersions(message.registry, message.component);
-      post(
-        result.ok
-          ? { type: 'ocmVersions', id: message.id, ok: true, versions: result.versions }
-          : { type: 'ocmVersions', id: message.id, ok: false, error: result.error },
-      );
-      return true;
-    }
-    if (message.type === 'ocmResolve') {
-      const result = await client.fetchComponentVersion(message.registry, message.component, message.version);
-      if (result.ok) {
-        post({ type: 'ingestFiles', files: [{ fileName: result.fileName, bytes: result.ctf }] });
-        post({ type: 'ocmResolved', id: message.id, ok: true, skippedLayers: result.skippedLayers });
-      } else {
-        post({ type: 'ocmResolved', id: message.id, ok: false, error: result.error });
-      }
-      return true;
-    }
-    return false;
-  };
+/** Whether a manifest carries an OCM component descriptor (config or layer type), as the delivery walker decides it. */
+function carriesDescriptor(manifest: Record<string, unknown>): boolean {
+  const config = manifest.config !== null && typeof manifest.config === 'object' ? (manifest.config as Record<string, unknown>) : {};
+  if (typeof config.mediaType === 'string' && config.mediaType.includes(CD_CONFIG_MARKER)) return true;
+  const layers = Array.isArray(manifest.layers) ? (manifest.layers as unknown[]) : [];
+  return layers.some(
+    (layer) =>
+      layer !== null &&
+      typeof layer === 'object' &&
+      typeof (layer as Record<string, unknown>).mediaType === 'string' &&
+      ((layer as Record<string, unknown>).mediaType as string).includes(CD_MARKER),
+  );
 }
 
 /**

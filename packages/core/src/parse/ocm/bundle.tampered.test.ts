@@ -150,6 +150,7 @@ describe('digestVerdict', () => {
     match: 0,
     mismatch: [],
     unchecked: 0,
+    noDigest: 0,
     pending: 0,
     pendingBytes: 0,
     ...over,

@@ -2,12 +2,12 @@
 
 > **OCM Lens 2.x** (`apps/ocm-lens`) is a standalone app that models OCM in
 > the spec's own vocabulary. It versions independently of SBOM Lens (its own
-> 2.x line and changelog in `apps/ocm-lens/`). The VS Code extension
-> `everbright-it.ocmlens` runs it on the pre-release channel, and the web app
-> runs at <https://ocm-lens.everbright-it.de/beta/>. OCM Lens 1.x, which maps
-> OCM onto the SPDX document model inside `apps/web`, is frozen
-> ([docs/ocm.md](ocm.md)); 2.x replaces it. The product home is
-> <https://gitlab.com/everbrightit-group/ocm-lens>.
+> 2.x line and changelog in `apps/ocm-lens/`). It runs as the VS Code
+> extension `everbright-it.ocmlens` and on the web at
+> <https://ocm-lens.everbright-it.de/app/>. It replaced OCM Lens 1.x, which
+> mapped OCM onto the SPDX document model inside `apps/web`; 1.x got its last
+> update with 0.29.6 and is gone from this repository since OCM Lens 2.5.0.
+> The product home is <https://gitlab.com/everbrightit-group/ocm-lens>.
 
 Open a delivery (a CTF as `.ctf`, `.tar` or `.tgz`, a component archive, or a
 bare component descriptor) and see it as one picture: which component
@@ -17,8 +17,8 @@ in a worker; files never leave the machine.
 
 ## The model (packages/core, framework-free)
 
-`readOcmBundle` walks the archive once (`walkOcmDelivery`, shared with the
-1.x path) and builds `OcmBundle`:
+`readOcmBundle` walks the archive once (`walkOcmDelivery`) and builds
+`OcmBundle`:
 
 - **Component versions** (`OcmCv`): identity, provider, labels, repository
   contexts, signatures, resources/sources (`OcmArtifact`), references
@@ -33,9 +33,13 @@ in a worker; files never leave the machine.
   in the UI.
 - **Transport classification** per artifact: `transported` (localBlob with
   bytes in the archive), `external` (ociArtifact, github, s3, ...),
-  `broken` (declared localBlob, bytes missing), `none`, `unknown`.
-  Versioned access spellings from the current CLI (`LocalBlob/v1`) classify
-  like their base type. An image or Helm chart stored by value (what
+  `broken` (declared localBlob, bytes missing), `none` (no access, or
+  access type `none`: nothing to fetch on purpose), `unknown`. Versioned
+  access spellings from the current CLI (`LocalBlob/v1`) classify like their
+  base type, and `localOciBlob`, the legacy access with its blob reference
+  in `digest`, counts as a local blob. `relativeOciReference` (an artifact
+  relative to the OCI repository the component version was stored in) is
+  not resolved; it counts as `unknown` and says so in a finding. An image or Helm chart stored by value (what
   `ocm transfer --copy-resources` and `input: helm` write) is a localBlob
   whose bytes are an OCI manifest, or an index over several manifests
   (platforms, build attestations). It is recognised by those bytes, not by
@@ -43,7 +47,16 @@ in a worker; files never leave the machine.
   It counts as `transported` only when every blob below it is in the
   archive at the declared size (the OCI empty config excepted: its bytes
   follow from its digest), otherwise it is `broken` with
-  `OCM_ARTIFACT_INCOMPLETE`.
+  `OCM_ARTIFACT_INCOMPLETE`. An image the legacy CLI stores as one
+  artifact set (a tar of an OCI layout) is read the same way, inside the
+  set: see the limits below.
+- **Declared digests**: the resource digest is part of the signed
+  descriptor, so it decides how the delivered bytes are checked
+  (`genericBlobDigest/v1` over the stored bytes, `ociArtifactDigest/v1`
+  over the artifact a blob stores). `NO-DIGEST` and
+  `EXCLUDE-FROM-SIGNATURE`, which the CLI writes for an artifact without a
+  digest by design, declare none: no verdict, and the report counts them
+  apart.
 - **CLI archive layout** (ocm CLI 0.13): a component version with stored
   artifacts is tagged as an OCI index around its descriptor manifest and
   the artifacts' manifests, and those manifests are listed untagged as
@@ -89,9 +102,12 @@ opened.
 - **Verify**: digests aggregated (checked at load time, mismatches linked;
   "all match" only when every declared digest was checked, otherwise the
   number not checked), signature verification against pinned keys (pref key
-  shared with 1.x) or a pasted PEM key or certificate (the chain is NOT
-  validated; the certificate is used only for its key), and the acceptance-report
-  export. A signature reads *valid* only when the component versions the
+  `ocmlens.trustedKeys`, so keys pinned in 1.x carry over) or a pasted PEM
+  key or certificate (the chain is NOT validated; the certificate is used
+  only for its key), and the acceptance-report export. A PEM signature names the
+  certificate it carries and an RFC 3161 time stamp its time, both shown
+  and not checked; an OpenPGP or Sigstore signature says why OCM Lens
+  cannot check it instead of asking for a key. A signature reads *valid* only when the component versions the
   signed descriptor references are part of the delivery and match the
   digests it records; a differing one makes it *invalid*, a missing one
   *unverifiable*. When the delivery carries a referenced component version
@@ -211,7 +227,7 @@ are OpenVEX and CSAF 2.0 or 2.1 documents, offline only:
   or an advisory, or a JSON or text blob whose content preview carries the
   OpenVEX `@context` or the CSAF `csaf_version` (`vexResources`). Stored
   ones are read through the worker when the view or the report needs them
-  (the walker shared with 1.x stays unchanged); one declared with an
+  (the walker stays unchanged); one declared with an
   external access is named and never fetched, and one larger than the
   core's 8 MB document limit is named as unreadable without being
   extracted (the same limit applies to added files).
@@ -304,7 +320,9 @@ app talks to it through a small host layer (`apps/ocm-lens/src/host/`):
   worker is a single file (`inlineDynamicImports`) instantiated from a Blob.
 - **Prefs:** the shell snapshots `ocmlens.*` keys from the extension's
   storage into the page and persists writes, so pinned keys carry over
-  from the 1.x extension.
+  from the 1.x extension. `prefs` messages keep the page current: VS Code
+  loads a hidden tab again from its first HTML, and another tab may have
+  pinned a key since.
 - **Saves:** webviews cannot download; reports, SBOMs, and artifact blobs
   go to the host as `exportBytes` and through VS Code's save dialog. The
   dialog suggests a plain file name in the workspace folder: a resource
@@ -318,9 +336,10 @@ app talks to it through a small host layer (`apps/ocm-lens/src/host/`):
 
 ## Releases
 
-OCM Lens 2.x has its own version line and tags (`ocm-lens-v<version>`); the
-two package.json files that carry the version, the changelog, and the move
-from the pre-release channel to the stable one are described in
+OCM Lens 2.x has its own version line and tags (`ocm-lens-v<version>`) and
+is on the release channel of both stores since 2.5.0 (2.0.0 to 2.4.x were
+pre-releases). The two package.json files that carry the version, the
+changelog and the publish jobs are described in
 [apps/vscode/DEVELOPMENT.md](../apps/vscode/DEVELOPMENT.md).
 
 ## Size behavior (air-gap scale)
@@ -381,16 +400,21 @@ from the pre-release channel to the stable one are described in
   (manifests 4 MB, tag lists 16 MB, the descriptor layer 64 MB, other
   layers 50 MB each and 256 MB in total; a layer past its limit is
   skipped), a layer counts only when its bytes match the digest that names
-  it, an index is followed two levels deep, and tags and digests are taken
-  only in their OCI grammar.
-- Signature verification: RSASSA-PSS and PKCS#1 v1.5 over
-  `jsonNormalisation/v2|v3|v4alpha1`; certificate chains and trust policies
-  are not validated (key pinning is the honest alternative). Since 0.23 the
-  ocm CLI signs with `jsonNormalisation/v4alpha3` by default, and such a
-  signature reads *unverifiable* until OCM Lens computes that form
-  ([OCM-Lens#1](https://github.com/EverBright-IT/OCM-Lens/issues/1)). The
-  first 32 signatures of a component version are checked; the rest is listed
-  as not checked.
+  it, and tags and digests are taken only in their OCI grammar. An index is
+  resolved the way the walker resolves one: the entry it types as the
+  descriptor (`artifactType`), else the manifest it lists that carries a
+  descriptor, looking at no more than 16, two levels deep at most.
+- Signature verification: RSASSA-PSS and PKCS#1 v1.5, hex or PEM
+  encoded, over `jsonNormalisation/v4alpha3`, `v4alpha2` and `v4alpha1`
+  (the current ocm CLI, which signs with v4alpha3 since 0.23.0) and `v3`
+  and `v2` (the legacy CLI), each by the rules of the CLI that defines it
+  and pinned by a corpus of descriptors those CLIs signed
+  (`packages/core/fixtures/ocm/normalisation`). The legacy `v1` is named
+  as not computed. Certificate chains, trust policies and RFC 3161 time
+  stamps are shown, not validated (key pinning is the honest alternative);
+  OpenPGP (GPG) and Sigstore signatures are named, not checked. The first
+  32 signatures of a component version are checked; the rest is listed as
+  not checked.
 - SBOMs are graded as evidence (binding, coverage, fact sheet), and their
   packages are listed with where they ship. Vulnerability statements come
   only from VEX and CSAF files (in the delivery or added), never from an
@@ -407,10 +431,21 @@ from the pre-release channel to the stable one are described in
   missing one makes the resource incomplete, and a manifest named by an
   index that cannot be read as one leaves the verdict unchecked. The
   layers count against the hash budget; past it the verdict is `pending`
-  until "Check now". An OCI artifact set packed into one blob
-  (`ociArtifactDigest/v1`) is held to the same rule. Layer digests other
-  than SHA-256 (SHA-512 inside an artifact set) leave the verdict
-  unchecked.
-- Archive limits are inherited from the shared walker (see
-  [docs/ocm.md](ocm.md)): entry caps, preview caps.
+  until "Check now". An image stored as one artifact set
+  (`ociArtifactDigest/v1`) is held to the same rule: its main artifact is
+  the one the `software.ocm/main` annotation names, or the only one the
+  set's index lists (several without the annotation name none, and the
+  verdict stays unchecked), every manifest, config and layer below it is
+  hashed in the `blobs/<alg>.<hex>` and `blobs/<alg>/<hex>` layouts, a
+  blob the set lacks gives `OCM_ARTIFACT_SET_INCOMPLETE`, and a set past
+  the 64 MiB load cap is read in pieces off the archive. Layer digests
+  other than SHA-256 leave the verdict unchecked (SHA-512 is computed for
+  a blob small enough to read whole).
+- Archives: up to 10,000 entries; ZIP is refused with a repack hint, and
+  links inside tars are never followed. A compressed `.tgz` unpacks to at
+  most 2 GiB (repack larger ones as plain `.tar`, which streams). Content
+  previews are capped at 64 KB of text, 500 listed files and a 256-byte
+  hex head.
+- Digests and signatures need `crypto.subtle`, so the web app checks them
+  only in a secure context (HTTPS or localhost).
 - One delivery at a time; comparing two deliveries is not built.

@@ -12,7 +12,8 @@ declare function acquireVsCodeApi(): VsCodeApi;
 /**
  * The VS Code webview host. Prefs persist in the extension's globalState
  * (the shell snapshots `ocmlens.*` keys into the page, which is how pinned
- * keys carry over from 1.x), saves go through a native save dialog
+ * keys carry over from 1.x, and sends `prefs` when the page is older than
+ * what is stored), saves go through a native save dialog
  * (webviews cannot download), and the bundle worker is instantiated from a
  * Blob because the webview CSP only allows `worker-src blob:`.
  */
@@ -24,7 +25,9 @@ export function createVscodeHost(api: VsCodeApi = acquireVsCodeApi()): Host {
   window.addEventListener('message', (event: MessageEvent<HostToWebviewMessage>) => {
     const message = event.data;
     if (!message || typeof message !== 'object') return;
-    if (message.type === 'ingestFiles') {
+    if (message.type === 'prefs') {
+      Object.assign(prefs, message.prefs);
+    } else if (message.type === 'ingestFiles') {
       pushCallback?.(
         message.files.map((f) => ({
           fileName: f.fileName,
@@ -82,7 +85,7 @@ export function createVscodeHost(api: VsCodeApi = acquireVsCodeApi()): Host {
 /**
  * Synchronous Worker facade over an async Blob instantiation: messages posted
  * before the real worker exists are queued and flushed once it does. Same
- * mechanism as the 1.x webview host (apps/web/src/host/vscodeHost.ts).
+ * mechanism as the SBOM Lens webview host (apps/web/src/host/vscodeHost.ts).
  */
 function createBlobWorkerProxy(absoluteUrl: string): Worker {
   let real: Worker | null = null;

@@ -1,6 +1,5 @@
 import type { Diagnostic } from '../../model/diagnostics';
 import { diag } from '../../model/diagnostics';
-import type { SbomDocument } from '../../model/document';
 import {
   GunzipLimitError,
   GUNZIP_MAX_BYTES,
@@ -12,6 +11,10 @@ import {
 import type { ByteSource } from '../../util/bytesource';
 import { blobSource, bufferSource, windowSource } from '../../util/bytesource';
 import { asRecordArray, asString, isRecord } from '../../util/narrow';
+import { localBlobReference } from './access';
+import type { SourceSet } from './artifact-set';
+import { artifactSetDigest, readSourceSet, setOciInfo } from './artifact-set';
+import { isOciArtifactDigest } from './declared-digest';
 import { sha1Hex } from '../../util/sha1';
 import { sha256SourceHex } from '../../util/sha256';
 import type { TarStreamEntry, TarStreamOptions } from '../../util/tar';
@@ -19,10 +22,16 @@ import { MATERIALIZE_ENTRY_MAX, readTar, readTarFrom } from '../../util/tar';
 import type { OcmBlobInfo } from '../../model/ocm';
 import type { Detection } from '../detect';
 import { detect } from '../detect';
-import type { SourceInput } from '../parser';
 import type { BlobInspection } from './blob';
-import { BLOB_GUNZIP_MAX_BYTES, checkDeclaredDigest, checkDeclaredDigestIndexed, inspectBlob } from './blob';
-import { isSbomResource, parseOcmComponentDescriptor } from './cd';
+import {
+  BLOB_GUNZIP_MAX_BYTES,
+  checkDeclaredDigest,
+  checkDeclaredDigestIndexed,
+  declaresDigest,
+  inspectBlob,
+  previewOf,
+} from './blob';
+import { isSbomResource } from './cd';
 import type { OciContent, OciPart, PartRead } from './oci';
 import {
   CD_LAYER_MARKER,
@@ -39,12 +48,8 @@ import {
  * of SPDX files. The walk itself is model-free: it discovers component
  * descriptors, inspects every localBlob the delivery physically carries
  * (kind, capped previews, digest verdicts), and extracts embedded SBOMs.
- * Two consumers sit on top of it:
- *
- * - `readOcmDelivery(From)` maps the descriptors onto the SPDX document
- *   model (OCM Lens 1.x / the flavor pipeline), unchanged behavior.
- * - `readOcmBundle(From)` (see ./bundle.ts) builds the OCM-native bundle
- *   model of OCM Lens 2.0 from the same walk.
+ * `readOcmBundle(From)` (see ./bundle.ts) builds the bundle model of OCM
+ * Lens on top of it.
  *
  * Tolerant end to end: per-artifact failures degrade to diagnostics and a
  * content sweep, never a throw. Everything reads through a ByteSource, so a
@@ -54,22 +59,6 @@ import {
  * Nested plain tars (artifact sets) are walked through source windows the
  * same way.
  */
-
-export interface PreparsedDoc {
-  fileName: string;
-  sha1: string;
-  byteSize: number;
-  text: string;
-  document: SbomDocument;
-  diagnostics: Diagnostic[];
-}
-
-export interface DeliveryResult {
-  documents: PreparsedDoc[];
-  extracted: { fileName: string; bytes: Uint8Array }[];
-  /** Archive-level diagnostics (no document to attach them to). */
-  diagnostics: Diagnostic[];
-}
 
 /** An embedded SBOM pulled out of the archive, linked to its resource. */
 export interface CollectedSbom {
@@ -124,7 +113,7 @@ export interface DeliveryWalkOptions extends TarStreamOptions {
    * full-byte read the walk otherwise performs). Blobs with a declared
    * digest beyond the budget get `digestCheck: 'pending'` instead of a
    * load-time verdict — checkable on demand via digestDeliveryBlob.
-   * Default: unlimited (the 1.x path keeps its eager behavior).
+   * Default: unlimited (readOcmBundle sets EAGER_HASH_BUDGET_DEFAULT).
    */
   eagerHashBudget?: number;
   /**
@@ -189,54 +178,6 @@ interface TarIndex {
   source: ByteSource;
   byName: Map<string, TarStreamEntry>;
   options?: TarStreamOptions;
-}
-
-/** Buffer entry point (VS Code push channel, tests, nested buffers). */
-export async function readOcmDelivery(fileName: string, bytes: Uint8Array): Promise<DeliveryResult> {
-  return readOcmDeliveryFrom(fileName, bufferSource(bytes));
-}
-
-/**
- * Source entry point: a browser File/Blob streams from disk through here.
- * Walks the delivery, then maps every descriptor onto the SPDX model.
- */
-export async function readOcmDeliveryFrom(
-  fileName: string,
-  source: ByteSource,
-  options?: TarStreamOptions,
-): Promise<DeliveryResult> {
-  const walk = await walkOcmDelivery(fileName, source, options);
-  const result: DeliveryResult = {
-    documents: [],
-    extracted: walk.extracted,
-    diagnostics: walk.diagnostics,
-  };
-  for (const cd of walk.cds) {
-    const input: SourceInput = {
-      fileName: cd.fileName,
-      text: cd.text,
-      sha1: cd.sha1,
-      byteSize: cd.byteSize,
-    };
-    const parsed = parseOcmComponentDescriptor(input, cd.raw, cd.serialization, {
-      sbomChecksumFor: (ref) => cd.sbomByRef.get(ref)?.sha1,
-      blobInfoFor: (artifact) => cd.blobInfos.get(artifact),
-    });
-    if (parsed.document) {
-      const componentLabel = parsed.document.name;
-      result.documents.push({
-        fileName: `${walk.archiveName}!${componentLabel}/component-descriptor.yaml`,
-        sha1: cd.sha1,
-        byteSize: cd.byteSize,
-        text: cd.text,
-        document: parsed.document,
-        diagnostics: parsed.diagnostics,
-      });
-    } else {
-      result.diagnostics.push(...parsed.diagnostics);
-    }
-  }
-  return result;
 }
 
 /** Model-free walk of a delivery archive — the shared foundation. */
@@ -641,9 +582,8 @@ async function collectCd(
     );
     return;
   }
-  // A descriptor the mapper could never name is not worth collecting: both
-  // consumers need name+version, and the pre-split code surfaced exactly
-  // this error at the archive level.
+  // A descriptor without a name and version is not worth collecting: the
+  // bundle needs both to identify the component version.
   const component = componentNode(detection.parsed);
   const metadataNode = isRecord(detection.parsed.metadata) ? detection.parsed.metadata : null;
   const named = component ?? metadataNode;
@@ -673,9 +613,10 @@ async function collectCd(
   const blobInfos = new Map<Record<string, unknown>, OcmBlobInfo>();
   const blobPresent = new Set<string>();
   const storedByRef = new Map<string, StoredArtifact | null>();
+  const setsByRef = new Map<string, Promise<SourceSet | undefined>>();
   for (const artifact of [...resources, ...sources]) {
     const access = isRecord(artifact.access) ? artifact.access : {};
-    const localReference = asString(access.localReference) ?? asString(access.filename);
+    const localReference = localBlobReference(access);
     if (!localReference) continue;
     const blob = blobs.byName.get(localReference);
     if (!blob) continue;
@@ -719,6 +660,7 @@ async function collectCd(
           walk.gunzipBudgetRemaining -= inspection.subjects.uncompressed?.byteLength ?? 0;
           if (inspection.unpackLimited) walk.blobsNotUnpacked++;
         }
+        const partsMissing = isOciArtifactDigest(declared) ? inspection.subjects.artifactPartsMissing : undefined;
         let digestCheck = await checkDeclaredDigest(
           stored ? { ...inspection.subjects, manifest: bytes } : inspection.subjects,
           declared,
@@ -733,6 +675,7 @@ async function collectCd(
           ...inspection.info,
           mediaType: asString(access.mediaType) ?? inspection.info.mediaType,
           digestCheck,
+          ...(partsMissing ? { partsMissing } : {}),
           ...(stored
             ? {
                 kind: 'oci-artifact' as const,
@@ -745,7 +688,7 @@ async function collectCd(
               }
             : {}),
         });
-      } else if (isRecord(declared) && asString(declared.value) && blob.size > walk.hashBudgetRemaining) {
+      } else if (declaresDigest(declared) && blob.size > walk.hashBudgetRemaining) {
         // Over the eager-hash budget: the one full-byte read the walk would
         // do is deferred. The verdict is honestly 'pending', checkable on
         // demand — opening a transfer-medium-sized delivery stays instant.
@@ -757,11 +700,36 @@ async function collectCd(
           digestCheck: 'pending',
         });
       } else {
-        if (isRecord(declared) && asString(declared.value)) {
+        if (declaresDigest(declared)) {
           // Budget is an upper bound on load-time reads; declarations that
           // are not computable under-spend it, which only errs toward
           // checking more.
           walk.hashBudgetRemaining -= blob.size;
+        }
+        // An image stored as one artifact set past the load cap: read in
+        // pieces off the archive, its main artifact and every blob below it.
+        // The signed declaration says it is an OCI artifact; the access
+        // media type, which no signature covers, decides nothing.
+        if (isOciArtifactDigest(declared)) {
+          let reading = setsByRef.get(localReference);
+          if (!reading) {
+            reading = readSourceSet(windowSource(blobs.source, blob.offset, blob.size));
+            setsByRef.set(localReference, reading);
+          }
+          const found = await reading;
+          if (found) {
+            blobInfos.set(artifact, {
+              size: blob.size,
+              mediaType: asString(access.mediaType),
+              kind: 'oci-artifact',
+              ...(found.compressed ? { compressed: true } : {}),
+              ...(found.set.main ? { previews: [previewOf(found.set.main.name, found.set.main.bytes)] } : {}),
+              oci: setOciInfo(found.set),
+              digestCheck: await artifactSetDigest(found.set, found.parts, declared),
+              ...(found.parts.missing > 0 ? { partsMissing: found.parts.missing } : {}),
+            });
+            continue;
+          }
         }
         const digestCheck = await checkDeclaredDigestIndexed(declared, () => {
           let hash = indexedHashes.get(localReference);
@@ -784,8 +752,7 @@ async function collectCd(
     }
   }
 
-  // Pass 2: extract SBOM resources (checksums first: the 1.x mapper needs
-  // them while building the refs). An SBOM past the materialization cap is
+  // Pass 2: extract SBOM resources. An SBOM past the materialization cap is
   // worth a targeted full fetch: it is the reason this product exists.
   // Reuses pass 1's gunzip where available. Format and file type come from
   // the content, never from the declared media type, and an SBOM shipped
@@ -797,7 +764,7 @@ async function collectCd(
     resources
       .filter((resource) => isSbomResource(resource, isRecord(resource.access) ? resource.access : {}))
       .map((resource) => (isRecord(resource.access) ? resource.access : {}))
-      .map((access) => asString(access.localReference) ?? asString(access.filename)),
+      .map((access) => localBlobReference(access)),
   );
   for (const reference of [...inspections.keys()]) {
     if (!sbomRefs.has(reference)) inspections.delete(reference);
@@ -806,7 +773,7 @@ async function collectCd(
   for (const resource of resources) {
     const access = isRecord(resource.access) ? resource.access : {};
     if (!isSbomResource(resource, access)) continue;
-    const localReference = asString(access.localReference) ?? asString(access.filename);
+    const localReference = localBlobReference(access);
     if (!localReference) continue;
     const stored = blobs.byName.get(localReference);
     if (!stored) continue;

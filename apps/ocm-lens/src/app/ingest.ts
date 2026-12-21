@@ -1,7 +1,7 @@
 import type { Diagnostic } from '@sbomlens/core';
 import { MAX_CSAF_BYTES, MAX_VEX_BYTES } from '@sbomlens/core';
 import type { OcmBundle, SbomAnalysis } from '@sbomlens/core/ocm';
-import { SBOM_ANALYSIS_BUDGET_DEFAULT, vexResources } from '@sbomlens/core/ocm';
+import { SBOM_ANALYSIS_BUDGET_DEFAULT, localBlobReference, vexResources } from '@sbomlens/core/ocm';
 import type { HostPushFile } from '../host';
 import { host } from '../host';
 import type {
@@ -299,12 +299,7 @@ export async function runDigestChecks(
         if (artifact.blob?.digestCheck !== 'pending') return;
         if (wanted && !wanted.has(`${cv.id}\u0000${role}\u0000${index}`)) return;
         const access = artifact.access?.raw ?? {};
-        const localReference =
-          typeof access.localReference === 'string'
-            ? access.localReference
-            : typeof access.filename === 'string'
-              ? access.filename
-              : null;
+        const localReference = localBlobReference(access) ?? null;
         const declared = artifact.raw.digest;
         if (!localReference || typeof declared !== 'object' || declared === null) return;
         checks.push({
@@ -504,12 +499,7 @@ async function readPendingVex(): Promise<boolean> {
     const { cvId, index } = entry.origin.ref;
     const artifact = delivery.bundle.componentVersions.find((cv) => cv.id === cvId)?.resources[index];
     const access = artifact?.access?.raw ?? {};
-    const localReference =
-      typeof access.localReference === 'string'
-        ? access.localReference
-        : typeof access.filename === 'string'
-          ? access.filename
-          : undefined;
+    const localReference = localBlobReference(access);
     if (!localReference) continue;
     // Never extracted: no VEX or CSAF document is this large, and a blob
     // only typed or marked as one could be anything.

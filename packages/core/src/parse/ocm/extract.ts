@@ -5,7 +5,9 @@ import type { OcmBlobInfo } from '../../model/ocm';
 import { asString, isRecord } from '../../util/narrow';
 import { sha256SourceHex } from '../../util/sha256';
 import { MATERIALIZE_ENTRY_MAX, readTarFrom } from '../../util/tar';
-import { checkDeclaredDigest, checkDeclaredDigestIndexed, inspectBlob } from './blob';
+import { artifactSetDigest, readSourceSet } from './artifact-set';
+import { isOciArtifactDigest } from './declared-digest';
+import { checkDeclaredDigest, checkDeclaredDigestIndexed, declaresDigest, inspectBlob } from './blob';
 import type { OciPart, PartRead } from './oci';
 import {
   OCI_EMPTY_DIGEST,
@@ -76,7 +78,9 @@ export async function extractDeliveryBlob(
  * or index, recognised by its bytes as in the walk: it is held against the
  * declaration, then every blob below it (nested manifests, configs, layers)
  * against the digest recorded for it, as the walk does within its hash
- * budget. Every entry under a name is judged: one
+ * budget. An image stored as one artifact set is read in pieces off the
+ * archive and judged by its main artifact and every blob below it, as the
+ * walk judges one within its budget. Every entry under a name is judged: one
  * that does not match is a mismatch, whichever entry the walk resolved.
  * Returns undefined when no digest value is declared.
  */
@@ -86,7 +90,7 @@ export async function digestDeliveryBlob(
   declared: Record<string, unknown> | undefined,
   options?: ReopenOptions,
 ): Promise<OcmBlobInfo['digestCheck']> {
-  if (!isRecord(declared) || !asString(declared.value)) return undefined;
+  if (!declaresDigest(declared)) return undefined;
   const opened = await openDelivery(source, options);
   if ('reason' in opened) return 'unchecked';
   const candidates = candidatesIn(opened.scopes, localReference);
@@ -109,7 +113,7 @@ async function checkCandidate(
   const top = scopes[0]!;
   const where = candidate.scope === top ? [top] : [candidate.scope, top];
   const stored = await storedArtifact(candidate, where);
-  if (!stored) return checkDeclaredDigestIndexed(declared, () => hashCandidate(candidate));
+  if (!stored) return (await setVerdict(candidate, declared)) ?? checkDeclaredDigestIndexed(declared, () => hashCandidate(candidate));
   const own = await checkDeclaredDigest({ stored: stored.bytes, manifest: stored.bytes }, declared);
   if (own !== 'match') return own;
   return storedPartsVerdict(stored, where);
@@ -285,8 +289,23 @@ async function judge(
     const verdict = await checkDeclaredDigest(manifest ? { ...subjects, manifest } : subjects, declared);
     return { verdict: verdict === 'match' || verdict === 'mismatch' ? verdict : 'unchecked', bytes };
   }
-  const verdict = await checkDeclaredDigestIndexed(declared, () => hashCandidate(candidate));
+  const verdict =
+    (await setVerdict(candidate, declared)) ?? (await checkDeclaredDigestIndexed(declared, () => hashCandidate(candidate)));
   return { verdict: verdict === 'match' || verdict === 'mismatch' ? verdict : 'unchecked' };
+}
+
+/**
+ * An image stored as one artifact set, read in pieces off the archive, held
+ * against an ociArtifactDigest/v1 declaration. Undefined when the
+ * declaration is another one or the candidate is no set.
+ */
+async function setVerdict(
+  candidate: Candidate,
+  declared: Record<string, unknown>,
+): Promise<'match' | 'mismatch' | 'unchecked' | undefined> {
+  if (!isOciArtifactDigest(declared)) return undefined;
+  const found = await readSourceSet(windowSource(candidate.container, candidate.offset, candidate.size));
+  return found ? artifactSetDigest(found.set, found.parts, declared) : undefined;
 }
 
 function hashCandidate(candidate: Candidate): Promise<string> {

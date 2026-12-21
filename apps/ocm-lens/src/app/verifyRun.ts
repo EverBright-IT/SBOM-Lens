@@ -1,5 +1,5 @@
 import type { AcceptanceSignatureEntry, SignatureResult } from '@sbomlens/core/ocm';
-import { SIGNATURES_MAX, ocmCvId, referenceDigestChecker, signatureVerifier } from '@sbomlens/core/ocm';
+import { SIGNATURES_MAX, describeSignatures, ocmCvId, referenceDigestChecker, signatureVerifier } from '@sbomlens/core/ocm';
 import { loadTrustedKeys } from './trustedKeys';
 import { useAppStore } from './store';
 
@@ -19,7 +19,8 @@ import { useAppStore } from './store';
  *
  * A component version is normalised once for all keys, and only its first
  * SIGNATURES_MAX signatures are checked and listed; the rest is one line
- * that says so.
+ * that says so. A signature no key can make checkable (OpenPGP, Sigstore,
+ * an unsupported normalisation) says why, instead of asking for a key.
  */
 export async function runVerification(manualPem?: string): Promise<void> {
   const { delivery, actions } = useAppStore.getState();
@@ -43,6 +44,7 @@ export async function runVerification(manualPem?: string): Promise<void> {
     if (signatureCount === 0) continue;
 
     const verify = signatureVerifier(cv.raw);
+    const described = describeSignatures(cv.raw);
     const perKey: { label: string; results: SignatureResult[] }[] = [];
     for (const key of keys) {
       try {
@@ -74,17 +76,23 @@ export async function runVerification(manualPem?: string): Promise<void> {
     const listed = Math.min(signatureCount, SIGNATURES_MAX);
     for (let i = 0; i < listed; i++) {
       const name = cv.signatures![i]!.name ?? `signature ${i + 1}`;
+      const note = described[i]?.note ? { note: described[i]!.note } : {};
+      const blocked = described[i]?.reason;
+      if (blocked) {
+        entries.push({ cvId: cv.id, name, verdict: 'unverifiable', reason: blocked, ...note });
+        continue;
+      }
       const pinnedValid = perKey
         .map((k) => ({ label: k.label, result: k.results[i] }))
         .find((k) => k.result?.verdict === 'valid');
       if (pinnedValid) {
-        entries.push(await covered({ cvId: cv.id, name, verdict: 'valid', keyLabel: pinnedValid.label }));
+        entries.push(await covered({ cvId: cv.id, name, verdict: 'valid', keyLabel: pinnedValid.label, ...note }));
         continue;
       }
       if (manual?.[i]) {
         const r = manual[i]!;
         entries.push(
-          await covered({ cvId: cv.id, name, verdict: r.verdict, reason: r.reason, keyLabel: 'pasted key' }),
+          await covered({ cvId: cv.id, name, verdict: r.verdict, reason: r.reason, keyLabel: 'pasted key', ...note }),
         );
         continue;
       }
@@ -94,6 +102,7 @@ export async function runVerification(manualPem?: string): Promise<void> {
         verdict: 'unverifiable',
         reason:
           keys.length > 0 ? 'no pinned key matches this signature' : 'no key available (pin or paste one)',
+        ...note,
       });
     }
     if (signatureCount > listed) {

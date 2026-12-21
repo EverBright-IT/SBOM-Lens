@@ -1,8 +1,6 @@
 node_modules
 dist
 dist-vscode
-dist-ocm
-dist-vscode-ocm
 coverage
 *.local
 .DS_Store

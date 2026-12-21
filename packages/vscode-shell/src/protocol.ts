@@ -22,12 +22,7 @@ export type WebviewToHostMessage =
   | { type: 'exportFile'; fileName: string; mime: string; text: string }
   /** Binary-safe save (OCM Lens 2.0: artifact blobs, reports). Webviews cannot download. */
   | { type: 'exportBytes'; fileName: string; bytes: Uint8Array }
-  | { type: 'openExternal'; url: string }
-  // OCM registry browsing — handled only by the OCM Lens extension's extra
-  // bridge handler; the SBOM flavor never sends them (its UI is compiled
-  // out) and its bridge would ignore them.
-  | { type: 'ocmListVersions'; id: number; registry: string; component: string }
-  | { type: 'ocmResolve'; id: number; registry: string; component: string; version: string };
+  | { type: 'openExternal'; url: string };
 
 /** extension → webview */
 export type HostToWebviewMessage =
@@ -51,9 +46,13 @@ export type HostToWebviewMessage =
       bytes?: Uint8Array;
     }
   | { type: 'secretValue'; id: number; value: string | null }
-  | { type: 'ocmVersions'; id: number; ok: boolean; versions?: string[]; error?: string }
-  /** The resolved CTF itself arrives via a separate ingestFiles push. */
-  | { type: 'ocmResolved'; id: number; ok: boolean; skippedLayers?: number; error?: string };
+  /**
+   * Stored preferences as they are now: all of them (`complete`) when a page
+   * reports ready, the changed one when another open page wrote it. A page
+   * starts with the snapshot in its HTML, which is as old as the HTML: VS Code
+   * loads a hidden page again from the same one.
+   */
+  | { type: 'prefs'; prefs: Record<string, string>; complete?: true };
 
 /** Injected by buildWebviewHtml so sync pref reads work before any message. */
 export const PREFS_GLOBAL = '__SBOMLENS_PREFS__';

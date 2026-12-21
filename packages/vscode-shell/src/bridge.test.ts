@@ -263,12 +263,12 @@ describe('prefsSnapshot', () => {
 });
 
 describe('extraMessage seam', () => {
-  it('lets a flavor claim messages before the shared handlers run', async () => {
+  it('lets a product claim messages before the shared handlers run', async () => {
     const { ctx, calls } = makeContext({
-      extraMessage: async (message) => message.type === 'ocmListVersions',
+      extraMessage: async (message) => message.type === 'openExternal',
     });
     const handle = createBridgeHandler(() => {}, ctx);
-    await handle({ type: 'ocmListVersions', id: 1, registry: 'r', component: 'c' });
+    await handle({ type: 'openExternal', url: 'https://acme.example/' });
     await handle({ type: 'ready' });
     expect(calls).toEqual(['ready']); // the claimed message never hit the shared handlers
   });

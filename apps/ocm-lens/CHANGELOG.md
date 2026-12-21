@@ -3,7 +3,29 @@
 OCM Lens 2.x versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.5.0] - 2026-12-21
+
+### Changed
+- **OCM Lens 2.x is on the release channel.** Editors that follow the
+  release channel update from OCM Lens 1.x (0.29.6), which gets no further
+  updates, to this version. Keys pinned in 1.x carry over. The web app at
+  ocm-lens.everbright-it.de/app/ is 2.x as well, and /beta/ forwards there.
+
+### Added
+- **PEM signatures.** A signature the ocm CLI writes with
+  `signatureEncodingPolicy: PEM` is checked like any RSA signature, with
+  the pinned or pasted key; a key pasted as a certificate works too. The
+  certificate the signature carries is named (subject, issuer, validity)
+  and never used as the key; neither it nor its chain is checked.
+- **Signature forms are named.** An RFC 3161 time stamp is shown with its
+  time and not checked. An OpenPGP (GPG) or Sigstore signature says why OCM
+  Lens cannot check it, instead of asking for a key that would never help.
+- **Recently used components.** "Open component version from registry"
+  offers the five pairs of registry and component used last, newest first,
+  before it asks for both. A pair is kept once its versions could be
+  listed, in VS Code's storage for this extension, as names only; an entry
+  can be removed from the list, and `ocmlens.rememberComponents` turns it
+  off and drops what was kept.
 
 ### Fixed
 - **A YAML component descriptor larger than 64 KiB opens, whatever the
@@ -20,6 +42,46 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the root opens with its references attached. SPDX, CycloneDX, OpenVEX
   and CSAF documents are recognized as before. The current ocm CLI writes
   descriptors as JSON, which were not affected.
+- **Signatures of the current ocm CLI verify.** The CLI signs with
+  `jsonNormalisation/v4alpha3` since 0.23.0 and records reference digests
+  that way; OCM Lens did not compute it and called every such signature
+  unverifiable. It now computes each algorithm the CLIs sign with by that
+  algorithm's own rules: v4alpha1, v4alpha2 and v4alpha3 from the current
+  CLI, v3 and v2 from the legacy one. Where the rules differ (signed labels
+  with a version, labels on references, null values, provider labels,
+  access type `none`), a genuine signature could read as invalid before.
+- **VS Code: pinned keys survive a hidden tab.** The tab that shows a
+  component version from a registry, a folder or a scan came back without
+  the keys pinned since it was opened, and the next pin removed them from
+  the stored list. A key pinned in one tab counts in the others from their
+  next check on.
+  A corpus of descriptors signed by ocm 0.26.0, 0.21.0 and the legacy ocm
+  0.56.0 pins every algorithm. `jsonNormalisation/v1` is named as not
+  computed.
+- **Every blob of an image stored as an artifact set is checked.** The
+  legacy ocm CLI stores an image transported by value as one artifact set.
+  OCM Lens followed the first manifest of the set's index, so the layers
+  below a multi-platform index were never checked, and an altered or
+  missing layer still read as a match; a set past 64 MiB was not read and
+  stayed unchecked. Every manifest, config and layer below the set's main
+  artifact is now held against its digest, a set past the load cap is read
+  in pieces off the archive (at load within the hash budget, else with
+  "Check now"), and a set that lacks a blob gets the finding
+  `OCM_ARTIFACT_SET_INCOMPLETE`.
+- **Legacy access types.** `localOciBlob` counts as a local blob, access
+  type `none` as no transport instead of an unknown access, and
+  `relativeOciReference` is named as an access OCM Lens does not resolve.
+- **`NO-DIGEST` and `EXCLUDE-FROM-SIGNATURE`** declare no digest: no
+  verdict, nothing deferred, counted apart in the report.
+- **Open component version from registry** followed the first entry of an
+  OCI index; it now takes the descriptor manifest the way the delivery
+  walker does, so a component version stored with images or charts next to
+  its descriptor opens.
+- **A descriptor without a name and version** is refused with
+  `OCM_CD_MALFORMED` instead of opening as a delivery of nothing.
+- **A provider with labels** reads as its name and labels. The ocm CLI
+  stores such a provider as a JSON string in the descriptor; the views and
+  the report showed that string as the provider's name.
 - **A long label name no longer runs over its value in the detail of a
   component version.** The key of a detail row did not wrap, so a name
   without a space that is wider than its column covered the start of the
@@ -41,6 +103,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sorted keys, as spdx/tools-golang writes YAML, has `spdxVersion:` last
   and was skipped as neither SPDX nor CycloneDX
   (`OCM_SBOM_FORMAT_UNSUPPORTED`).
+
+### Removed
+- **The extension no longer takes registry requests from its view.** Only
+  the 1.x view asked the extension to list or fetch component versions;
+  the 2.x view never does. Opening a component version from a registry
+  through the command palette works as before.
 
 ## [2.4.3] - pre-release
 

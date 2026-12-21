@@ -1,9 +1,9 @@
-import type { SbomDocument } from '../model/document';
 import { ocmCvId } from '../model/ocm-bundle';
 import { asArray, asString, isRecord } from '../util/narrow';
 import { hashHex } from '../util/sha1';
-import { NormalizationError, normalizeDescriptor, SUPPORTED_NORMALISATIONS } from './normalize';
-import { KeyImportError, spkiFromPem } from './pem';
+import { NormalizationError, normalizeDescriptor, SUPPORTED_NORMALISATIONS, unsupportedNormalisation } from './normalize';
+import type { CertificateInfo } from './pem';
+import { KeyImportError, certificateInfo, parsePemSignature, spkiFromPem } from './pem';
 
 /**
  * Client-side OCM signature verification. No server, no trust store: given a
@@ -26,17 +26,32 @@ export interface SignatureResult {
   reason?: string;
   /** Whether the recorded digest matched our recomputed one. */
   digestMatch?: boolean;
+  /**
+   * What the signature carries besides the signature itself, shown but not
+   * checked: the certificate of a PEM signature, an RFC 3161 time stamp.
+   */
+  note?: string;
 }
 
 type HashName = 'SHA-256' | 'SHA-512';
+type RsaAlgorithm = 'RSASSA-PSS' | 'RSASSA-PKCS1-v1_5';
 
 const RSA_PSS_MEDIA = 'application/vnd.ocm.signature.rsa.pss';
 const RSA_PKCS1_MEDIA = 'application/vnd.ocm.signature.rsa';
+const PEM_MEDIA = 'application/x-pem-file';
+const OPENPGP_MEDIA = 'application/vnd.ocm.signature.gpg';
+
+const OPENPGP_REASON =
+  "an OpenPGP (GPG) signature: OCM Lens does not check these; the ocm CLI does, with the signer's public GPG key";
+const SIGSTORE_REASON =
+  'a Sigstore signature: checking one needs the Sigstore certificate authority and transparency log, which an offline check cannot reach';
 
 export interface SignatureNode {
   name?: string;
   digest?: { hashAlgorithm?: string; normalisationAlgorithm?: string; value?: string };
   signature?: { algorithm?: string; value?: string; mediaType?: string };
+  /** An RFC 3161 time stamp over the signature, as the ocm CLI records one. */
+  timestamp?: { time?: string; value?: string };
 }
 
 /**
@@ -77,6 +92,98 @@ export async function verifySignature(
   return verifyOne(rootDescriptor, signature, publicKeyPem, newDescriptorWork(), new Map());
 }
 
+/** A signature as read without a key: checkable, or the reason it is not. */
+type SignatureRead =
+  | {
+      checkable: true;
+      algorithm: RsaAlgorithm;
+      signature: Uint8Array;
+      normalisation: string;
+      hash: HashName;
+      recordedDigest: string;
+      note?: string;
+    }
+  | { checkable: false; reason: string; note?: string };
+
+/**
+ * Everything about a signature that needs no key: its form (hex or PEM RSA,
+ * OpenPGP, Sigstore), its normalisation and hash, and what it carries
+ * besides (a certificate, a time stamp). A signature OCM Lens cannot check
+ * says why here, whatever key is pinned or pasted.
+ */
+function readSignature(node: SignatureNode): SignatureRead {
+  const sig = node.signature ?? {};
+  const media = sig.mediaType?.toLowerCase() ?? '';
+  const declared = sig.algorithm ?? '';
+  let note = timestampNote(node.timestamp);
+  const refuse = (reason: string): SignatureRead => ({ checkable: false, reason, ...(note ? { note } : {}) });
+
+  if (media === OPENPGP_MEDIA || /^(gpg|pgp|openpgp)$/i.test(declared)) return refuse(OPENPGP_REASON);
+  if (media.includes('sigstore') || /sigstore/i.test(declared)) return refuse(SIGSTORE_REASON);
+
+  let algorithm: RsaAlgorithm | null;
+  let signature: Uint8Array | null;
+  if (media === PEM_MEDIA) {
+    let pem;
+    try {
+      pem = parsePemSignature(sig.value ?? '');
+    } catch {
+      return refuse('the signature value is not a valid PEM signature block');
+    }
+    const named = declared ? rsaAlgorithm(declared, '') : null;
+    const header = pem.algorithm ? rsaAlgorithm(pem.algorithm, '') : null;
+    if (declared && pem.algorithm && named !== header) {
+      return refuse('the signature algorithm in the PEM block differs from the one the descriptor names');
+    }
+    algorithm = named ?? header;
+    if (!algorithm) return refuse(`unsupported signature algorithm "${declared || pem.algorithm || 'none'}"`);
+    signature = pem.signature;
+    note = joinNotes(certificateNote(pem.certificates), note);
+  } else {
+    algorithm = rsaAlgorithm(declared, media);
+    if (!algorithm) return refuse(`unsupported signature algorithm "${declared || sig.mediaType || 'none'}"`);
+    if (!sig.value) return refuse('signature or digest missing');
+    signature = hexToBytes(sig.value);
+    if (!signature) return refuse('signature value is not valid hex');
+  }
+
+  const digest = node.digest ?? {};
+  const normalisation = digest.normalisationAlgorithm ?? '';
+  const hash = hashName(digest.hashAlgorithm);
+  const recordedDigest = digest.value?.toLowerCase();
+  if (!SUPPORTED_NORMALISATIONS.includes(normalisation)) return refuse(unsupportedNormalisation(normalisation));
+  if (!hash) return refuse(`unsupported hash "${digest.hashAlgorithm ?? 'none'}"`);
+  if (!recordedDigest) return refuse('signature or digest missing');
+  return { checkable: true, algorithm, signature, normalisation, hash, recordedDigest, ...(note ? { note } : {}) };
+}
+
+/** A PEM signature's certificates, named for the reader; the chain is not checked. */
+function certificateNote(certificates: Uint8Array[]): string | undefined {
+  if (certificates.length === 0) return undefined;
+  const info: CertificateInfo = certificateInfo(certificates[0]!);
+  const parts = [
+    `PEM signature with certificate ${info.subject ? `"${info.subject}"` : '(no subject read)'}`,
+    ...(info.issuer ? [`issued by "${info.issuer}"`] : []),
+  ];
+  const validity = info.notBefore && info.notAfter ? `, valid ${info.notBefore} to ${info.notAfter}` : '';
+  const more = certificates.length > 1 ? ` and ${certificates.length - 1} more certificate(s)` : '';
+  return `${parts.join(' ')}${validity}${more}; the certificates and their chain are not checked`;
+}
+
+/** An RFC 3161 time stamp, named with its time if that reads as one; the token is not checked. */
+function timestampNote(timestamp: SignatureNode['timestamp']): string | undefined {
+  if (!timestamp || (!timestamp.time && !timestamp.value)) return undefined;
+  const time = typeof timestamp.time === 'string' && /^\d{4}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:\d{2})?$/.test(timestamp.time)
+    ? ` ${timestamp.time}`
+    : '';
+  return `RFC 3161 time stamp${time} from a time-stamping authority; the time stamp is not checked`;
+}
+
+function joinNotes(...notes: (string | undefined)[]): string | undefined {
+  const present = notes.filter((note): note is string => !!note);
+  return present.length > 0 ? present.join('; ') : undefined;
+}
+
 async function verifyOne(
   rootDescriptor: Record<string, unknown>,
   signature: SignatureNode,
@@ -85,19 +192,10 @@ async function verifyOne(
   keys: KeyWork,
 ): Promise<SignatureResult> {
   const name = signature.name ?? 'signature';
-  const digest = signature.digest ?? {};
-  const normalisation = digest.normalisationAlgorithm ?? '';
-  const hash = hashName(digest.hashAlgorithm);
-  const recordedDigest = digest.value?.toLowerCase();
-  const sigHex = signature.signature?.value;
-  const algorithm = signatureAlgorithm(signature.signature);
-
-  if (!SUPPORTED_NORMALISATIONS.includes(normalisation)) {
-    return unverifiable(name, `unsupported normalisation "${normalisation || 'none'}"`);
-  }
-  if (!hash) return unverifiable(name, `unsupported hash "${digest.hashAlgorithm ?? 'none'}"`);
-  if (!algorithm) return unverifiable(name, 'unsupported signature algorithm');
-  if (!sigHex || !recordedDigest) return unverifiable(name, 'signature or digest missing');
+  const read = readSignature(signature);
+  if (!read.checkable) return unverifiable(name, read.reason, read.note);
+  const { normalisation, hash, recordedDigest, algorithm, note } = read;
+  const withNote = <T extends SignatureResult>(result: T): T => (note ? { ...result, note } : result);
 
   // 1) Recompute the normalised digest — proves the recorded digest matches
   //    the descriptor we are actually looking at.
@@ -111,7 +209,7 @@ async function verifyOne(
     }
     work.normalized.set(normalisation, normalized);
   }
-  if (normalized instanceof NormalizationError) return unverifiable(name, normalized.message);
+  if (normalized instanceof NormalizationError) return unverifiable(name, normalized.message, note);
   const bytes = normalized;
   const digestKey = `${normalisation} ${hash}`;
   let digest$ = work.digests.get(digestKey);
@@ -129,21 +227,18 @@ async function verifyOne(
     keys.set(keyKey, key$);
   }
   const key = await key$;
-  if ('reason' in key) return unverifiable(name, key.reason);
+  if ('reason' in key) return unverifiable(name, key.reason, note);
 
-  const sig = hexToBytes(sigHex);
-  if (!sig) return unverifiable(name, 'signature value is not valid hex');
-
-  const ok = await verifyRsa(algorithm, key, sig, bytes, hash);
-  if (ok) return { name, verdict: 'valid', digestMatch };
+  const ok = await verifyRsa(algorithm, key, read.signature, bytes, hash);
+  if (ok) return withNote({ name, verdict: 'valid', digestMatch });
   // A cryptographically failing signature is `invalid`; but if the digest
   // itself did not match, the more precise story is "descriptor changed".
-  return {
+  return withNote({
     name,
     verdict: 'invalid',
     digestMatch,
     reason: digestMatch ? 'signature does not verify against this key' : 'descriptor does not match the signed digest',
-  };
+  });
 }
 
 async function importVerifyKey(
@@ -197,13 +292,10 @@ async function verifyRsa(
   return false;
 }
 
-function signatureAlgorithm(sig: SignatureNode['signature']): 'RSASSA-PSS' | 'RSASSA-PKCS1-v1_5' | null {
-  const media = sig?.mediaType?.toLowerCase();
-  const algo = sig?.algorithm?.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (media === RSA_PSS_MEDIA || algo === 'RSASSAPSS') return 'RSASSA-PSS';
-  if (media === RSA_PKCS1_MEDIA || algo === 'RSASSAPKCS1V15' || algo === 'RSASSAPKCS1V1_5' || algo === 'RSA') {
-    return 'RSASSA-PKCS1-v1_5';
-  }
+function rsaAlgorithm(algorithm: string, mediaType: string): RsaAlgorithm | null {
+  const algo = algorithm.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (mediaType === RSA_PSS_MEDIA || algo === 'RSASSAPSS') return 'RSASSA-PSS';
+  if (mediaType === RSA_PKCS1_MEDIA || algo === 'RSASSAPKCS1V15' || algo === 'RSA') return 'RSASSA-PKCS1-v1_5';
   return null;
 }
 
@@ -218,8 +310,8 @@ function stripPrefix(value: string): string {
   return value.replace(/^sha\d+:/, '');
 }
 
-function unverifiable(name: string, reason: string): SignatureResult {
-  return { name, verdict: 'unverifiable', reason };
+function unverifiable(name: string, reason: string, note?: string): SignatureResult {
+  return { name, verdict: 'unverifiable', reason, ...(note ? { note } : {}) };
 }
 
 function hexToBytes(hex: string): Uint8Array | null {
@@ -230,12 +322,6 @@ function hexToBytes(hex: string): Uint8Array | null {
   return out;
 }
 
-/**
- * Verify every signature on a loaded OCM document against one public key.
- * Reconstructs the signed descriptor from the root element's raw component
- * node (what the parser kept verbatim) and the mapped signature list — no
- * re-parsing, no extra model state. Returns one result per signature.
- */
 /**
  * Verify every signature on a raw descriptor root against one public key.
  * The OCM Lens 2.0 bundle model keeps the parsed root verbatim (`OcmCv.raw`),
@@ -260,14 +346,49 @@ export async function verifyRawSignatures(
 export function signatureVerifier(
   rootDescriptor: Record<string, unknown>,
 ): (publicKeyPem: string) => Promise<SignatureResult[]> {
+  const signatures = signatureNodes(rootDescriptor);
+  const work = newDescriptorWork();
+  return (publicKeyPem) => verifyAll(rootDescriptor, signatures, publicKeyPem, work);
+}
+
+function signatureNodes(rootDescriptor: Record<string, unknown>): SignatureNode[] {
   const nodes = Array.isArray(rootDescriptor.signatures) ? rootDescriptor.signatures.filter(isRecord) : [];
-  const signatures: SignatureNode[] = nodes.map((node) => ({
+  return nodes.map((node) => ({
     name: typeof node.name === 'string' ? node.name : undefined,
     digest: isRecord(node.digest) ? (node.digest as SignatureNode['digest']) : undefined,
     signature: isRecord(node.signature) ? (node.signature as SignatureNode['signature']) : undefined,
+    timestamp: isRecord(node.timestamp)
+      ? { time: asString(node.timestamp.time), value: asString(node.timestamp.value) }
+      : undefined,
   }));
-  const work = newDescriptorWork();
-  return (publicKeyPem) => verifyAll(rootDescriptor, signatures, publicKeyPem, work);
+}
+
+/** One descriptor's signature, as read without a key. */
+export interface SignatureDescription {
+  name: string;
+  /** Why no key can make this signature checkable for OCM Lens. */
+  reason?: string;
+  /** What it carries besides the signature, shown but not checked. */
+  note?: string;
+}
+
+/**
+ * The first SIGNATURES_MAX signatures of a descriptor as read without a
+ * key: whether OCM Lens can check them at all (an OpenPGP or Sigstore
+ * signature, an unsupported normalisation, a value that does not decode
+ * cannot be, whatever key is tried), and what each carries besides.
+ */
+export function describeSignatures(rootDescriptor: Record<string, unknown>): SignatureDescription[] {
+  return signatureNodes(rootDescriptor)
+    .slice(0, SIGNATURES_MAX)
+    .map((node) => {
+      const read = readSignature(node);
+      return {
+        name: node.name ?? 'signature',
+        ...(read.checkable ? {} : { reason: read.reason }),
+        ...(read.note ? { note: read.note } : {}),
+      };
+    });
 }
 
 async function verifyAll(
@@ -289,33 +410,6 @@ async function verifyAll(
 }
 
 const SIGNATURES_SKIPPED = `not checked: more than ${SIGNATURES_MAX} signatures on one descriptor`;
-
-export async function verifyDocumentSignatures(
-  doc: SbomDocument,
-  publicKeyPem: string,
-): Promise<SignatureResult[]> {
-  const signatures = doc.ocm?.signatures ?? [];
-  if (signatures.length === 0) return [];
-
-  const rootElement = doc.elements.find((el) => el.ocm?.role === 'component');
-  const raw = rootElement?.raw;
-  const component = raw?.kind === 'json' && isRecord(raw.value) ? raw.value : null;
-  if (!component) {
-    return signatures.map((sig) => unverifiable(sig.name ?? 'signature', 'component descriptor node not available'));
-  }
-  const root = { component };
-
-  return verifyAll(
-    root,
-    signatures.map((sig) => ({
-      name: sig.name,
-      digest: sig.digest,
-      signature: { algorithm: sig.algorithm, value: sig.value, mediaType: sig.mediaType },
-    })),
-    publicKeyPem,
-    newDescriptorWork(),
-  );
-}
 
 /**
  * What a descriptor's reference digests say about the component versions

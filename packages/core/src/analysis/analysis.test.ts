@@ -3,7 +3,7 @@ import { emptyFacets } from '../graph/search';
 import { loadFixture, loadFixtureDocument, loadedFromText } from '../test-fixtures';
 import type { WorkspaceState } from '../workspace/workspace';
 import { addDocument, emptyWorkspace } from '../workspace/workspace';
-import { findVersionConflicts, packageKey } from './conflicts';
+import { findVersionConflicts } from './conflicts';
 import { diffCascades, diffToMarkdown, reachableDocs } from './diff';
 import { inventoryRows, inventoryToCsv, inventoryToJson, sortInventory } from './inventory';
 import { documentQuality } from './quality';
@@ -288,27 +288,6 @@ describe('cascade diff', () => {
     const diff = diffCascades(ws, ws.order[0]!, ws.order[1]!);
     expect(diff.changed).toHaveLength(0);
     expect(diff.unchanged).toBe(1);
-  });
-});
-
-describe('packageKey with extraIdentity', () => {
-  it('keeps same-named artifacts with different extraIdentity apart', () => {
-    const base = {
-      id: 'e1' as never,
-      documentId: 'd' as never,
-      spdxId: 'SPDXRef-a',
-      kind: 'package' as const,
-      name: 'config',
-      raw: { kind: 'json' as const, value: {} },
-    };
-    const linux = { ...base, ocm: { role: 'resource' as const, extraIdentity: { os: 'linux', arch: 'amd64' } } };
-    const darwin = { ...base, ocm: { role: 'resource' as const, extraIdentity: { arch: 'arm64', os: 'darwin' } } };
-    const plain = { ...base };
-    expect(packageKey(linux)).not.toBe(packageKey(darwin));
-    expect(packageKey(linux)).not.toBe(packageKey(plain));
-    // Key order inside extraIdentity must not matter.
-    const linuxReordered = { ...base, ocm: { role: 'resource' as const, extraIdentity: { arch: 'amd64', os: 'linux' } } };
-    expect(packageKey(linux)).toBe(packageKey(linuxReordered));
   });
 });
 

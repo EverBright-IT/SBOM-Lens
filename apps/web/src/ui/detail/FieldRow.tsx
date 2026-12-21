@@ -91,7 +91,7 @@ export function Section({
 
 /**
  * ⓘ hover tooltip carrying the spec's own field documentation (SPDX 2.3,
- * SPDX 3.0.1, CycloneDX or OCM, depending on the document model, see
+ * SPDX 3.0.1 or CycloneDX, depending on the document model, see
  * specDocs.ts). With a specUrl it becomes a link straight into the rendered
  * spec chapter. Only the generated SPDX 2.3 set carries no specName and
  * takes the fallback; any other set has to name its specification.

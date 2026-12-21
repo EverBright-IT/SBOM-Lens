@@ -261,6 +261,7 @@ export function VerifyView() {
                         {entry?.reason && entry.verdict !== 'valid' && (
                           <span className="text-xs text-slate-400">{entry.reason}</span>
                         )}
+                        {entry?.note && <span className="text-xs text-slate-400">{entry.note}</span>}
                       </div>
                     );
                   })}

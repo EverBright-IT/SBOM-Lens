@@ -1,23 +1,15 @@
 /**
- * OCM surface — component descriptors, delivery archives, and the tar/gzip
- * plumbing they need. Deliberately NOT part of `@sbomlens/core`: nothing here
- * is reachable from the main barrel, so an SPDX-only product carries none of
- * it. Import it, then `registerOcmParser(parseOcmComponentDescriptor)` to
- * teach `parseDocument` about descriptors.
- *
- * The shared model keeps its `ocm?:` extension fields — types erase at build
- * time, so that costs a product that never imports this module nothing.
+ * The OCM Lens surface: component descriptors, delivery archives, the
+ * bundle model, verification, and the tar/gzip plumbing they need.
+ * Deliberately NOT part of `@sbomlens/core`: nothing here is reachable from
+ * the main barrel, so SBOM Lens carries none of it (a lint rule and a build
+ * gate keep it so).
  */
-export type { OcmParser } from './parse/parser';
-export { registerOcmParser } from './parse/parser';
-
-export type { OcmBlobContext } from './parse/ocm/cd';
-export { ocmNamespace, parseOcmComponentDescriptor } from './parse/ocm/cd';
-export type { DeliveryResult, PreparsedDoc } from './parse/ocm/archive';
-export { readOcmDelivery, readOcmDeliveryFrom } from './parse/ocm/archive';
 export type { DeliveryWalkOptions } from './parse/ocm/archive';
+export { accessKind, isNoneAccess, localBlobReference } from './parse/ocm/access';
+export { declaresNoDigest } from './parse/ocm/declared-digest';
 
-// OCM Lens 2.0: the OCM-native bundle model, built on the same walk.
+// The bundle model, built on the walk.
 export type {
   OcmArtifact,
   OcmArtifactSbom,
@@ -48,7 +40,7 @@ export type {
 export { acceptanceReport, digestSummary, digestVerdict } from './ocm/report';
 export type { DigestSummary, DigestVerdict } from './ocm/report';
 export type { ReferenceCheck, ReferenceResolver } from './ocm/verify';
-export { SIGNATURES_MAX, referenceDigestChecker, signatureVerifier, verifyRawSignatures } from './ocm/verify';
+export { SIGNATURES_MAX, describeSignatures, referenceDigestChecker, signatureVerifier, verifyRawSignatures } from './ocm/verify';
 export type {
   ArtifactIdentity,
   NtiaSummary,
@@ -142,26 +134,19 @@ export { gunzip } from './util/binary';
 export type { TarEntry, TarResult } from './util/tar';
 export { readTar } from './util/tar';
 
-export type { OcmFieldDoc } from './spec/ocm-field-docs';
-export { OCM_DOCS } from './spec/ocm-field-docs';
-export { OCM_ESSENTIALS_PROFILE } from './profile/ocm';
-
 export type { NormalisationAlgorithm } from './ocm/normalize';
 export { normalizeDescriptor, SUPPORTED_NORMALISATIONS } from './ocm/normalize';
 export { KeyImportError, spkiFromPem } from './ocm/pem';
-export type { SignatureNode, SignatureResult, SignatureVerdict } from './ocm/verify';
-export { verifyDocumentSignatures, verifySignature } from './ocm/verify';
+export type { SignatureDescription, SignatureNode, SignatureResult, SignatureVerdict } from './ocm/verify';
+export { verifySignature } from './ocm/verify';
 
 export type {
   OcmAccessInfo,
   OcmBlobInfo,
   OcmBlobPreview,
   OcmDigest,
-  OcmDocumentExt,
-  OcmElementExt,
   OcmLabel,
   OcmOciLayerInfo,
-  OcmReferenceExt,
   OcmRepositoryContext,
   OcmSignatureInfo,
 } from './model/ocm';

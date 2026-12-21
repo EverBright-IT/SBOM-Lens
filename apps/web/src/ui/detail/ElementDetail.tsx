@@ -6,14 +6,12 @@ import type {
   WorkspaceState,
 } from '@sbomlens/core';
 import { OCCURRENCE_LIMITS, collectElementSubtree, dependencyFacts, makeElementId } from '@sbomlens/core';
-import { HAS_DELIVERIES } from '../../app/brand';
 import { useAppStore } from '../../app/store';
 import { revealElement, selectTarget } from '../navigate';
 import { RevealIcon } from '../icons';
 import { formatCount } from '../nodeInfo';
 import { CopyButton, FieldRow, Section } from './FieldRow';
 import { CryptoSection } from './CryptoSection';
-import { OcmElementSections } from './OcmSections';
 import { PropertiesSection } from './PropertiesSection';
 import { RelationshipList } from './RelationshipList';
 import { VexElementSection } from './VexSection';
@@ -132,7 +130,7 @@ export function ElementDetail({
         </Section>
       )}
 
-      {element.checksums && element.checksums.length > 0 && !element.ocm && (
+      {element.checksums && element.checksums.length > 0 && (
         <Section title="Checksums" info={(isFile ? F : P).checksums}>
           {element.checksums.map((c, i) => (
             <div key={i} className="flex items-baseline gap-2 font-mono text-xs">
@@ -164,7 +162,6 @@ export function ElementDetail({
         <PropertiesSection title="Properties" properties={element.properties ?? []} stated={element.propertiesStated} />
       )}
 
-      {HAS_DELIVERIES && <OcmElementSections element={element} />}
 
       <RelationshipList ws={ws} loaded={loaded} spdxId={element.spdxId} />
 

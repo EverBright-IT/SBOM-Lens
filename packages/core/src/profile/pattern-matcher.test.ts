@@ -10,7 +10,6 @@ import { CRYPTO_PCI_PROFILE } from './crypto-pci';
 import { FDA_524B_PROFILE } from './fda';
 import { G7_AI_SBOM_PROFILE } from './g7-ai';
 import { NTIA_PROFILE } from './ntia';
-import { OCM_ESSENTIALS_PROFILE } from './ocm';
 import type { PatternBudget, PatternMatcher } from './pattern-matcher';
 import { PATTERN_PROGRAM_MAX, compilePattern } from './pattern-matcher';
 
@@ -53,7 +52,6 @@ const BUILT_IN_PATTERNS = [
   FDA_524B_PROFILE,
   G7_AI_SBOM_PROFILE,
   NTIA_PROFILE,
-  OCM_ESSENTIALS_PROFILE,
 ].flatMap((profile) => profile.checks.flatMap((check) => ('pattern' in check && check.pattern ? [check.pattern] : [])));
 
 // docs/compliance-profiles.md

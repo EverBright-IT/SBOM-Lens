@@ -35,8 +35,25 @@ describe('normalizeDescriptor — gold value against the ocm CLI', () => {
   it('refuses an unknown normalisation and a non-integer number', () => {
     expect(() => normalizeDescriptor(root, 'jsonNormalisation/v99')).toThrow();
     expect(() =>
-      normalizeDescriptor({ component: { name: 'x', version: '1', value: 1.5 } }, 'jsonNormalisation/v4alpha1'),
+      normalizeDescriptor(
+        { component: { name: 'x', version: '1', labels: [{ name: 'l', value: 1.5, signing: true }] } },
+        'jsonNormalisation/v4alpha1',
+      ),
     ).toThrow();
+  });
+
+  it('hashes only the fields of the descriptor structure, as the CLI does', () => {
+    const plain = { component: { name: 'x', version: '1', provider: 'acme', resources: [{ name: 'r', type: 'blob' }] } };
+    const extra = {
+      component: {
+        ...plain.component,
+        toolNote: 'not part of the structure',
+        resources: [{ name: 'r', type: 'blob', size: 1.5, relation: '' }],
+      },
+    };
+    for (const algorithm of ['jsonNormalisation/v4alpha1', 'jsonNormalisation/v4alpha3', 'jsonNormalisation/v3']) {
+      expect(normalizeDescriptor(extra, algorithm)).toEqual(normalizeDescriptor(plain, algorithm));
+    }
   });
 
   it('hashes a __proto__ key like any other key, as the CLI does', async () => {
@@ -241,7 +258,9 @@ describe('referenceDigestChecker', () => {
     const swapped = cv('acme.org/leaf', [], [{ name: 'extra', digest: { value: 'ab' } }]);
     const gaps = {
       'records no artifact digests': cv('acme.org/leaf', [], [{ name: 'data', type: 'plainText' }]),
-      'cannot be normalised': cv('acme.org/leaf', [], [{ name: 'data', digest: { value: 'ab' }, size: 1.5 }]),
+      'cannot be normalised': cv('acme.org/leaf', [], [
+        { name: 'data', digest: { value: 'ab' }, labels: [{ name: 'l', value: 1.5, signing: true }] },
+      ]),
     };
     for (const [why, gap] of Object.entries(gaps)) {
       expect((await referenceDigestChecker(delivery(gap))(top)).reason, why).toContain(why.split(' ')[0]);

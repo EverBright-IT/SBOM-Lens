@@ -41,6 +41,14 @@ export default defineConfig({
           setupFiles: ['../../packages/core/src/test-setup.ts'],
         },
       },
+      {
+        test: {
+          name: 'vscode-ocm',
+          root: 'apps/vscode-ocm',
+          environment: 'node',
+          include: ['src/**/*.test.ts'],
+        },
+      },
     ],
   },
 });

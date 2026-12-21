@@ -4,7 +4,8 @@ import { writeTar } from '../../../scripts/tar-writer.mjs';
 import { loadFixture } from '../../test-fixtures';
 import { blobSource, bufferSource } from '../../util/bytesource';
 import { readTarFrom } from '../../util/tar';
-import { readOcmDeliveryFrom } from './archive';
+import type { OcmBundleResult } from '../../model/ocm-bundle';
+import { readOcmBundleFrom } from './bundle';
 import { cd as descriptorText, ctfOf } from './test-ctf';
 
 /**
@@ -18,6 +19,15 @@ import { cd as descriptorText, ctfOf } from './test-ctf';
 const TINY = { materializeEntryMax: 1024, materializeTotalMax: 64 * 1024 };
 
 const text = (s: string) => new TextEncoder().encode(s);
+
+/** One artifact of the delivery, by name, from any of its component versions. */
+function artifactOf(result: OcmBundleResult, name: string) {
+  const artifact = (result.bundle?.componentVersions ?? [])
+    .flatMap((cv) => [...cv.resources, ...cv.sources])
+    .find((a) => a.name === name);
+  if (!artifact) throw new Error(`no artifact ${name}`);
+  return artifact;
+}
 
 describe('readTarFrom — selective materialization', () => {
   it('indexes oversized entries without loading them', async () => {
@@ -68,7 +78,7 @@ describe('readTarFrom — selective materialization', () => {
   });
 });
 
-describe('readOcmDeliveryFrom — component archive with oversized blobs', () => {
+describe('readOcmBundleFrom — component archive with oversized blobs', () => {
   async function archiveWith(declared: string[], payload: Uint8Array, media = 'application/octet-stream') {
     const cd = [
       'meta:',
@@ -94,7 +104,7 @@ describe('readOcmDeliveryFrom — component archive with oversized blobs', () =>
       { name: 'component-descriptor.yaml', bytes: cd },
       { name: 'blobs/sha256.cafe', bytes: payload },
     ]);
-    return readOcmDeliveryFrom('large.tar', bufferSource(tar), TINY);
+    return readOcmBundleFrom('large.tar', bufferSource(tar), TINY);
   }
 
   const declaredSha256 = (value: string) => [
@@ -108,8 +118,8 @@ describe('readOcmDeliveryFrom — component archive with oversized blobs', () =>
     const payload = new Uint8Array(8192).fill(0x42);
     const sha = await sha256HexOf(payload);
     const result = await archiveWith(declaredSha256(sha), payload);
-    expect(result.documents).toHaveLength(1);
-    const blob = result.documents[0]!.document.elements.find((e) => e.name === 'big-artifact')!.ocm!.blob!;
+    expect(result.bundle!.componentVersions).toHaveLength(1);
+    const blob = artifactOf(result, 'big-artifact').blob!;
     expect(blob.notInspected).toBe(true);
     expect(blob.size).toBe(8192);
     expect(blob.previews).toBeUndefined();
@@ -119,9 +129,9 @@ describe('readOcmDeliveryFrom — component archive with oversized blobs', () =>
   it('a tampered oversized blob is a real mismatch', async () => {
     const payload = new Uint8Array(8192).fill(0x42);
     const result = await archiveWith(declaredSha256('9'.repeat(64)), payload);
-    const blob = result.documents[0]!.document.elements.find((e) => e.name === 'big-artifact')!.ocm!.blob!;
+    const blob = artifactOf(result, 'big-artifact').blob!;
     expect(blob.digestCheck).toBe('mismatch');
-    const mismatch = result.documents[0]!.diagnostics.find((d) => d.code === 'OCM_DIGEST_MISMATCH');
+    const mismatch = result.bundle!.componentVersions[0]!.diagnostics.find((d) => d.code === 'OCM_DIGEST_MISMATCH');
     expect(mismatch).toBeDefined();
   });
 
@@ -137,7 +147,7 @@ describe('readOcmDeliveryFrom — component archive with oversized blobs', () =>
     const payload = await compress(noise);
     expect(payload.byteLength).toBeGreaterThan(TINY.materializeEntryMax); // premise
     const result = await archiveWith(declaredSha256('9'.repeat(64)), payload, 'application/gzip');
-    expect(result.documents[0]!.document.elements.find((e) => e.name === 'big-artifact')!.ocm!.blob!.digestCheck).toBe('mismatch');
+    expect(artifactOf(result, 'big-artifact').blob!.digestCheck).toBe('mismatch');
   });
 
   it('a sha512-declared oversized blob stays unchecked (incremental hash is sha256-only)', async () => {
@@ -151,7 +161,7 @@ describe('readOcmDeliveryFrom — component archive with oversized blobs', () =>
       ],
       payload,
     );
-    expect(result.documents[0]!.document.elements.find((e) => e.name === 'big-artifact')!.ocm!.blob!.digestCheck).toBe('unchecked');
+    expect(artifactOf(result, 'big-artifact').blob!.digestCheck).toBe('unchecked');
   });
 
   it('an SBOM resource past the cap is still fetched and extracted in full', async () => {
@@ -180,13 +190,13 @@ describe('readOcmDeliveryFrom — component archive with oversized blobs', () =>
       { name: 'component-descriptor.yaml', bytes: cd },
       { name: 'blobs/sha256.beef', bytes: text(spdx) },
     ]);
-    const result = await readOcmDeliveryFrom('sbom.tar', bufferSource(tar), TINY);
+    const result = await readOcmBundleFrom('sbom.tar', bufferSource(tar), TINY);
     expect(result.extracted).toHaveLength(1);
     expect(new TextDecoder().decode(result.extracted[0]!.bytes)).toBe(spdx);
   });
 });
 
-describe('readOcmDeliveryFrom — CTF with an oversized artifact set', () => {
+describe('readOcmBundleFrom — CTF with an oversized artifact set', () => {
   it('walks the set through a source window: descriptor found, big layer verified unmaterialized', async () => {
     const bigLayer = new Uint8Array(8192).fill(0x0c);
     const bigSha = await sha256HexOf(bigLayer);
@@ -233,10 +243,10 @@ describe('readOcmDeliveryFrom — CTF with an oversized artifact set', () => {
 
     // The set itself exceeds the cap, so the nested tar is walked through a
     // window; inside it the big layer exceeds the cap again.
-    const result = await readOcmDeliveryFrom('bundle.ctf', bufferSource(ctf), TINY);
-    expect(result.documents).toHaveLength(1);
-    expect(result.documents[0]!.document.name).toBe('acme.org/bundled');
-    const blob = result.documents[0]!.document.elements.find((e) => e.name === 'huge-image')!.ocm!.blob!;
+    const result = await readOcmBundleFrom('bundle.ctf', bufferSource(ctf), TINY);
+    expect(result.bundle!.componentVersions).toHaveLength(1);
+    expect(result.bundle!.componentVersions[0]!.name).toBe('acme.org/bundled');
+    const blob = artifactOf(result, 'huge-image').blob!;
     expect(blob.notInspected).toBe(true);
     expect(blob.digestCheck).toBe('match');
   });
@@ -271,9 +281,9 @@ describe('readOcmDeliveryFrom — CTF with an oversized artifact set', () => {
       { name: 'component-descriptor.yaml', bytes: cd },
       { name: `blobs/sha256.${sha}`, bytes: payload },
     ]);
-    const result = await readOcmDeliveryFrom('blob.tar', blobSource(new Blob([new Uint8Array(tar)])), TINY);
-    expect(result.documents).toHaveLength(1);
-    const blob = result.documents[0]!.document.elements.find((e) => e.name === 'big-artifact')!.ocm!.blob!;
+    const result = await readOcmBundleFrom('blob.tar', blobSource(new Blob([new Uint8Array(tar)])), TINY);
+    expect(result.bundle!.componentVersions).toHaveLength(1);
+    const blob = artifactOf(result, 'big-artifact').blob!;
     expect(blob.notInspected).toBe(true);
     expect(blob.digestCheck).toBe('match');
   });
@@ -309,7 +319,7 @@ function concatBytes(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-describe('readOcmDeliveryFrom: structure past the materialization budget', () => {
+describe('readOcmBundleFrom: structure past the materialization budget', () => {
   // The tar reader loads nothing; the walk reads the artifact index,
   // descriptor manifests and descriptors on demand, so a delivery larger
   // than the budget keeps every component version.
@@ -317,8 +327,8 @@ describe('readOcmDeliveryFrom: structure past the materialization budget', () =>
 
   it('reads every component version of a CTF', async () => {
     const ctf = ctfOf([descriptorText('acme.org/a', '1.0.0', []), descriptorText('acme.org/b', '2.0.0', [])]);
-    const result = await readOcmDeliveryFrom('big.ctf.tar', bufferSource(ctf), NOTHING);
-    expect(result.documents.map((d) => d.document.name).sort()).toEqual(['acme.org/a', 'acme.org/b']);
+    const result = await readOcmBundleFrom('big.ctf.tar', bufferSource(ctf), NOTHING);
+    expect((result.bundle?.componentVersions ?? []).map((cv) => cv.name).sort()).toEqual(['acme.org/a', 'acme.org/b']);
     expect(result.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
   });
 
@@ -326,8 +336,8 @@ describe('readOcmDeliveryFrom: structure past the materialization budget', () =>
     const tar: Uint8Array = writeTar([
       { name: 'component-descriptor.yaml', bytes: descriptorText('acme.org/archive', '1.0.0', []) },
     ]);
-    const result = await readOcmDeliveryFrom('big.tar', bufferSource(tar), NOTHING);
-    expect(result.documents.map((d) => d.document.name)).toEqual(['acme.org/archive']);
+    const result = await readOcmBundleFrom('big.tar', bufferSource(tar), NOTHING);
+    expect((result.bundle?.componentVersions ?? []).map((cv) => cv.name)).toEqual(['acme.org/archive']);
   });
 
   it('reads the index and descriptor inside a nested artifact set', async () => {
@@ -350,7 +360,7 @@ describe('readOcmDeliveryFrom: structure past the materialization budget', () =>
       },
       { name: `blobs/sha256.${setSha}`, bytes: setTar },
     ]);
-    const result = await readOcmDeliveryFrom('nested.ctf', bufferSource(ctf), { materializeEntryMax: 1024, ...NOTHING });
-    expect(result.documents.map((d) => d.document.name)).toEqual(['acme.org/nested']);
+    const result = await readOcmBundleFrom('nested.ctf', bufferSource(ctf), { materializeEntryMax: 1024, ...NOTHING });
+    expect((result.bundle?.componentVersions ?? []).map((cv) => cv.name)).toEqual(['acme.org/nested']);
   });
 });

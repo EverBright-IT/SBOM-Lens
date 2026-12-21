@@ -1,7 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import clsx from 'clsx';
 import { useMemo, useRef, useState } from 'react';
-import type { CountedValue, FormatWithoutCountryField, SupplierRole, SupplierRow } from '@sbomlens/core';
+import type { CountedValue, SupplierRole, SupplierRow } from '@sbomlens/core';
 import { NO_SUPPLIER, supplierList, supplierListToCsv, supplierListToJson } from '@sbomlens/core';
 import { version } from '../../../package.json';
 import { BRAND } from '../../app/brand';
@@ -32,9 +32,6 @@ const COLUMNS: { key: SortKey | null; label: string; numeric?: boolean }[] = [
   { key: null, label: 'Licences' },
   { key: 'documents', label: 'Documents', numeric: true },
 ];
-
-/** How the footer names a format that has no field for a country. */
-const FORMAT_NAME: Record<FormatWithoutCountryField, string> = { spdx: 'SPDX', ocm: 'OCM' };
 
 const ROLE_LABEL: Record<SupplierRole, { column: string; none: string; plural: string }> = {
   supplier: { column: 'Supplier', none: 'No supplier stated', plural: 'suppliers' },
@@ -287,7 +284,7 @@ export function SuppliersView() {
         address of a {role === 'supplier' ? 'supplier' : 'manufacturer'}) and never derived from a package URL, a registry or a
         domain.{' '}
         {list.documentsWithoutCountryField > 0 &&
-          `${formatCount(list.documentsWithoutCountryField)} of ${formatCount(list.documents)} document${list.documents === 1 ? '' : 's'} ${list.documentsWithoutCountryField === 1 ? 'has' : 'have'} no field for a country (${list.formatsWithoutCountryField.map((format) => FORMAT_NAME[format]).join(', ')}). `}
+          `${formatCount(list.documentsWithoutCountryField)} of ${formatCount(list.documents)} document${list.documents === 1 ? '' : 's'} ${list.documentsWithoutCountryField === 1 ? 'has' : 'have'} no field for a country (SPDX). `}
         Names are grouped without the contact after each name (an e-mail address or URL in parentheses); names that differ in letter
         case or punctuation are not merged. Files are not counted. Nothing here rates an origin.
       </p>

@@ -23,24 +23,22 @@ jobs:
       # Generated vocabularies must match their sources (same gate as GitLab).
       - run: npm run generate:license-ids -w @sbomlens/core -- --check
       - run: npm run generate:crypto-registry -w @sbomlens/core -- --check
-      # Both product flavors, with the same four gates as the GitLab
-      # build/build-ocm jobs: brand leak (twice), separation (no OCM code in
-      # the SBOM Lens bundle), and the counter-check that a passing gate
-      # means "correctly excluded", never "silently never built". Each gate
-      # exits 1 explicitly, as on GitLab: `! grep` only fails a script as its
-      # last command, so it breaks as soon as two steps are merged into one.
+      # Both products, with the gates of the GitLab build and build-ocm2
+      # jobs: brand leak and separation (no delivery code in the SBOM Lens
+      # bundle), and the counter-check that a passing separation gate means
+      # "correctly excluded", never "silently never built". Each gate exits 1
+      # explicitly, as on GitLab: `! grep` only fails a script as its last
+      # command, so it breaks as soon as two steps are merged into one.
       - run: npm run build
       - run: 'if grep -riq "OCM Lens" apps/web/dist/index.html apps/web/dist/assets; then echo "brand leak: OCM Lens in the SBOM build"; exit 1; fi'
       - run: 'if grep -raEq "TAR_CORRUPT|ARCHIVE_LIMIT_EXCEEDED|artifact-index\.json|componentReferences|DecompressionStream" apps/web/dist/assets; then echo "separation leak: OCM delivery code in the SBOM build"; exit 1; fi'
-      - run: npm run build:ocm
-      - run: 'if grep -riq "SBOM Lens" apps/web/dist-ocm/index.html apps/web/dist-ocm/assets; then echo "brand leak: SBOM Lens in the OCM build"; exit 1; fi'
-      - run: 'grep -raq "artifact-index.json" apps/web/dist-ocm/assets'
-      # OCM Lens 2.x (apps/ocm-lens): the web app and the webview build the
-      # extension ships, with the gates of the GitLab build-ocm2 job.
+      # OCM Lens (apps/ocm-lens): the web app and the webview build the
+      # extension ships.
       - run: npm run build -w @sbomlens/ocm-lens
       - run: npm run build:vscode -w @sbomlens/ocm-lens
       - run: 'grep -raq "artifact-index.json" apps/ocm-lens/dist/assets'
       - run: 'cmp apps/ocm-lens/public/examples/ecme-delivery.ctf.tar packages/core/fixtures/ocm/ecme-delivery.ctf.tar'
+      - run: 'cmp apps/ocm-lens/public/examples/ecme-sbom-delivery.ctf.tar packages/core/fixtures/ocm/ecme-sbom-delivery.ctf.tar'
 
   # Same known-vulnerability gate as the GitLab pipeline (osv-scan job).
   osv-scan:

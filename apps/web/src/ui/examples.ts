@@ -4,8 +4,8 @@ import { useAppStore } from '../app/store';
 import { rootNodes } from '@sbomlens/core';
 
 /**
- * The bundled demo set per flavor (see brand.ts). In the SBOM flavor,
- * acme-identity is deliberately NOT loaded so the unresolved-reference
+ * The bundled demo set (see brand.ts). acme-identity is deliberately NOT
+ * loaded so the unresolved-reference
  * placeholder and its fetch/drop flow are discoverable — its file ships
  * under examples/extra/ and the placeholder's URL points there.
  */

@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { documentQuality } from '../analysis/quality';
-import { parseOcmComponentDescriptor } from '../parse/ocm/cd';
-import { registerOcmParser } from '../parse/parser';
 import { loadFixtureDocument, loadedFromText } from '../test-fixtures';
 import type { LoadedDocument, WorkspaceState } from '../workspace/workspace';
 import { addDocument, emptyWorkspace } from '../workspace/workspace';
@@ -10,9 +8,6 @@ import type { ComplianceProfile, ProfileCheck } from './model';
 import { PROFILE_SCHEMA_V1 } from './model';
 import { profileReportToMarkdown } from './markdown';
 import { NTIA_PROFILE } from './ntia';
-
-// The OCM fixtures below parse only once descriptors are wired in.
-registerOcmParser(parseOcmComponentDescriptor);
 
 function profileOf(...checks: ProfileCheck[]): ComplianceProfile {
   return { schema: PROFILE_SCHEMA_V1, name: 'Test', checks };
@@ -374,30 +369,5 @@ describe('profileReportToMarkdown', () => {
     const report = evaluateProfile(ws, loaded, profileOf({ id: 'c', type: 'document-field', field: 'creators' }));
     expect(report.profileSpecUrl).toBeUndefined();
     expect(profileReportToMarkdown(report, { docName: 't' })).not.toContain('Requirement source');
-  });
-});
-
-describe('OCM essentials profile on a component descriptor', () => {
-  it('gates version coverage and meters digests/access informationally', async () => {
-    const { OCM_ESSENTIALS_PROFILE } = await import('./ocm');
-    const { loadFixtureDocument } = await import('../test-fixtures');
-    const { addDocument, emptyWorkspace } = await import('../workspace/workspace');
-    const loaded = loadFixtureDocument('ocm/cd-v2.yaml');
-    const { workspace } = addDocument(emptyWorkspace, loaded);
-
-    const report = evaluateProfile(workspace, loaded, OCM_ESSENTIALS_PROFILE);
-    expect(report.profileName).toBe('OCM component essentials');
-    expect(report.packagesTotal).toBeGreaterThan(0);
-
-    const version = report.results.find((r) => r.id === 'res-version')!;
-    expect(version.coverage?.threshold).toBe(100);
-    expect(version.pass).toBe(true); // every fixture artifact carries a version
-
-    const digest = report.results.find((r) => r.id === 'res-digest')!;
-    expect(digest.coverage?.threshold).toBeUndefined(); // informational meter
-    expect(digest.coverage!.total).toBe(report.packagesTotal);
-
-    const provider = report.results.find((r) => r.id === 'provider')!;
-    expect(provider.pass).toBe(true);
   });
 });

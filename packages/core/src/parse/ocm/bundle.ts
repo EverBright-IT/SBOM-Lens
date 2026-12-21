@@ -17,6 +17,7 @@ import { bufferSource } from '../../util/bytesource';
 import { asString, isRecord } from '../../util/narrow';
 import type { CollectedCd, CollectedLayer, DeliveryWalkOptions } from './archive';
 import { walkOcmDelivery } from './archive';
+import { accessKind, localBlobReference } from './access';
 import { detect } from '../detect';
 import { sha1Hex } from '../../util/sha1';
 import {
@@ -59,7 +60,8 @@ const EXTERNAL_ACCESS = new Set([
   'https',
 ]);
 
-const LOCAL_ACCESS = new Set(['localblob', 'localfilesystemblob']);
+/** localOciBlob: the legacy spelling OCM v1 wrote, with the blob reference in `digest`. */
+const LOCAL_ACCESS = new Set(['localblob', 'localfilesystemblob', 'localociblob']);
 
 /** Blob statistics are for orientation; past this count the table is noise. */
 const MAX_BLOB_STATS = 500;
@@ -121,6 +123,11 @@ export async function bundleFromDescriptor(fileName: string, text: string): Prom
       ],
     };
   }
+  // The walk refuses a descriptor it could never name; a bare one is refused
+  // the same way, instead of opening as a delivery of nothing.
+  if (!normalizeCd(detection.parsed)) {
+    return { bundle: null, extracted: [], diagnostics: [malformed(fileName)] };
+  }
   const bytes = new TextEncoder().encode(text);
   const cd: CollectedCd = {
     raw: detection.parsed,
@@ -160,6 +167,10 @@ export async function bundleFromDescriptors(
       );
       continue;
     }
+    if (!normalizeCd(detection.parsed)) {
+      diagnostics.push(malformed(file.fileName));
+      continue;
+    }
     const bytes = new TextEncoder().encode(file.text);
     cds.push({
       raw: detection.parsed,
@@ -175,11 +186,18 @@ export async function bundleFromDescriptors(
     });
   }
   if (cds.length === 0) {
-    diagnostics.push(diag('error', 'OCM_NOT_A_DESCRIPTOR', 'None of the files is an OCM component descriptor.'));
+    // Malformed descriptors have said so; otherwise nothing was one.
+    if (!diagnostics.some((d) => d.code === 'OCM_CD_MALFORMED')) {
+      diagnostics.push(diag('error', 'OCM_NOT_A_DESCRIPTOR', 'None of the files is an OCM component descriptor.'));
+    }
     return { bundle: null, extracted: [], diagnostics };
   }
   const size = cds.reduce((sum, cd) => sum + cd.byteSize, 0);
   return { bundle: assembleBundle(name, 'descriptor', false, size, cds), extracted: [], diagnostics };
+}
+
+function malformed(fileName: string): Diagnostic {
+  return diag('error', 'OCM_CD_MALFORMED', `${fileName}: component descriptor has no component name/version.`);
 }
 
 function assembleBundle(
@@ -294,7 +312,25 @@ function buildCv(
         ),
       );
     }
-    const localReference = asString(access.localReference) ?? asString(access.filename);
+    if (blob?.partsMissing) {
+      diagnostics.push(
+        diag(
+          'warning',
+          'OCM_ARTIFACT_SET_INCOMPLETE',
+          `${role === 'source' ? 'Source' : 'Resource'} "${name}": ${blob.partsMissing} blob(s) the stored artifact set names are not in it, so its digest is not confirmed.`,
+        ),
+      );
+    }
+    if (accessKind(access) === 'relativeocireference') {
+      diagnostics.push(
+        diag(
+          'info',
+          'OCM_ACCESS_RELATIVE_OCI_REFERENCE',
+          `${role === 'source' ? 'Source' : 'Resource'} "${name}": access type relativeOciReference names an artifact relative to the OCI repository the component version was stored in. OCM Lens does not resolve it, so it counts as an access type it cannot classify.`,
+        ),
+      );
+    }
+    const localReference = localBlobReference(access);
     const sbom = role === 'resource' && localReference ? cd.sbomByRef.get(localReference) : undefined;
     return {
       role,
@@ -376,11 +412,10 @@ function classifyTransport(
   blobPresent: Set<string>,
 ): OcmTransport {
   // Real CLI output writes versioned access types ("LocalBlob/v1"); the
-  // version suffix never changes the transport class.
-  const type = asString(access.type)
-    ?.toLowerCase()
-    .replace(/\/v\d+[a-z0-9]*$/, '');
-  if (!type) return 'none';
+  // version suffix never changes the transport class. Access type "none"
+  // says on purpose that nothing can be fetched: no transport, nothing missing.
+  const type = accessKind(access);
+  if (!type || type === 'none') return 'none';
   if (LOCAL_ACCESS.has(type)) {
     return localReference !== undefined && blobPresent.has(localReference) ? 'transported' : 'broken';
   }

@@ -129,3 +129,41 @@ describe('a component version with more signatures than are checked', () => {
   });
 });
 
+
+describe('signatures no key can make checkable', () => {
+  /** The PEM-signed corpus root, its signature turned into the given form. */
+  async function verifyForm(signature: Record<string, unknown> | undefined, pastedKey?: string) {
+    const root = JSON.parse(fixture('normalisation/pem-v4alpha3/root.json')) as { signatures: Record<string, unknown>[] };
+    if (signature) root.signatures = [{ ...root.signatures[0], signature }];
+    const { bundle } = await bundleFromDescriptors('delivery', [
+      { fileName: 'root.json', text: JSON.stringify(root) },
+      { fileName: 'child.json', text: fixture('normalisation/pem-v4alpha3/child.json') },
+    ]);
+    useAppStore.setState({
+      delivery: { bundle: bundle!, extracted: [], sbomAnalyses: {}, sbomPackages: {}, vexSources: [], diagnostics: [] },
+      verification: null,
+    });
+    await runVerification(pastedKey);
+    return useAppStore.getState().verification!.entries;
+  }
+
+  const gpg = { algorithm: 'GPG', mediaType: 'application/vnd.ocm.signature.gpg', value: '-----BEGIN PGP SIGNATURE-----\n\nwsE\n-----END PGP SIGNATURE-----' };
+
+  it('names an OpenPGP signature instead of asking for a key', async () => {
+    const [entry] = await verifyForm(gpg);
+    expect(entry).toMatchObject({ verdict: 'unverifiable' });
+    expect(entry!.reason).toContain('OpenPGP');
+  });
+
+  it('names it with a pinned key that does not fit, and with a pasted one', async () => {
+    prefs.set('ocmlens.trustedKeys', JSON.stringify([{ label: 'release', pem: publicKey }]));
+    expect((await verifyForm(gpg))[0]!.reason).toContain('OpenPGP');
+    expect((await verifyForm(gpg, publicKey))[0]!.reason).toContain('OpenPGP');
+  });
+
+  it('verifies a PEM signature with the key and carries its certificate as a note', async () => {
+    expect(await verifyForm(undefined, publicKey)).toMatchObject([
+      { verdict: 'valid', keyLabel: 'pasted key', note: expect.stringContaining('"ACME Test Signer"') },
+    ]);
+  });
+});

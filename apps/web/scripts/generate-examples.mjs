@@ -377,16 +377,6 @@ const acmeVex = {
 };
 write('acme-advisories.openvex.json', JSON.stringify(acmeVex, null, 2) + '\n');
 
-// --- OCM-flavor demo: the deterministic CTF fixture doubles as the example --
-// Bytes are owned by packages/core (generate-ocm-fixtures.mjs) — this script
-// only copies them, so both stay in lockstep and byte-identical.
-const ctf = readFileSync(
-  new URL('../../../packages/core/fixtures/ocm/delivery.ctf.tar', import.meta.url),
-);
-mkdirSync(new URL('ocm/', outDir), { recursive: true });
-writeFileSync(new URL('ocm/acme-delivery.ctf.tar', outDir), ctf);
-console.log(`ocm/acme-delivery.ctf.tar  (${ctf.length} bytes, copied from core fixtures)`);
-
 // --- CBOM and origin demos: core fixtures double as examples -----------------
 // A source scanner's CycloneDX 1.6 output (classes read from OID and name,
 // occurrences in the code), a 1.7 inventory with a certificate, a key and

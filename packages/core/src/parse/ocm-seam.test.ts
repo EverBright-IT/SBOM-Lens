@@ -4,12 +4,10 @@ import { detect } from './detect';
 import { parseDocument } from './parser';
 
 /**
- * The SPDX-only side of the OCM seam. This file deliberately imports nothing
- * from `../ocm` — no registration happens, exactly like a SBOM Lens build.
- * Vitest isolates module state per file, so registrations elsewhere cannot
- * leak in and make these pass by accident.
+ * What SBOM Lens does with an OCM component descriptor: it recognizes one
+ * and says what the file is. Descriptors are OCM Lens' (apps/ocm-lens).
  */
-describe('component descriptors without a registered OCM parser', () => {
+describe('component descriptors in parseDocument', () => {
   const name = 'ocm/cd-v2.yaml';
   const text = loadFixture(name);
 

@@ -15,11 +15,11 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
-        "dev:ocm",
+        "dev",
         "-w",
-        "@sbomlens/web"
+        "@sbomlens/ocm-lens"
       ],
-      "port": 5174
+      "port": 5177
     }
   ]
 }

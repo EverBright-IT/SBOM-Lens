@@ -1,8 +1,7 @@
 import type { SbomDocument, SbomElement } from '@sbomlens/core';
 import { SPDX23_DOCS, SPDX3_DOCS, cdxDocsFor } from '@sbomlens/core';
-import { parseOcmComponentDescriptor, registerOcmParser } from '@sbomlens/core/ocm';
 import { loadFixtureDocument, loadedFromText } from '@sbomlens/core/test-fixtures';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { docsFor, elementIdLabel } from './specDocs';
 
 /**
@@ -50,27 +49,6 @@ describe('docsFor', () => {
     expect(docsFor(fixture('spdx3/webstack.spdx3.json'))).toBe(SPDX3_DOCS);
   });
 
-  describe('in a build with deliveries', () => {
-    afterEach(() => {
-      vi.doUnmock('../../app/brand');
-      vi.resetModules();
-    });
-
-    it('gives an OCM descriptor the OCM set and a BOM the CycloneDX one', async () => {
-      registerOcmParser(parseOcmComponentDescriptor);
-      const descriptor = fixture('ocm/cd-v2.yaml');
-      expect(descriptor.spec.model).toBe('ocm');
-
-      vi.resetModules();
-      vi.doMock('../../app/brand', () => ({ HAS_DELIVERIES: true }));
-      const flavored = await import('./specDocs');
-      const { OCM_DOCS } = await import('@sbomlens/core/ocm');
-      expect(flavored.docsFor(descriptor)).toBe(OCM_DOCS);
-      expect(urlsOf(flavored.docsFor(fixture('cdx/origin.cdx.json')))).toEqual(
-        urlsOf(cdxDocsFor('CycloneDX-1.6')),
-      );
-    });
-  });
 });
 
 describe('elementIdLabel', () => {

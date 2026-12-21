@@ -192,7 +192,6 @@ export type { LicenseIdKind, LicenseIdRow, LicenseInventory } from './analysis/l
 export { kindOf as licenseIdKind, licenseInventory, licenseInventoryToCsv, licenseInventoryToMarkdown } from './analysis/licenses';
 export type {
   CountedValue,
-  FormatWithoutCountryField,
   SupplierList,
   SupplierListJsonMeta,
   SupplierListOptions,

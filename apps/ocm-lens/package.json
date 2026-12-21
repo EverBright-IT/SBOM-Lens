@@ -1,6 +1,6 @@
 {
   "name": "@sbomlens/ocm-lens",
-  "version": "2.4.3",
+  "version": "2.5.0",
   "description": "OCM Lens 2.x, to understand an OCM delivery: component versions, artifacts, completeness, signatures.",
   "license": "Apache-2.0",
   "private": true,

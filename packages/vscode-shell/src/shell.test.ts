@@ -30,7 +30,7 @@ const fake = vi.hoisted(() => {
   const makePanel = (title: string) => {
     const listeners = new Set<Listener>();
     const onDispose: (() => void)[] = [];
-    const posted: { type: string; files?: { fileName: string }[] }[] = [];
+    const posted: { type: string; files?: { fileName: string }[]; prefs?: Record<string, string>; complete?: true }[] = [];
     return {
       title,
       reveal() {},
@@ -74,6 +74,9 @@ const fake = vi.hoisted(() => {
     saveDialogs: [] as { defaultUri: Uri }[],
     /** When set, reading the page the webview shows fails once. */
     failPageRead: false,
+    /** Files a custom editor can open, by path. */
+    files: new Map<string, Uint8Array>(),
+    editorProvider: undefined as { resolveCustomEditor(document: unknown, panel: unknown): Promise<void> } | undefined,
   };
 
   const vscode = {
@@ -93,7 +96,10 @@ const fake = vi.hoisted(() => {
         state.saveDialogs.push(options);
         return Promise.resolve(undefined);
       },
-      registerCustomEditorProvider: () => ({ dispose() {} }),
+      registerCustomEditorProvider(_viewType: string, provider: NonNullable<typeof state.editorProvider>) {
+        state.editorProvider = provider;
+        return { dispose() {} };
+      },
       tabGroups: { activeTabGroup: { activeTab: undefined } },
       activeTextEditor: undefined,
     },
@@ -108,9 +114,10 @@ const fake = vi.hoisted(() => {
             state.failPageRead = false;
             return Promise.reject(new Error('page unreadable'));
           }
-          return uri.path.endsWith('/index.html')
-            ? Promise.resolve(new TextEncoder().encode('<html><head></head><body></body></html>'))
-            : Promise.reject(new Error('no such file'));
+          if (uri.path.endsWith('/index.html'))
+            return Promise.resolve(new TextEncoder().encode('<html><head></head><body></body></html>'));
+          const bytes = state.files.get(uri.path);
+          return bytes ? Promise.resolve(bytes) : Promise.reject(new Error('no such file'));
         },
         writeFile: () => Promise.resolve(),
       },
@@ -122,7 +129,7 @@ const fake = vi.hoisted(() => {
     },
     env: { openExternal: () => Promise.resolve(true) },
   };
-  return { vscode, state, Uri };
+  return { vscode, state, Uri, makePanel };
 });
 
 vi.mock('vscode', () => fake.vscode);
@@ -161,6 +168,7 @@ beforeEach(() => {
   fake.state.stat = () => Promise.reject(new Error('no such file'));
   fake.state.saveDialogs.length = 0;
   fake.state.failPageRead = false;
+  fake.state.files.clear();
 });
 
 describe('the shared panel, reused', () => {
@@ -281,3 +289,79 @@ describe('the save dialog', () => {
   });
 });
 
+
+describe('stored preferences', () => {
+  /** A context whose state outlives the pages, as the editor's does. */
+  function contextWithState(stored: Map<string, string>) {
+    const context = extensionContext();
+    return {
+      ...context,
+      globalState: {
+        keys: () => [...stored.keys()],
+        get: (key: string) => stored.get(key),
+        update: (key: string, value: string) => {
+          stored.set(key, value);
+          return Promise.resolve();
+        },
+      },
+    } as unknown as vscodeTypes.ExtensionContext;
+  }
+  const prefsSent = (panel: (typeof fake.state.panels)[number]) =>
+    panel.posted.filter((m) => m.type === 'prefs').map((m) => m.prefs);
+
+  async function openEditor(path: string) {
+    fake.state.files.set(path, new Uint8Array([1]));
+    fake.state.stat = () => Promise.resolve({ size: 1 });
+    const panel = fake.makePanel(path);
+    await fake.state.editorProvider!.resolveCustomEditor({ uri: fake.Uri.file(path) }, panel);
+    return panel;
+  }
+
+  it('reach a page that loads again as they are now, before its files', async () => {
+    // VS Code drops a hidden page and loads it again from the same HTML, with
+    // the preferences of the first open written into it.
+    const stored = new Map([['lens.list', 'old'], ['other.secret', 'x']]);
+    const api = activateLens(contextWithState(stored), config);
+    await api.openFiles([file('a.spdx.json')], 'Lens: a');
+    const panel = fake.state.panels[0]!;
+    panel.receive({ type: 'ready' });
+    await settle();
+    panel.receive({ type: 'persistPref', key: 'lens.list', value: 'cleared' });
+    await settle();
+
+    panel.posted.length = 0;
+    panel.receive({ type: 'ready' });
+    await settle();
+    expect(prefsSent(panel)).toEqual([{ 'lens.list': 'cleared' }]);
+    expect(panel.posted.map((m) => m.type)).toEqual(['prefs', 'ingestFiles']);
+    expect(panel.posted[0]!.complete).toBe(true);
+  });
+
+  it('reach every other open page when one changes them', async () => {
+    const stored = new Map([['lens.list', 'old']]);
+    const api = activateLens(contextWithState(stored), config);
+    await api.openFiles([file('a.spdx.json')], 'Lens: a');
+    const shared = fake.state.panels[0]!;
+    const editor = await openEditor('/workspace/b.spdx.json');
+    const closed = await openEditor('/workspace/c.spdx.json');
+    closed.close();
+
+    shared.receive({ type: 'persistPref', key: 'lens.list', value: 'cleared' });
+    await settle();
+    expect(stored.get('lens.list')).toBe('cleared');
+    expect(prefsSent(editor)).toEqual([{ 'lens.list': 'cleared' }]);
+    expect(editor.posted.some((m) => m.complete)).toBe(false);
+    expect(prefsSent(shared)).toEqual([]);
+    expect(prefsSent(closed)).toEqual([]);
+  });
+
+  it('stay inside their own namespace', async () => {
+    const stored = new Map<string, string>();
+    const api = activateLens(contextWithState(stored), config);
+    await api.openFiles([file('a.spdx.json')], 'Lens: a');
+    const editor = await openEditor('/workspace/b.spdx.json');
+    fake.state.panels[0]!.receive({ type: 'persistPref', key: 'other.key', value: 'x' });
+    await settle();
+    expect(prefsSent(editor)).toEqual([]);
+  });
+});

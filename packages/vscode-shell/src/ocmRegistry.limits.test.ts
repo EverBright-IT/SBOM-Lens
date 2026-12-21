@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { readOcmDelivery } from '@sbomlens/core/ocm';
+import { readOcmBundle } from '@sbomlens/core/ocm';
 import { nodeFetchBytes } from './bridge';
 import { createOcmRegistryClient } from './ocmRegistry';
 import { readBounded } from './redirects';
@@ -142,8 +142,8 @@ describe('registry answers larger than allowed', () => {
     expect(lying.state.pulled).toBeLessThan(1024 * 1024);
     if (!result.ok) throw new Error('unreachable');
     expect(result.ctf.byteLength).toBeLessThan(64 * 1024);
-    const delivery = await readOcmDelivery('app.ctf', result.ctf);
-    expect(delivery.documents.map((d) => d.document.name)).toEqual(['acme.org/app']);
+    const delivery = await readOcmBundle('app.ctf', result.ctf);
+    expect(delivery.bundle!.componentVersions.map((cv) => cv.name)).toEqual(['acme.org/app']);
   });
 
   it('refuses a descriptor layer that runs past its limit', async () => {

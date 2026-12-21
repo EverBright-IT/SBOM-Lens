@@ -1,4 +1,4 @@
-import type { ComplianceProfile, SpecInfo } from '@sbomlens/core';
+import type { ComplianceProfile } from '@sbomlens/core';
 import {
   AUTOMOTIVE_SBOM_PROFILE,
   G7_AI_SBOM_PROFILE,
@@ -14,8 +14,7 @@ import {
   NTIA_PROFILE,
   validateProfile,
 } from '@sbomlens/core';
-import { OCM_ESSENTIALS_PROFILE } from '@sbomlens/core/ocm';
-import { HAS_DELIVERIES, pref } from './brand';
+import { pref } from './brand';
 import { host } from '../host/adapter';
 import { useAppStore } from './store';
 
@@ -178,21 +177,18 @@ function persistActive(id: string | null): void {
   host().persistPref(ACTIVE_KEY, id ?? 'builtin:ntia');
 }
 
-/** The builtin default depends on the document model — NTIA framing makes no sense on a component descriptor. */
-function builtinProfile(model: SpecInfo['model']): ComplianceProfile {
-  return HAS_DELIVERIES && model === 'ocm' ? OCM_ESSENTIALS_PROFILE : NTIA_PROFILE;
-}
+/** The builtin default: NTIA minimum elements. */
+const BUILTIN_PROFILE: ComplianceProfile = NTIA_PROFILE;
 
-export function builtinProfileName(model: SpecInfo['model']): string {
-  return builtinProfile(model).name;
+export function builtinProfileName(): string {
+  return BUILTIN_PROFILE.name;
 }
 
 /**
- * Extra selectable builtins beyond the model default. Keyed by a stable
+ * Extra selectable builtins beyond the default. Keyed by a stable
  * `builtin:` id — never persisted as profile data, never removable.
  */
-export function extraBuiltinProfiles(model: SpecInfo['model']): { id: string; profile: ComplianceProfile }[] {
-  if (HAS_DELIVERIES && model === 'ocm') return [];
+export function extraBuiltinProfiles(): { id: string; profile: ComplianceProfile }[] {
   return [
     { id: 'builtin:cisa-2026', profile: CISA_2026_PROFILE },
     { id: 'builtin:bsi-tr-03183', profile: BSI_TR_03183_PROFILE },
@@ -207,15 +203,15 @@ export function extraBuiltinProfiles(model: SpecInfo['model']): { id: string; pr
   ];
 }
 
-/** Resolves the active profile, falling back to the model's builtin. */
-export function useActiveProfile(model: SpecInfo['model']): ComplianceProfile {
+/** Resolves the active profile, falling back to the builtin default. */
+export function useActiveProfile(): ComplianceProfile {
   const activeId = useAppStore((s) => s.activeProfileId);
   const profiles = useAppStore((s) => s.profiles);
-  if (activeId === null) return builtinProfile(model);
+  if (activeId === null) return BUILTIN_PROFILE;
   if (activeId.startsWith('builtin:')) {
-    return extraBuiltinProfiles(model).find((b) => b.id === activeId)?.profile ?? builtinProfile(model);
+    return extraBuiltinProfiles().find((b) => b.id === activeId)?.profile ?? BUILTIN_PROFILE;
   }
-  return profiles.find((p) => p.id === activeId)?.profile ?? builtinProfile(model);
+  return profiles.find((p) => p.id === activeId)?.profile ?? BUILTIN_PROFILE;
 }
 
 /** Import candidate size gate shared by every path. */

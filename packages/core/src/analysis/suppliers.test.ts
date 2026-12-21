@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SbomElement } from '../model/document';
 import { emptyFacets, searchWorkspace } from '../graph/search';
-import { parseOcmComponentDescriptor } from '../parse/ocm/cd';
-import { registerOcmParser } from '../parse/parser';
 import { loadFixture, loadedFromText } from '../test-fixtures';
 import { addDocuments, emptyWorkspace } from '../workspace/workspace';
 import type { LoadedDocument } from '../workspace/workspace';
@@ -23,9 +21,6 @@ import {
  * only; nothing is merged that the documents spell differently, nothing is
  * derived, and SPDX states no country.
  */
-
-// The OCM fixture below parses only once descriptors are wired in.
-registerOcmParser(parseOcmComponentDescriptor);
 
 const workspace = (...loaded: LoadedDocument[]) => addDocuments(emptyWorkspace, loaded).workspace;
 const origin = () => loadedFromText('origin.cdx.json', loadFixture('cdx/origin.cdx.json'));
@@ -97,7 +92,6 @@ describe('supplierList', () => {
       withCountry: 4,
       documents: 1,
       documentsWithoutCountryField: 0,
-      formatsWithoutCountryField: [],
     });
     const row = (name: string) => list.rows.find((r) => r.name === name)!;
     expect(row('ACME Corp')).toMatchObject({
@@ -149,21 +143,8 @@ describe('supplierList', () => {
       noAssertion: 1,
       documents: 2,
       documentsWithoutCountryField: 1,
-      formatsWithoutCountryField: ['spdx'],
     });
     expect(list.rows.at(-1)).toMatchObject({ name: NO_SUPPLIER, packages: 3 });
-  });
-
-  it('names the format without a country field: SPDX, an OCM component descriptor, or both', () => {
-    const ocm = () => loadedFromText('cd-v2.yaml', loadFixture('ocm/cd-v2.yaml'));
-    expect(ocm().document.spec.model).toBe('ocm');
-    expect(supplierList(workspace(ocm()))).toMatchObject({
-      documents: 1,
-      documentsWithoutCountryField: 1,
-      formatsWithoutCountryField: ['ocm'],
-    });
-    const mixed = supplierList(workspace(ocm(), spdx('cascade', [{ name: 'zlib', supplier: 'Organization: ECME' }]), origin()));
-    expect(mixed).toMatchObject({ documents: 3, documentsWithoutCountryField: 2, formatsWithoutCountryField: ['spdx', 'ocm'] });
   });
 
   it('leaves files out and counts a package once per document it appears in', () => {

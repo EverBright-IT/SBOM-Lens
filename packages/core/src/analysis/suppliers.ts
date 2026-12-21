@@ -80,14 +80,9 @@ export interface SupplierList {
   withCountry: number;
   /** Documents considered. */
   documents: number;
-  /** Of them, documents whose format has no field for a country (SPDX 2 and 3, OCM). */
+  /** Of them, documents whose format has no field for a country: SPDX 2 and 3. */
   documentsWithoutCountryField: number;
-  /** The formats of those documents, each once, `spdx` before `ocm`. */
-  formatsWithoutCountryField: FormatWithoutCountryField[];
 }
-
-/** A document format that has no field for a country: SPDX 2 and 3, or an OCM component descriptor. */
-export type FormatWithoutCountryField = 'spdx' | 'ocm';
 
 export interface SupplierListOptions {
   role?: SupplierRole;
@@ -181,7 +176,6 @@ export function supplierList(ws: WorkspaceState, options: SupplierListOptions = 
   let withCountry = 0;
   let documents = 0;
   let documentsWithoutCountryField = 0;
-  const formatsWithout = new Set<FormatWithoutCountryField>();
 
   const rowFor = (name: string): RowBuilder => {
     let row = rows.get(name);
@@ -208,10 +202,7 @@ export function supplierList(ws: WorkspaceState, options: SupplierListOptions = 
     if (!loaded) continue;
     const doc = loaded.document;
     documents++;
-    if (doc.spec.model !== 'cyclonedx') {
-      documentsWithoutCountryField++;
-      formatsWithout.add(doc.spec.model === 'ocm' ? 'ocm' : 'spdx');
-    }
+    if (doc.spec.model !== 'cyclonedx') documentsWithoutCountryField++;
     const described = new Set(doc.describes);
     const dialect = { spdx3: doc.spec.model === 'spdx-3' };
     for (const element of doc.elements) {
@@ -264,7 +255,6 @@ export function supplierList(ws: WorkspaceState, options: SupplierListOptions = 
     if ((a.name === NO_SUPPLIER) !== (b.name === NO_SUPPLIER)) return a.name === NO_SUPPLIER ? 1 : -1;
     return b.packages - a.packages || compareText(a.name, b.name);
   });
-  const formatsWithoutCountryField = (['spdx', 'ocm'] as const).filter((format) => formatsWithout.has(format));
   return {
     role,
     rows: built,
@@ -274,7 +264,6 @@ export function supplierList(ws: WorkspaceState, options: SupplierListOptions = 
     withCountry,
     documents,
     documentsWithoutCountryField,
-    formatsWithoutCountryField,
   };
 }
 

@@ -50,6 +50,10 @@ describe('image references', () => {
       digest: 'sha256:' + 'a'.repeat(64),
     });
     expect(parseImageReference('team/app')).toEqual({ repository: 'team/app' });
+    // A registry port is part of the host, never a tag.
+    expect(parseImageReference('registry.example.org:5000/acme/gateway')).toEqual({
+      repository: 'registry.example.org:5000/acme/gateway',
+    });
     expect(parseImageReference('docker.io/library/nginx:1.27')).toEqual({ repository: 'nginx', tag: '1.27' });
   });
 

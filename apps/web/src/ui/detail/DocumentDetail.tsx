@@ -16,7 +16,6 @@ import {
   reachableDocs,
   refKey,
 } from '@sbomlens/core';
-import { HAS_DELIVERIES } from '../../app/brand';
 import {
   builtinProfileName,
   extraBuiltinProfiles,
@@ -30,7 +29,6 @@ import { CheckIcon, CloseIcon } from '../icons';
 import { revealElement, selectTarget } from '../navigate';
 import { formatBytes, formatCount } from '../nodeInfo';
 import { Chip, FieldRow, Section } from './FieldRow';
-import { OcmDocumentSections } from './OcmSections';
 import { PropertiesSection } from './PropertiesSection';
 import { VexDocumentsSection } from './VexSection';
 import { AcceptanceReportSection } from './AcceptanceSection';
@@ -111,7 +109,6 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
         )}
       </Section>
 
-      {HAS_DELIVERIES && <OcmDocumentSections doc={doc} />}
 
       {doc.externalDocumentRefs.length > 0 && (
         <Section
@@ -190,7 +187,7 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
   const actions = useAppStore((s) => s.actions);
   const profiles = useAppStore((s) => s.profiles);
   const activeProfileId = useAppStore((s) => s.activeProfileId);
-  const profile = useActiveProfile(loaded.document.spec.model);
+  const profile = useActiveProfile();
   const report = useMemo(() => evaluateProfile(ws, loaded, profile), [ws, loaded, profile]);
   const issues = useMemo(() => documentIssues(ws, loaded), [ws, loaded]);
   if (report.packagesTotal === 0) return null;
@@ -229,9 +226,9 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
     );
   };
 
-  const extraBuiltins = extraBuiltinProfiles(loaded.document.spec.model);
-  // The active id may not resolve for THIS document's model (a BSI builtin
-  // on an OCM descriptor, a catalog profile not yet loaded) — the report
+  const extraBuiltins = extraBuiltinProfiles();
+  // The active id may not resolve for THIS document (a catalog profile not
+  // yet loaded) — the report
   // falls back to the model builtin, so the select must show that too
   // instead of rendering blank.
   const selectableIds = new Set([...extraBuiltins.map((b) => b.id), ...profiles.map((p) => p.id)]);
@@ -245,7 +242,7 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
           onChange={(e) => setActiveProfile(e.target.value === 'builtin' ? null : e.target.value)}
           className="max-w-44 rounded border border-slate-200 bg-transparent px-1 py-0.5 text-[11px] text-slate-600 outline-none focus:border-accent-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
         >
-          <option value="builtin">{builtinProfileName(loaded.document.spec.model)}</option>
+          <option value="builtin">{builtinProfileName()}</option>
           {extraBuiltins.map((b) => (
             <option key={b.id} value={b.id}>
               {b.profile.name}
@@ -452,12 +449,12 @@ function Meter({ result }: { result: ProfileCheckResult }) {
 
 /**
  * What the document carries where vulnerability information would go
- * (TR-03183-2 3.1 asks an SBOM to carry none). SPDX 2 documents and OCM
- * descriptors have no such place, so the row stays away there.
+ * (TR-03183-2 3.1 asks an SBOM to carry none). SPDX 2 documents have no
+ * such place, so the row stays away there.
  */
 function vulnerabilityDataLabel(doc: SbomDocument): string | undefined {
   const data = doc.vulnerabilityData;
-  if (!data || doc.spec.model === 'spdx-2' || doc.spec.model === 'ocm') return undefined;
+  if (!data || doc.spec.model === 'spdx-2') return undefined;
   switch (data.state) {
     case 'none':
       return 'none';
