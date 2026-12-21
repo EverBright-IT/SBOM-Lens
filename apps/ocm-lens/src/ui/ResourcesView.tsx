@@ -220,6 +220,23 @@ export function ResourcesView() {
   );
 }
 
+/**
+ * The chips under a resource's or source's name in its detail. The version
+ * reads as the component descriptor writes it, as everywhere else in OCM
+ * Lens: Gardener writes `v0.39.2`, and a `v` of the chip's own made that
+ * `vv0.39.2`.
+ */
+export function ArtifactChips({ artifact }: { artifact: OcmArtifact }) {
+  return (
+    <div className="mb-3 flex flex-wrap gap-1">
+      <TransportChip transport={artifact.transport} />
+      {artifact.type && <Chip>{artifact.type}</Chip>}
+      {artifact.relation && <Chip>{artifact.relation}</Chip>}
+      {artifact.version && <Chip>{artifact.version}</Chip>}
+    </div>
+  );
+}
+
 function ArtifactDetail({ row }: { row: Row }) {
   const delivery = useAppStore((s) => s.delivery);
   const sourceRef = useAppStore((s) => s.sourceRef);
@@ -284,12 +301,7 @@ function ArtifactDetail({ row }: { row: Row }) {
         </button>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-1">
-        <TransportChip transport={artifact.transport} />
-        {artifact.type && <Chip>{artifact.type}</Chip>}
-        {artifact.relation && <Chip>{artifact.relation}</Chip>}
-        {artifact.version && <Chip>v{artifact.version}</Chip>}
-      </div>
+      <ArtifactChips artifact={artifact} />
 
       <Section title="Access">
         <KV label="Type" mono>

@@ -3,6 +3,15 @@
 OCM Lens 2.x versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- **The version chip in the Resources detail reads as the component
+  descriptor writes the version.** The chip put a `v` of its own in front:
+  the etcd-druid image of gardener/etcd-druid v0.39.2 read `vv0.39.2`, and
+  its alpine image read `v3.23.4` next to the tag `alpine:3.23.4`. The chip
+  now shows `v0.39.2` and `3.23.4`, as the rest of OCM Lens shows versions.
+
 ## [2.5.0] - 2026-12-21
 
 ### Changed
