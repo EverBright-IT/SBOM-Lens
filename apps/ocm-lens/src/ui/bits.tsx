@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 /** Small shared UI vocabulary — chips, sections, key/value rows. */
 
@@ -54,13 +54,39 @@ export function Section({
   );
 }
 
+/**
+ * A key/value row. The key can come from the delivery (a label name, an
+ * extraIdentity key, a repository context type) and be wider than its
+ * column, such as `cloud.gardener.cnudie/responsibles` on every Gardener
+ * component: it wraps inside the column, at its separators first, and
+ * never runs over the value.
+ */
 export function KV({ label, mono, children }: { label: string; mono?: boolean; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[10rem_1fr] items-baseline gap-x-3 py-0.5 text-sm">
-      <div className="text-xs text-slate-400 dark:text-slate-500">{label}</div>
+      <div className="min-w-0 text-xs text-slate-400 [overflow-wrap:anywhere] dark:text-slate-500">
+        {breakAfterSeparators(label)}
+      </div>
       <div className={clsx('min-w-0 break-words', mono && 'font-mono text-xs')}>{children}</div>
     </div>
   );
+}
+
+/**
+ * The text with a line-break opportunity (`<wbr>`) after each `/` and `.`.
+ * Chromium does not break `cloud.gardener.cnudie/responsibles` after its
+ * slash by itself; `overflow-wrap: anywhere` alone would cut the name
+ * mid-word. A `<wbr>` adds no character, so copying the text is unchanged.
+ */
+function breakAfterSeparators(text: string): ReactNode {
+  const parts = text.split(/(?<=[./])/);
+  if (parts.length === 1) return text;
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
 }
 
 export function formatBytes(n: number): string {

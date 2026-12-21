@@ -20,6 +20,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the root opens with its references attached. SPDX, CycloneDX, OpenVEX
   and CSAF documents are recognized as before. The current ocm CLI writes
   descriptors as JSON, which were not affected.
+- **A long label name no longer runs over its value in the detail of a
+  component version.** The key of a detail row did not wrap, so a name
+  without a space that is wider than its column covered the start of the
+  value next to it. Every Gardener component carries one:
+  `cloud.gardener.cnudie/responsibles` covered the start of
+  `[{"teamname":"gardener/etcd-druid-maintainers","type":"githubTeam"}]` on
+  gardener/etcd-druid v0.39.2. A key now wraps inside its column, after a
+  `/` or a `.` where it can, so this one reads `cloud.gardener.cnudie/`
+  over `responsibles`. The same holds for extraIdentity keys in the
+  Resources detail and for repository context types. Short keys such as
+  Identity or Provider look as before.
 - **Inherited from the shared core.** In a CycloneDX SBOM of a delivery, a
   component that states an OmniBOR id (`omniborId`) or a SWHID (`swhid`),
   both 1.6 and later, now counts on the "purl or other ID" line of the SBOM

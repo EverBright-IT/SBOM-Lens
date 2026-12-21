@@ -178,7 +178,7 @@ function TreeNode({
   );
 }
 
-function LabelRows({ labels }: { labels: OcmLabel[] }) {
+export function LabelRows({ labels }: { labels: OcmLabel[] }) {
   return (
     <>
       {labels.map((label) => (
