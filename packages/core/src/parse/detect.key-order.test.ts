@@ -1,13 +1,103 @@
 import { describe, expect, it } from 'vitest';
 import { sniffCsaf } from '../analysis/csaf';
 import { sniffVex } from '../analysis/vex';
+import { sbomDeliveryCtf } from '../ocm/test-sbom-delivery';
 import { fakeSha1, loadFixture } from '../test-fixtures';
 import { detect } from './detect';
+import { readOcmBundle } from './ocm/bundle';
 import { cd, sortedCd } from './ocm/test-ctf';
 import { parseDocument } from './parser';
 
 /** The window detect() reads for format markers; every text here outgrows it. */
 const HEAD = 64 * 1024;
+
+/**
+ * An SPDX 2.3 document as spdx/tools-golang writes YAML: keys in alphabetical
+ * order, so the document's `SPDXID:` opens the text and `spdxVersion:` closes
+ * it. `packages` packages, each with a purl and a DESCRIBES relationship.
+ */
+function sortedSpdxYaml(packages: number): string {
+  const lines = [
+    'SPDXID: SPDXRef-DOCUMENT',
+    'creationInfo:',
+    "  created: '2026-12-20T00:00:00Z'",
+    '  creators:',
+    "  - 'Tool: sbomlens-fixtures'",
+    'dataLicense: CC0-1.0',
+    'documentNamespace: https://example.org/spdxdocs/sorted',
+    'name: sorted',
+    packages === 0 ? 'packages: []' : 'packages:',
+  ];
+  for (let i = 0; i < packages; i++) {
+    lines.push(
+      `- SPDXID: SPDXRef-Package-${i}`,
+      '  downloadLocation: NOASSERTION',
+      '  externalRefs:',
+      '  - referenceCategory: PACKAGE-MANAGER',
+      `    referenceLocator: pkg:npm/component-${i}@1.0.${i}`,
+      '    referenceType: purl',
+      `  name: component-${i}`,
+      `  versionInfo: 1.0.${i}`,
+    );
+  }
+  lines.push(packages === 0 ? 'relationships: []' : 'relationships:');
+  for (let i = 0; i < packages; i++) {
+    lines.push(
+      `- relatedSpdxElement: SPDXRef-Package-${i}`,
+      '  relationshipType: DESCRIBES',
+      '  spdxElementId: SPDXRef-DOCUMENT',
+    );
+  }
+  lines.push('spdxVersion: SPDX-2.3');
+  return `${lines.join('\n')}\n`;
+}
+
+describe('detect: an SPDX 2 YAML document larger than the head window', () => {
+  it('recognizes one with sorted keys, SPDXID first and spdxVersion last', () => {
+    const text = sortedSpdxYaml(300);
+    expect(text.startsWith('SPDXID: SPDXRef-DOCUMENT\n')).toBe(true);
+    expect(text.indexOf('\nspdxVersion:')).toBeGreaterThan(HEAD);
+    expect(detect(text)).toMatchObject({ format: 'spdx2-json', serialization: 'yaml' });
+    expect(detect(text.replace(/\n/g, '\r\n'))).toMatchObject({ format: 'spdx2-json' });
+  });
+
+  it('is read by SBOM Lens with every package', () => {
+    const text = sortedSpdxYaml(300);
+    const input = {
+      fileName: 'sorted.spdx.yaml',
+      text,
+      sha1: fakeSha1('sorted-spdx'),
+      byteSize: text.length,
+    };
+    const { document, diagnostics } = parseDocument(input);
+    expect(diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    expect(document!.name).toBe('sorted');
+    expect(document!.elements).toHaveLength(300);
+    expect(document!.describes).toHaveLength(300);
+  });
+
+  it('is read as an SBOM when an OCM delivery carries it', async () => {
+    const ctf = sbomDeliveryCtf([
+      {
+        name: 'acme.org/app',
+        version: '1.0.0',
+        resources: [
+          {
+            kind: 'sbom',
+            name: 'app-sbom',
+            content: sortedSpdxYaml(300),
+            mediaType: 'application/spdx+yaml',
+          },
+        ],
+      },
+    ]);
+    const { bundle, extracted, diagnostics } = await readOcmBundle('delivery.ctf.tar', ctf);
+    expect(diagnostics.map((d) => d.code)).not.toContain('OCM_SBOM_FORMAT_UNSUPPORTED');
+    const sbom = bundle!.componentVersions[0]!.resources[0]!.sbom!;
+    expect(sbom.format).toBe('spdx');
+    expect(extracted[sbom.extractedIndex]!.fileName).toMatch(/\.spdx\.yaml$/);
+  });
+});
 
 describe('detect: a v2 YAML descriptor larger than the head window', () => {
   it('recognizes and parses one with sorted keys, component first and meta last', () => {
@@ -189,12 +279,20 @@ describe('detect: large documents of other formats stay what they are', () => {
     expect(detect(text)).toMatchObject({ format: 'unsupported', code: 'UNRECOGNIZED_FORMAT' });
   });
 
-  it('leaves a long text alone whose descriptor-like lines start past the head', () => {
-    // A manual with a descriptor example far down: only a top-level key in
-    // the head makes detect() search the rest.
+  it('does not parse a large YAML whose top-level SPDXID has no spdxVersion', () => {
+    const text = sortedSpdxYaml(300).replace('spdxVersion: SPDX-2.3\n', '');
+    expect(text.length).toBeGreaterThan(HEAD);
+    expect(detect(text)).toMatchObject({ format: 'unsupported', code: 'UNRECOGNIZED_FORMAT' });
+  });
+
+  it('leaves a long text alone whose document-like lines start past the head', () => {
+    // A manual with a descriptor and an SBOM example far down: only a
+    // top-level key in the head makes detect() search the rest.
     const prose = 'The delivery is described below, field by field.\n'.repeat(1500);
-    const text = `# Delivery manual\n\n${prose}\n\`\`\`yaml\n${sortedCd('acme.org/root', '1.0.0', [])}\`\`\`\n`;
+    const examples = `${sortedCd('acme.org/root', '1.0.0', [])}\`\`\`\n\n\`\`\`yaml\n${sortedSpdxYaml(2)}`;
+    const text = `# Delivery manual\n\n${prose}\n\`\`\`yaml\n${examples}\`\`\`\n`;
     expect(text.indexOf('component:')).toBeGreaterThan(HEAD);
+    expect(text.indexOf('SPDXID:')).toBeGreaterThan(HEAD);
     expect(detect(text)).toMatchObject({ format: 'unsupported', code: 'UNRECOGNIZED_FORMAT' });
   });
 });

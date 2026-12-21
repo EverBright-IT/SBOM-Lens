@@ -25,6 +25,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   both 1.6 and later, now counts on the "purl or other ID" line of the SBOM
   fact sheet and in the unique identifier checks of its NTIA and BSI lines.
   The reader skipped both fields.
+- **Inherited from the shared core.** An SPDX YAML SBOM larger than 64 KiB
+  in a delivery is read whatever the order of its keys. One written with
+  sorted keys, as spdx/tools-golang writes YAML, has `spdxVersion:` last
+  and was skipped as neither SPDX nor CycloneDX
+  (`OCM_SBOM_FORMAT_UNSUPPORTED`).
 
 ## [2.4.3] - pre-release
 

@@ -76,7 +76,7 @@ export function detect(text: string): Detection {
     return { format: 'spdx2-tag-value' };
   }
 
-  if (/(^|\n)[ \t]*(['"]?)spdxVersion\2[ \t]*:/.test(head) || looksLikeYamlCd(head, text)) {
+  if (looksLikeYamlSpdx(head, text) || looksLikeYamlCd(head, text)) {
     if (!yamlParser) {
       return unsupported('YAML_SUPPORT_UNAVAILABLE', 'YAML support is not loaded in this context.');
     }
@@ -93,6 +93,27 @@ export function detect(text: string): Detection {
     'UNRECOGNIZED_FORMAT',
     'Unrecognized file format: expected SPDX as tag-value (*.spdx), JSON, or YAML, or CycloneDX as JSON or XML.',
   );
+}
+
+/** The key SPDX 2 YAML names its version with. */
+const YAML_SPDX_VERSION = /(^|\n)[ \t]*(['"]?)spdxVersion\2[ \t]*:/;
+
+/**
+ * Whether a YAML text is worth parsing as an SPDX 2 document, under the same
+ * contract as looksLikeYamlCd: a gate for the parser, not the verdict.
+ *
+ * Written by hand or in the order of the spec, `spdxVersion:` comes first.
+ * Writers that sort keys alphabetically, such as spdx/tools-golang (through
+ * sigs.k8s.io/yaml), put the document's `SPDXID:` first, because capitals
+ * sort first, and `spdxVersion:` last, after every file, package and
+ * relationship. So a top-level `SPDXID:` in the head opens a search of the
+ * whole text for `spdxVersion:`. `SPDXID` is a required field of every SPDX
+ * 2 document; elements carry theirs indented or after a list dash, never at
+ * the start of a line. Any other text costs the head scan alone.
+ */
+function looksLikeYamlSpdx(head: string, text: string): boolean {
+  if (YAML_SPDX_VERSION.test(head)) return true;
+  return /(^|\n)(['"]?)SPDXID\2[ \t]*:/.test(head) && YAML_SPDX_VERSION.test(text);
 }
 
 /**

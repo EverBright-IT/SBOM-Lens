@@ -31,6 +31,13 @@ Lens 2.x keeps its own changelog in
   now counts in the unique identifier checks of every preset. The reader
   skipped both fields, so such a component counted as one without an
   identifier; that check can cover more packages of such a BOM now.
+- **An SPDX YAML document larger than 64 KiB opens, whatever the order of
+  its keys.** SBOM Lens looked for `spdxVersion:` in the first 64 KiB only.
+  Writers that sort keys alphabetically, such as spdx/tools-golang, put the
+  document's `SPDXID:` first and `spdxVersion:` last, after every package,
+  file and relationship, so such a document was refused as an unrecognized
+  file format. Now a top-level `SPDXID:` in the first 64 KiB makes SBOM
+  Lens search the whole text for `spdxVersion:`.
 
 ## [0.32.0] - 2026-12-18
 
