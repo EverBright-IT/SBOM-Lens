@@ -121,39 +121,79 @@ created with `--latest=false`, which keeps the SBOM Lens release marked
 
 ## Publishing
 
-Publishing is a manual job per product and registry in the tag pipeline:
-`publish-sbomlens` and `publish-ocmlens` (Open VSX), `publish-vsce-sbomlens`
-and `publish-vsce-ocmlens` (VS Code Marketplace). Manual on purpose: a
-published version is immutable, so a tag never publishes on its own. Each
-job verifies its token first and refuses to run when the tag and the
-manifest version disagree.
+Publishing is manual, per product and per store. Manual on purpose: a
+published version is immutable, so a tag never publishes on its own. Open
+VSX comes first, because the Marketplace takes its file from there.
 
-The jobs read `OVSX_TOKEN` and `VSCE_TOKEN`, masked and protected CI
-variables; the comments next to the jobs in `.gitlab-ci.yml` say which token
-each one is. A protected variable only reaches pipelines on protected refs,
-so the release tags (`v*` and `ocm-lens-v*`) are protected tags. A tag
-pipeline created before its pattern was protected sees an empty token; push
-a fresh tag rather than retrying the job.
+1. **Open VSX**, in the GitLab tag pipeline: `publish-sbomlens` or
+   `publish-ocmlens`. The job verifies its token first, refuses to run when
+   the tag and the manifest version disagree, and ends by printing the
+   command for step 2.
+2. **VS Code Marketplace**, on GitHub: the workflow
+   [`publish-marketplace.yml`](../../.github/workflows/publish-marketplace.yml),
+   started with that command or under Actions > Publish to the VS Code
+   Marketplace > Run workflow. It builds nothing: it takes the vsix GitLab
+   published to Open VSX and stops unless SHA-256, publisher, name and
+   version are the expected ones. Then it waits for approval (Review
+   deployments, on the page of the run), uploads that file unchanged, and
+   ends once the Marketplace serves it.
 
-By hand, with the token in the environment (`OVSX_PAT`, `VSCE_PAT`) so it
-stays out of the shell history:
+```sh
+gh workflow run publish-marketplace.yml -R EverBright-IT/SBOM-Lens \
+  -f tag=v<version> -f sha256=<from the GitLab job> -f publish=true
+```
+
+Without `publish=true` the run is a dry run: the same checks, the same
+approval and the sign-in, but no upload. It works with a version that is
+already published, so it can test the setup at any time.
+
+Until the first dry run has passed, the tag pipeline also keeps the previous
+jobs, `publish-vsce-sbomlens` and `publish-vsce-ocmlens`. Their token stops
+working on 27 January 2027.
+
+### Access to the stores
+
+**Open VSX** reads `OVSX_TOKEN`, a masked and protected CI variable; the
+comments next to the jobs in `.gitlab-ci.yml` say which token it is. A
+protected variable only reaches pipelines on protected refs, so the release
+tags (`v*` and `ocm-lens-v*`) are protected tags. A tag pipeline created
+before its pattern was protected sees an empty token; push a fresh tag
+rather than retrying the job.
+
+**The Marketplace** needs no token. The workflow signs in through
+[Trusted Publishing](https://aka.ms/vsm/trustedpublishing) (vsce 4.1.0 or
+newer), which rests on two settings:
+
+- On GitHub, the environment `vscode-marketplace` (Settings > Environments):
+  a required reviewer, `main` as the only deployment branch, no bypass for
+  administrators. "Prevent self-review" stays off, or nobody can approve a
+  run they started.
+- At the [publisher](https://marketplace.visualstudio.com/manage)
+  `everbright-it`, a policy under Trusted Publishing: repository owner
+  `EverBright-IT`, repository `SBOM-Lens`, workflow
+  `publish-marketplace.yml`, environment `vscode-marketplace`. Renaming the
+  workflow file or the environment breaks the sign-in until the policy
+  follows.
+
+### By hand
+
+The publisher's page also accepts a vsix by web upload, without a token.
+That is the way out when GitHub or the sign-in is not available: take the
+vsix from the GitLab job (`vsix` or `vsix-ocm`), not a local build.
+
+For Open VSX, with the token in the environment (`OVSX_PAT`) so it stays out
+of the shell history:
 
 ```sh
 npx ovsx publish sbomlens.vsix
 npx ovsx publish ocmlens.vsix
-npx @vscode/vsce publish --packagePath sbomlens.vsix
-npx @vscode/vsce publish --packagePath ocmlens.vsix
 ```
-
-The Marketplace manage portal (publisher `everbright-it`) also accepts a vsix
-by web upload, without a token.
-
-OCM Lens 1.x (0.29.6) stays in both version lists and gets no further
-updates. Do not delete it: a published version cannot come back, and installs
-pinned to it would break.
 
 ### Notes
 
+- OCM Lens 1.x (0.29.6) stays in both version lists and gets no further
+  updates. Do not delete it: a published version cannot come back, and
+  installs pinned to it would break.
 - The store pages render the extension's `README.md`; the icon comes from
   `icon.png` (SBOM Lens: rasterized from `docs/brand/vscode-icon.svg`).
   Images and links in those READMEs must be absolute URLs: relative paths

@@ -23,6 +23,14 @@ Lens 2.x keeps its own changelog in
 - The id of a CycloneDX component is labelled `bom-ref`, its name in
   CycloneDX, instead of SPDXID. Where a BOM states none or uses one twice,
   SBOM Lens generates the id, and the label now says `Generated id`.
+- **Publishing to the VS Code Marketplace moves to GitHub and needs no
+  stored token.** Azure DevOps retires the tokens that cover all
+  organizations on 27 January 2027, and the GitLab jobs publish with one.
+  The new workflow `publish-marketplace.yml` signs in through Marketplace
+  Trusted Publishing instead. For both extensions it downloads the vsix that
+  GitLab built and published to Open VSX, holds it against its SHA-256 and,
+  once a reviewer has approved the run, uploads it unchanged. @vscode/vsce
+  moves to 4.1.1, because the sign-in needs 4.1.0 or newer.
 
 ### Fixed
 - **CycloneDX OmniBOR and SWHID identifiers are read.** A component's

@@ -203,4 +203,5 @@ and F5 steps, the manual checklists for both extensions, packaging, and the
 publishing setup for Open VSX and the VS Code Marketplace.
 [docs/ocm-lens-2.md](ocm-lens-2.md) has the OCM Lens version line and its
 release procedure. Both extensions build their vsix in their tag pipelines
-and publish from manual jobs.
+and are published by hand, to Open VSX from GitLab and to the VS Code
+Marketplace from GitHub.

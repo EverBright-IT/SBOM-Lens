@@ -2,7 +2,8 @@
 
 What runs, when, and what it blocks. GitLab (`.gitlab-ci.yml`) is the primary
 pipeline; the GitHub workflows run the same quality gates, the osv-scanner
-check, and the releases of the mirrored tags.
+check, the releases of the mirrored tags, and the publish to the VS Code
+Marketplace.
 
 | Job | Pipeline | When | Blocking | What it does |
 | --- | --- | --- | --- | --- |
@@ -14,6 +15,7 @@ check, and the releases of the mirrored tags.
 | `renovate` | GitLab | scheduled pipeline only | - | opens dependency-update merge requests |
 | `image-scan` | GitLab | tags | yes | Trivy scan of the released container image (HIGH and CRITICAL, fixable) |
 | `self-sbom` | GitLab + GitHub | tags | no | syft generates `sbomlens-<tag>.spdx.json`: every release ships its own SBOM, which opens in SBOM Lens |
+| `publish-marketplace` | GitHub | by hand | - | publishes the vsix GitLab built to the VS Code Marketplace, held against its SHA-256, after a reviewer's approval and without a stored token; see [DEVELOPMENT.md](../apps/vscode/DEVELOPMENT.md#publishing) |
 
 Build outputs, fixtures, and bundled examples are excluded from SAST via
 `SAST_EXCLUDED_PATHS`: the fixtures deliberately contain odd-looking data. The

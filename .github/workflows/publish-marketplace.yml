@@ -1,0 +1,167 @@
+# Publishes a released extension to the VS Code Marketplace. This one step runs
+# on GitHub because it signs in through Marketplace Trusted Publishing (OIDC),
+# which exists for GitHub Actions and Azure Pipelines only: no token is stored
+# anywhere.
+#
+# Nothing is built here. GitLab builds and checks the vsix and publishes it to
+# Open VSX (publish-sbomlens, publish-ocmlens in .gitlab-ci.yml). This workflow
+# takes that very file from Open VSX, holds it against the SHA-256 the GitLab
+# job printed, and uploads it unchanged.
+#
+# MANUAL on purpose, one product per run, for the same reason as there: a
+# published version is immutable. A run is a dry run unless `publish` is set.
+#
+# Setup, once (steps in apps/vscode/DEVELOPMENT.md): the environment
+# `vscode-marketplace` with a required reviewer and `main` as its only branch,
+# and a Trusted Publishing policy at the publisher that names this repository,
+# this file and that environment. Renaming either one breaks the sign-in until
+# the policy follows.
+name: Publish to the VS Code Marketplace
+run-name: ${{ inputs.publish && 'Publish' || 'Dry run of' }} ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag: v0.32.0 for SBOM Lens, ocm-lens-v2.5.0 for OCM Lens'
+        required: true
+        type: string
+      sha256:
+        description: 'SHA-256 of the vsix, printed by the GitLab publish job'
+        required: true
+        type: string
+      publish:
+        description: 'Publish. Left off, the run is a dry run: every check and the sign-in, no upload'
+        type: boolean
+        default: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PUBLISHER: everbright-it
+
+jobs:
+  check:
+    name: Check the file
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read # the protection rules of the environment
+    outputs:
+      name: ${{ steps.file.outputs.name }}
+      version: ${{ steps.file.outputs.version }}
+      url: ${{ steps.file.outputs.url }}
+    steps:
+      - name: Hold the file on Open VSX against the tag and the checksum
+        id: file
+        env:
+          TAG: ${{ inputs.tag }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          [[ $TAG =~ ^(ocm-lens-)?v([0-9]+\.[0-9]+\.[0-9]+)$ ]] ||
+            fail "Not a release tag. Expected v0.32.0 (SBOM Lens) or ocm-lens-v2.5.0 (OCM Lens)."
+          version=${BASH_REMATCH[2]}
+          name=sbomlens
+          [[ -z ${BASH_REMATCH[1]} ]] || name=ocmlens
+
+          url=https://open-vsx.org/api/$PUBLISHER/$name/$version/file/$PUBLISHER.$name-$version.vsix
+          curl -fsSL -o extension.vsix "$url" ||
+            fail "Open VSX does not serve $name $version. Publish it there first (GitLab job publish-$name)."
+
+          actual=$(sha256sum extension.vsix | cut -d' ' -f1)
+          [[ $actual == "$SHA256" ]] ||
+            fail "The file on Open VSX has the SHA-256 $actual, not the one this run was given."
+
+          # A tag that disagrees with the manifest would publish a mislabelled
+          # extension under a version number nobody can correct afterwards.
+          id=$(unzip -p extension.vsix extension/package.json | jq -r '"\(.publisher).\(.name) \(.version)"')
+          [[ $id == "$PUBLISHER.$name $version" ]] ||
+            fail "The vsix is $id, the tag says $PUBLISHER.$name $version."
+
+          printf '%s\n' "name=$name" "version=$version" "url=$url" >> "$GITHUB_OUTPUT"
+          echo "$id on Open VSX has the given SHA-256, \`$actual\`." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # GitHub creates an environment that does not exist on its first use, and
+      # creates it unprotected: the approval would be missing without a word.
+      - name: Require a reviewer on the environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          reviewed=$(gh api "repos/$GITHUB_REPOSITORY/environments/vscode-marketplace" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers")' || true)
+          [[ $reviewed == true ]] || {
+            echo "::error::The environment vscode-marketplace has no required reviewer. Set it up first, see apps/vscode/DEVELOPMENT.md."
+            exit 1
+          }
+
+  publish:
+    name: ${{ inputs.publish && 'Publish' || 'Test the sign-in' }}
+    needs: check
+    runs-on: ubuntu-latest # the Marketplace refuses self-hosted runners
+    timeout-minutes: 30
+    environment: vscode-marketplace
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NAME: ${{ needs.check.outputs.name }}
+      VERSION: ${{ needs.check.outputs.version }}
+      SHA256: ${{ inputs.sha256 }}
+    steps:
+      # Whatever runs in this job can sign in as the publisher: actions pinned
+      # to a commit, vsce from the lockfile, no install scripts, no cache.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --workspace sbomlens --ignore-scripts
+
+      - name: Take the checked file
+        env:
+          URL: ${{ needs.check.outputs.url }}
+        run: |
+          curl -fsSL --retry 3 -o extension.vsix "$URL"
+          echo "$SHA256  extension.vsix" | sha256sum --check
+
+      # vsce has no command that only signs in, so this calls the function its
+      # publish command signs in with. The credential is not printed.
+      - name: Sign in and stop
+        if: ${{ !inputs.publish }}
+        run: |
+          node -e "
+            require('@vscode/vsce/out/oidc')
+              .getOIDCCredential(process.env.PUBLISHER)
+              .then(() => console.log('Signed in as ' + process.env.PUBLISHER + '. Nothing was uploaded.'));
+          "
+
+      # No --skip-duplicate: a republished version must fail loudly rather than
+      # look like a success that did nothing.
+      - name: Publish
+        if: ${{ inputs.publish }}
+        run: npx --no-install vsce publish --oidc --packagePath extension.vsix
+
+      # vsce has reported success for versions the Marketplace never listed
+      # (https://github.com/microsoft/vsmarketplace/issues/2316).
+      - name: Wait until the Marketplace serves this very file
+        if: ${{ inputs.publish }}
+        run: |
+          url=https://marketplace.visualstudio.com/_apis/public/gallery/publishers/$PUBLISHER/vsextensions/$NAME/$VERSION/vspackage
+          for _ in {1..30}; do
+            if curl -fsSL --compressed -o live.vsix "$url"; then
+              echo "$SHA256  live.vsix" | sha256sum --check
+              echo "Published: https://marketplace.visualstudio.com/items?itemName=$PUBLISHER.$NAME" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::The upload went through, but the Marketplace does not serve $NAME $VERSION after 15 minutes. Look at the publisher's page before running this again."
+          exit 1
