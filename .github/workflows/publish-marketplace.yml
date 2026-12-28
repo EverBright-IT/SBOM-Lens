@@ -101,7 +101,7 @@ jobs:
           }
 
   publish:
-    name: ${{ inputs.publish && 'Publish' || 'Test the sign-in' }}
+    name: Marketplace # no expression: GitHub shows it raw while the job is skipped
     needs: check
     runs-on: ubuntu-latest # the Marketplace refuses self-hosted runners
     timeout-minutes: 30

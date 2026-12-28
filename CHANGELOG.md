@@ -6,6 +6,14 @@ All notable changes to SBOM Lens. The format follows
 Lens 2.x keeps its own changelog in
 [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 
+## [Unreleased]
+
+### Removed
+- **The GitLab jobs that published to the VS Code Marketplace with a stored
+  token.** `publish-vsce-sbomlens` and `publish-vsce-ocmlens` uploaded their
+  last versions with SBOM Lens 0.33.0 and OCM Lens 2.5.1. Both extensions now
+  go there through `publish-marketplace.yml` on GitHub only.
+
 ## [0.33.0] - 2026-12-28
 
 ### Added

@@ -148,10 +148,6 @@ Without `publish=true` the run is a dry run: the same checks, the same
 approval and the sign-in, but no upload. It works with a version that is
 already published, so it can test the setup at any time.
 
-Until the first dry run has passed, the tag pipeline also keeps the previous
-jobs, `publish-vsce-sbomlens` and `publish-vsce-ocmlens`. Their token stops
-working on 27 January 2027.
-
 ### Access to the stores
 
 **Open VSX** reads `OVSX_TOKEN`, a masked and protected CI variable; the
