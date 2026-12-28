@@ -23,6 +23,7 @@ jobs:
       # Generated vocabularies must match their sources (same gate as GitLab).
       - run: npm run generate:license-ids -w @sbomlens/core -- --check
       - run: npm run generate:crypto-registry -w @sbomlens/core -- --check
+      - run: npm run generate:license-classes -w @sbomlens/core -- --check
       # Both products, with the gates of the GitLab build and build-ocm2
       # jobs: brand leak and separation (no delivery code in the SBOM Lens
       # bundle), and the counter-check that a passing separation gate means

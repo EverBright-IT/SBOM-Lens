@@ -188,7 +188,10 @@ export interface LicenseExpressionOptions {
  * spec-valid expression may use any idstring — so this stays grammar only.
  * Identifier validity lives in the v4 profile modifier `licenseIds`, backed
  * by the generated id list in spec/spdx-license-ids.ts (ids and deprecation
- * flags, no texts, no obligations). Rating licenses remains a non-goal.
+ * flags, no texts, no obligations). Sorting by licence class is the licence
+ * review's job (analysis/license-expression.ts, after the ScanCode LicenseDB
+ * or a policy its user loads); it interprets no obligations and no
+ * compatibility.
  *
  * Returns a human reason, or undefined when the expression parses.
  */

@@ -4,8 +4,10 @@
  * (CC-BY-3.0, see NOTICE). Do not edit by hand.
  *
  * Identifiers and deprecation flags only: enough to say whether a licence
- * field holds a valid SPDX identifier (BSI TR-03183-2 §6.1), and nothing that
- * would let this viewer rate a licence.
+ * field holds a valid SPDX identifier (BSI TR-03183-2 §6.1). The licence
+ * review sorts by the classes in license-classes.ts (ScanCode LicenseDB) or
+ * by a policy its user loads; it interprets no obligations and no
+ * compatibility.
  */
 
 const LICENSE_IDS: ReadonlySet<string> = new Set([

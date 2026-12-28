@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import type { IncomingHttpHeaders, RequestListener, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { webHost } from './webHost';
+import { readBody, webHost } from './webHost';
 
 /**
  * The browser host against real HTTP servers. A stored token rides along as a
@@ -31,6 +32,43 @@ afterEach(() => {
 });
 
 describe('webHost.fetchDocument', () => {
+  it('answers a download that breaks off instead of rejecting', async () => {
+    const host = await listen((_req, res) => {
+      res.writeHead(200, { 'content-length': '100000' });
+      res.write('x'.repeat(1000));
+      setTimeout(() => res.destroy(), 20);
+    });
+
+    const result = await webHost.fetchDocument(`${host}/big.spdx`);
+
+    expect(result).toEqual({ ok: false, interrupted: true });
+  });
+
+  it('gives a request up when its caller does, before the answer and while the body arrives', async () => {
+    const host = await listen((req, res) => {
+      if (req.url === '/silent') return;
+      res.writeHead(200);
+      res.write('x'.repeat(1000));
+    });
+    for (const path of ['/silent', '/endless']) {
+      const controller = new AbortController();
+      const fetching = webHost.fetchDocument(`${host}${path}`, {}, controller.signal);
+      setTimeout(() => controller.abort(), 50);
+      expect((await fetching).ok, path).toBe(false);
+    }
+  });
+
+  it('reads a body up to its limit, counted unpacked and as it arrives', async () => {
+    const packed = gzipSync(Buffer.alloc(3_000_000, 'x'));
+    const host = await listen((_req, res) => {
+      res.writeHead(200, { 'content-encoding': 'gzip' }).end(packed);
+    });
+    expect(packed.length).toBeLessThan(10_000);
+    expect((await readBody(await fetch(host), 3_000_000))?.byteLength).toBe(3_000_000);
+    expect(await readBody(await fetch(host), 2_999_999)).toBeUndefined();
+    expect(await readBody(new Response(null), 10)).toEqual(new ArrayBuffer(0));
+  });
+
   it.each([301, 302, 303, 307, 308])(
     'does not follow a %i, so the token never reaches the host it names',
     async (status) => {

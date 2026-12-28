@@ -214,3 +214,9 @@ The demo cascade ships two synthetic advisories over the same packages,
 `examples/acme-advisories.csaf.json` (fictional CVE ids marked as demo
 data), so *Load example* in SBOM Lens shows both formats in one overlay with
 one click.
+
+For real statements, open *PHP 8.5.14 for Windows* in the demo catalog: the
+SPDX 2.3 SBOM and the OpenVEX document the PHP Group publishes for that build.
+Its 51 statements (39 fixed, 12 not affected) meet 7 packages, libxml2, libssh2
+and SQLite among them. Both files ship unmodified; their addresses, checksums
+and licences are in `examples/php/README.txt`.

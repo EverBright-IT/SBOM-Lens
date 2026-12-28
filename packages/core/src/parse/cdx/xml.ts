@@ -90,7 +90,13 @@ function appendSection(bom: Record<string, unknown>, key: string, value: unknown
     return;
   }
   const prior = bom[key];
-  setOwn(bom, key, Array.isArray(prior) && Array.isArray(value) ? [...prior, ...value] : { repeated: [prior, value] });
+  if (Array.isArray(prior) && Array.isArray(value)) {
+    // In place: copying what came before for every repeated section would
+    // cost the square of their number.
+    for (const entry of value as unknown[]) prior.push(entry);
+    return;
+  }
+  setOwn(bom, key, { repeated: [prior, value] });
 }
 
 /**
@@ -392,8 +398,9 @@ function readDependencies(el: XmlElement): Record<string, unknown>[] {
   const refOf = (node: XmlElement): string | undefined =>
     typeof node.attrs.ref === 'string' && node.attrs.ref.length > 0 ? node.attrs.ref : undefined;
   const stack = ownChildren(el).filter((c) => c.name === 'dependency');
-  while (stack.length > 0) {
-    const node = stack.shift()!;
+  // A cursor rather than shift(), which moves the whole list every time.
+  for (let next = 0; next < stack.length; next++) {
+    const node = stack[next]!;
     const ref = refOf(node);
     if (ref === undefined) continue;
     let entry = entries.get(ref);

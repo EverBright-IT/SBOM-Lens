@@ -4,6 +4,7 @@ import { refKey, refToString } from '@sbomlens/core';
 import { makeElementId } from '@sbomlens/core';
 import { ingestFiles, ingestUrl } from '../../app/ingest';
 import { useAppStore } from '../../app/store';
+import { DETAIL_LIST_CAP, clip, moreThan } from '../clip';
 import { revealElement, selectTarget } from '../navigate';
 import { LinkIcon, UploadIcon } from '../icons';
 import { CopyButton, FieldRow, Section } from './FieldRow';
@@ -199,19 +200,20 @@ function IncomingRefRelationships({
   return (
     <Section title={`Referenced by (${edges.length})`}>
       <div className="space-y-0.5">
-        {edges.map((edge, i) => (
+        {edges.slice(0, DETAIL_LIST_CAP).map((edge, i) => (
           <div key={i} className="flex items-baseline gap-2 truncate text-xs">
             <button
               type="button"
               className="shrink-0 font-medium text-accent-700 hover:underline dark:text-accent-400"
               onClick={() => selectTarget({ kind: 'document', docId: owningDocId })}
             >
-              {refToString(edge.from)}
+              {clip(refToString(edge.from))}
             </button>
-            <span className="shrink-0 font-mono text-[11px] text-slate-400">{edge.type}</span>
-            <span className="truncate text-slate-500">{refToString(edge.to)}</span>
+            <span className="shrink-0 font-mono text-[11px] text-slate-400">{clip(edge.type)}</span>
+            <span className="truncate text-slate-500">{clip(refToString(edge.to))}</span>
           </div>
         ))}
+        {edges.length > DETAIL_LIST_CAP && <p className="text-xs text-slate-400">{moreThan(DETAIL_LIST_CAP, edges.length)}</p>}
       </div>
     </Section>
   );

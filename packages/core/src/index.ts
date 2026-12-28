@@ -111,6 +111,7 @@ export {
 } from './analysis/inventory';
 export type { ConflictGroup, VersionGroup, VersionOccurrence } from './analysis/conflicts';
 export { NO_VERSION, findVersionConflicts, packageKey } from './analysis/conflicts';
+export { compareText } from './util/collate';
 export type { CascadeDiff, DiffChange, DiffEntry, DiffReason, DiffSide } from './analysis/diff';
 export { diffCascades, diffToMarkdown, reachableDocs } from './analysis/diff';
 export type { QualityReport } from './analysis/quality';
@@ -158,10 +159,14 @@ export type {
   ComplianceProfile,
   CryptoField,
   DocumentField,
+  LicensePolicy,
+  LicensePolicyEntry,
+  LicensePolicyLevel,
   PackageField,
   ProfileCheck,
 } from './profile/model';
 export {
+  LICENSE_POLICY_LEVELS,
   MAX_PROFILE_BYTES,
   PROFILE_SCHEMA_V1,
   PROFILE_SCHEMA_V2,
@@ -170,6 +175,7 @@ export {
   PROFILE_SCHEMA_V5,
   PROFILE_SCHEMA_V6,
   PROFILE_SCHEMA_V7,
+  PROFILE_SCHEMA_V8,
 } from './profile/model';
 export type { ProfileValidation } from './profile/validate';
 export { sniffProfile, validateProfile } from './profile/validate';
@@ -187,6 +193,8 @@ export { CRYPTO_DORA_PROFILE } from './profile/crypto-dora';
 export { CRYPTO_PCI_PROFILE } from './profile/crypto-pci';
 export { CRYPTO_BSI_TR02102_PROFILE } from './profile/crypto-bsi-tr02102';
 export { profileReportToMarkdown } from './profile/markdown';
+export type { StarterList, StarterListId } from './profile/license-policies';
+export { STARTER_LISTS, starterList, starterListFile } from './profile/license-policies';
 export { licenseIdsInExpression } from './parse/spec-lint';
 export type { LicenseIdKind, LicenseIdRow, LicenseInventory } from './analysis/licenses';
 export { kindOf as licenseIdKind, licenseInventory, licenseInventoryToCsv, licenseInventoryToMarkdown } from './analysis/licenses';
@@ -207,6 +215,35 @@ export {
   supplierListToCsv,
   supplierListToJson,
 } from './analysis/suppliers';
+export type { LicenseClass, ScanCodeCategory } from './spec/license-classes';
+export { LICENSE_CLASSES, LICENSE_CLASS_LABEL, LICENSE_CLASS_SOURCE } from './spec/license-classes';
+export type { DecisiveTerm, ExpressionVerdict, PolicyDecision, PolicyVerdict } from './analysis/license-expression';
+export { classifyExpression, describeDecisive } from './analysis/license-expression';
+export type {
+  ClassCounts,
+  CountedIdentifier,
+  LevelCounts,
+  LicenseReview,
+  LicenseReviewDocument,
+  LicenseReviewExportMeta,
+  LicenseReviewGroup,
+  LicenseReviewHeadline,
+  LicenseReviewPolicy,
+  LicenseReviewPolicyOrigin,
+  LicenseReviewRow,
+  LicenseReviewSummary,
+} from './analysis/license-review';
+export {
+  SYSTEM_PURL_TYPES,
+  levelLabel,
+  levelParts,
+  licenseReview,
+  licenseReviewFilesLine,
+  licenseReviewHeadline,
+  licenseReviewToCsv,
+  licenseReviewToJson,
+  licenseReviewToMarkdown,
+} from './analysis/license-review';
 export {
   SPDX_LICENSE_LIST_SOURCE,
   isDeprecatedExceptionId,

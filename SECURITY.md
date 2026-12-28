@@ -35,8 +35,9 @@ In scope:
 - The web apps and their PWA and service-worker behavior, the deployment
   catalog (`sbomlens.catalog.json`) and its URL restrictions, deep links,
   token handling (sessionStorage, VS Code secret storage), and what the apps
-  keep on the device besides (preferences, pinned keys, recently used
-  registry components): no secret may end up there.
+  keep on the device besides (preferences, imported profiles, recently loaded
+  addresses, pinned keys, recently used registry components): no secret may
+  end up there.
 - The VS Code extensions: webview CSP, the extension-host bridge (fetch,
   secrets, preferences, export, registry access), and the vsix build.
 - The published container image and the CI supply chain of this repository.

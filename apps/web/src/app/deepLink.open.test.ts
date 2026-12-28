@@ -169,6 +169,18 @@ describe('openDeepLinks', () => {
     const state = useAppStore.getState();
     expect(state.urlDialogOpen).toBe(true);
     expect(state.urlDialogPrefill).toBe('https://registry.example.org/private.spdx.json');
+    // The dialog says who put the address there.
+    expect(state.urlDialogFromLink).toBe(true);
+  });
+
+  it('leaves a dialog alone that its reader is filling in when the answer comes', async () => {
+    fetchResult = { ok: false, status: 401, statusText: 'Unauthorized' };
+    useAppStore.getState().actions.openUrlDialog('https://mine.example/a.spdx.json');
+    await openDeepLinks('?url=https://registry.example.org/private.spdx.json');
+    const state = useAppStore.getState();
+    expect(state.urlDialogPrefill).toBe('https://mine.example/a.spdx.json');
+    expect(state.urlDialogFromLink).toBe(false);
+    expect(state.toasts.at(-1)?.message).toContain('registry.example.org');
   });
 
   it('stops at the first authentication prompt instead of stacking dialogs', async () => {

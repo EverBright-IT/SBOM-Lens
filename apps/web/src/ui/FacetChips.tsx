@@ -1,18 +1,22 @@
+import { clip } from './clip';
 import clsx from 'clsx';
 import { useMemo } from 'react';
 import { NO_SUPPLIER } from '@sbomlens/core';
 import { useAppStore } from '../app/store';
+
+/** A name as long as a document makes it, shortened for a chip or its tooltip. */
+/**
+ * The most a chip shows of its value. A licence expression or a document
+ * name can run to hundreds of characters; the chip shows the start, its
+ * tooltip the whole value, and it still filters by the whole value.
+ */
+const CHIP_TEXT_MAX = 64;
 
 /**
  * Shared facet filter chips (documents, kinds, purposes, licenses) used by
  * the search panel and the inventory toolbar. All state lives in the store,
  * so both surfaces stay in sync.
  */
-/** A name as long as a document makes it, shortened for a chip or its tooltip. */
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}...` : text;
-}
-
 export function FacetChips() {
   const ws = useAppStore((s) => s.ws);
   const facetDocs = useAppStore((s) => s.facetDocs);
@@ -56,25 +60,28 @@ export function FacetChips() {
     return null;
   }
 
+  // A chip never grows past the row: past its width the text ends in an
+  // ellipsis (the row itself may be narrower than CHIP_TEXT_MAX characters).
   const chipClass = (active: boolean) =>
     clsx(
-      'rounded-full border px-2 py-0.5 text-[11px] whitespace-nowrap',
+      'max-w-full truncate rounded-full border px-2 py-0.5 text-[11px]',
       active
         ? 'border-accent-400 bg-accent-50 text-accent-800 dark:border-accent-600 dark:bg-accent-950 dark:text-accent-200'
         : 'border-slate-200 text-slate-500 hover:border-slate-300 dark:border-slate-700 dark:text-slate-400',
     );
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {ws.documents.size > 1 &&
         [...ws.documents.values()].map((loaded) => (
           <button
             key={loaded.document.id}
             type="button"
             className={chipClass(facetDocs?.has(loaded.document.id) ?? false)}
+            title={`document: ${loaded.document.name}`}
             onClick={() => actions.toggleFacetDoc(loaded.document.id)}
           >
-            {loaded.document.name}
+            {clip(loaded.document.name, CHIP_TEXT_MAX)}
           </button>
         ))}
       {(['package', 'file'] as const).map((kind) => (
@@ -92,9 +99,10 @@ export function FacetChips() {
           key={purpose}
           type="button"
           className={chipClass(facetPurposes?.has(purpose) ?? false)}
+          title={`purpose: ${purpose.toLowerCase()}`}
           onClick={() => actions.toggleFacetPurpose(purpose)}
         >
-          {purpose.toLowerCase()}
+          {clip(purpose.toLowerCase(), CHIP_TEXT_MAX)}
         </button>
       ))}
       {licenses.map(([license]) => (
@@ -105,7 +113,7 @@ export function FacetChips() {
           title={`license: ${license}`}
           onClick={() => actions.toggleFacetLicense(license)}
         >
-          {license}
+          {clip(license, CHIP_TEXT_MAX)}
         </button>
       ))}
       {facetLicenseIds &&
@@ -117,7 +125,7 @@ export function FacetChips() {
             title={`licence identifier ${id} in either licence field (click to remove)`}
             onClick={() => actions.toggleFacetLicenseId(id)}
           >
-            id: {id}
+            id: {clip(id, CHIP_TEXT_MAX)}
           </button>
         ))}
       {facetSuppliers &&
@@ -129,7 +137,7 @@ export function FacetChips() {
             title={`Packages whose ${facetSuppliers.role} is ${name === NO_SUPPLIER ? 'not stated' : clip(name, 512)} (click to remove)`}
             onClick={() => actions.setFacetSuppliers(null)}
           >
-            {facetSuppliers.role}: {name === NO_SUPPLIER ? 'none stated' : clip(name, 64)}
+            {facetSuppliers.role}: {name === NO_SUPPLIER ? 'none stated' : clip(name, CHIP_TEXT_MAX)}
           </button>
         ))}
       {anyFacet && (

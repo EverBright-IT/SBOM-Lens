@@ -261,6 +261,20 @@ describe('fetchAllReferences', () => {
     }
   });
 
+  it('says which other host a catalog source loads from', async () => {
+    vi.stubGlobal('location', new URL('https://lens.test/app/'));
+    const says = () => useAppStore.getState().toasts.map((toast) => toast.message);
+    serve('https://vendor.test/a.spdx.json');
+    serve('https://vendor.test/b.spdx.json');
+    await loadCatalogSource({ label: 'Vendor', urls: ['https://vendor.test/a.spdx.json', 'https://vendor.test/b.spdx.json'] });
+    expect(says()).toContain('Vendor: loading 2 files from vendor.test');
+
+    useAppStore.setState({ toasts: [] });
+    serve('examples/own.spdx.json');
+    await loadCatalogSource({ label: 'Own', urls: ['examples/own.spdx.json'] });
+    expect(says().some((message) => message.includes('loading'))).toBe(false);
+  });
+
   it('lets a second catalog source join the cascade that is already running', async () => {
     serve('https://a.test/root.spdx.json', ['https://a.test/child.spdx.json']);
     serve('https://a.test/child.spdx.json');

@@ -12,6 +12,7 @@ import { effectiveLicense } from '../model/document';
 import type { DocumentId, ElementId } from '../model/ids';
 import type { OcmArtifact, OcmBundle, OcmCvId } from '../model/ocm-bundle';
 import { licenseExpressionError, licenseIdsInExpression } from '../parse/spec-lint';
+import { collateBy, compareText } from '../util/collate';
 import { csvCell } from '../util/csv';
 import type { LoadedDocument, WorkspaceState } from '../workspace/workspace';
 import { addDocuments, emptyWorkspace } from '../workspace/workspace';
@@ -377,7 +378,7 @@ export function deliveryPackages(
         (a, b) =>
           b.packages - a.packages ||
           Number(a.ecosystem === undefined) - Number(b.ecosystem === undefined) ||
-          (a.ecosystem ?? '').localeCompare(b.ecosystem ?? '', 'en'),
+          compareText(a.ecosystem ?? '', b.ecosystem ?? ''),
       ),
     scope: packageScope(evidence, lists),
     subjects: packages.filter((pkg) => pkg.subject).length,
@@ -390,15 +391,16 @@ function presentLists(lists: Readonly<Record<string, SbomPackageList | null>>): 
 }
 
 // Collators, not localeCompare with options: sorting tens of thousands of
-// packages calls these hundreds of thousands of times. A fixed locale keeps
-// the report's order the same on every machine.
-const BY_NAME = new Intl.Collator('en', { sensitivity: 'base' });
-const BY_VERSION = new Intl.Collator('en', { numeric: true });
+// packages calls these hundreds of thousands of times. The names come from
+// the delivery, so the order is the bounded one of util/collate, with a fixed
+// locale that keeps the report the same on every machine.
+const byName = collateBy({ sensitivity: 'base' });
+const byVersion = collateBy({ numeric: true });
 
 function comparePackages(a: DeliveryPackage, b: DeliveryPackage): number {
   return (
-    BY_NAME.compare(a.name, b.name) ||
-    BY_VERSION.compare(a.version ?? '', b.version ?? '') ||
+    byName(a.name, b.name) ||
+    byVersion(a.version ?? '', b.version ?? '') ||
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   );
 }
@@ -690,7 +692,7 @@ export function deliveryLicenses(model: DeliveryPackages): DeliveryLicenses {
       ),
     };
   });
-  out.sort((a, b) => b.packages - a.packages || a.id.localeCompare(b.id, 'en'));
+  out.sort((a, b) => b.packages - a.packages || compareText(a.id, b.id));
   return {
     rows: out,
     packages: model.packages.length,
@@ -698,7 +700,7 @@ export function deliveryLicenses(model: DeliveryPackages): DeliveryLicenses {
     subjectsWithoutLicense,
     unparsed: [...unparsed.entries()]
       .map(([value, packages]) => ({ value, packages }))
-      .sort((a, b) => b.packages - a.packages || a.value.localeCompare(b.value, 'en')),
+      .sort((a, b) => b.packages - a.packages || compareText(a.value, b.value)),
     kinds,
   };
 }
@@ -739,7 +741,7 @@ export function deliveryConflicts(model: DeliveryPackages): DeliveryConflict[] {
       name: group[0]!.name,
       versions: group
         .map((pkg) => ({ version: pkg.version ?? NO_VERSION, package: pkg }))
-        .sort((a, b) => BY_VERSION.compare(a.version, b.version)),
+        .sort((a, b) => byVersion(a.version, b.version)),
       places: [...places.values()].sort(
         (a, b) => (placeOrder.get(a.key) ?? 0) - (placeOrder.get(b.key) ?? 0),
       ),
@@ -750,7 +752,7 @@ export function deliveryConflicts(model: DeliveryPackages): DeliveryConflict[] {
     (a, b) =>
       Number(b.acrossPlaces) - Number(a.acrossPlaces) ||
       b.versions.length - a.versions.length ||
-      BY_NAME.compare(a.name, b.name),
+      byName(a.name, b.name),
   );
 }
 

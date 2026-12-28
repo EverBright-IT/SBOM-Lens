@@ -91,6 +91,28 @@ describe('json parser: syft-style output', () => {
   });
 });
 
+describe('json parser: purl with a malformed percent escape', () => {
+  it('keeps the version as written and reads the rest of the document', () => {
+    const pkg = (name: string, purl: string) => ({
+      name,
+      SPDXID: `SPDXRef-${name}`,
+      externalRefs: [{ referenceCategory: 'PACKAGE-MANAGER', referenceType: 'purl', referenceLocator: purl }],
+    });
+    const text = JSON.stringify({
+      spdxVersion: 'SPDX-2.3',
+      SPDXID: 'SPDXRef-DOCUMENT',
+      name: 'malformed-escape',
+      documentNamespace: 'https://example.org/spdxdocs/malformed-escape',
+      packages: [pkg('broken', 'pkg:generic/broken@100%'), pkg('encoded', 'pkg:generic/encoded@1.0%2Bbuild.5')],
+    });
+    const { document } = parseDocument({ fileName: 'escape.spdx.json', text, sha1: '7'.repeat(40), byteSize: text.length });
+    expect(document!.elements.map((e) => [e.name, e.version])).toEqual([
+      ['broken', '100%'],
+      ['encoded', '1.0+build.5'],
+    ]);
+  });
+});
+
 describe('parseDocument: unsupported formats', () => {
   it.each([
     ['negative/trivy-native.json', 'TRIVY_NATIVE_NOT_SUPPORTED'],

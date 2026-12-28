@@ -26,11 +26,15 @@ function apply(mode: ThemeMode): void {
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
 }
 
-/** Call once before render — avoids a light-mode flash for dark users. */
-export function initTheme(): void {
+export function applyStoredTheme(): void {
   const stored = host().readPref(PREF_KEY);
   current = stored === 'light' || stored === 'dark' ? stored : 'system';
   apply(current);
+}
+
+/** Call once before render — avoids a light-mode flash for dark users. */
+export function initTheme(): void {
+  applyStoredTheme();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (current === 'system') apply(current);
   });

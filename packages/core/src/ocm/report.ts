@@ -1,5 +1,6 @@
 import type { OcmArtifact, OcmBundle, OcmCv } from '../model/ocm-bundle';
 import { declaresNoDigest } from '../parse/ocm/declared-digest';
+import { markdownText } from '../util/markdown';
 import type { ResourceRef, SbomAnalysis, SbomBinding, SbomCoverageRow, SbomEvidence } from './sbom-evidence';
 import { bsiLabel, ntiaLabel, ntiaSummary, sbomEvidence } from './sbom-evidence';
 import type { DeliveryConflict, DeliveryLicenses, DeliveryPackages, SbomPackageList } from './sbom-packages';
@@ -13,6 +14,10 @@ import type { SignatureVerdict } from './verify';
  * after checking a delivery, as Markdown (to read) and JSON (to archive or
  * diff). Pure function of its input — the caller injects timestamp and tool
  * version, so reports and their golden tests are deterministic.
+ *
+ * Text from the delivery or a supplier document goes through markdownText:
+ * a name or a note must not end a table cell or open a section the report
+ * never wrote.
  */
 
 export interface AcceptanceSignatureEntry {
@@ -146,15 +151,6 @@ function formatBytes(n: number): string {
   return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-/**
- * Text from the delivery or a supplier document, made safe for a table cell
- * or a list item: a line break or a pipe in a name or a supplier's note must
- * not end the cell or open a section the report never wrote.
- */
-function inline(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
-}
-
 export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport {
   const { bundle, signatures, toolVersion, generatedAt } = input;
   const c = bundle.completeness;
@@ -196,7 +192,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
   push();
   push('| | |');
   push('| --- | --- |');
-  push(`| Delivery | \`${inline(bundle.fileName)}\` |`);
+  push(`| Delivery | ${markdownText(bundle.fileName)} |`);
   push(`| Layout | ${LAYOUT_LABEL[bundle.layout]}${bundle.compressed ? ' (gzip)' : ''} |`);
   push(`| Size | ${formatBytes(bundle.archiveSize)} |`);
   push(`| Generated | ${generatedAt} by OCM Lens ${toolVersion} (client-side, nothing uploaded) |`);
@@ -248,7 +244,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
   for (const cv of bundle.componentVersions) {
     const open = cv.references.filter((r) => !r.target).length;
     push(
-      `| ${inline(cv.name)} | ${inline(cv.version)} | ${inline(cv.provider?.name ?? '-')} | ${cv.resources.length} | ${cv.references.length}${open > 0 ? ` (${open} open)` : ''} | ${(cv.signatures?.length ?? 0) > 0 ? 'yes' : '-'} | ${cv.resources.some((r) => r.sbom) ? 'yes' : '-'} |`,
+      `| ${markdownText(cv.name)} | ${markdownText(cv.version)} | ${markdownText(cv.provider?.name ?? '-')} | ${cv.resources.length} | ${cv.references.length}${open > 0 ? ` (${open} open)` : ''} | ${(cv.signatures?.length ?? 0) > 0 ? 'yes' : '-'} | ${cv.resources.some((r) => r.sbom) ? 'yes' : '-'} |`,
     );
   }
 
@@ -258,12 +254,12 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
     push();
     for (const { cv, artifact } of gaps) {
       push(
-        `- ${inline(cv.id)}: resource \`${inline(artifact.name)}\` (${inline(artifact.type ?? 'untyped')}) is ${artifact.transport}${artifact.access?.type ? ` via \`${inline(artifact.access.type)}\`` : ''}${artifact.location ? ` (${inline(artifact.location)})` : ''}`,
+        `- ${markdownText(cv.id)}: resource ${markdownText(artifact.name)} (${markdownText(artifact.type ?? 'untyped')}) is ${artifact.transport}${artifact.access?.type ? ` via ${markdownText(artifact.access.type)}` : ''}${artifact.location ? ` (${markdownText(artifact.location)})` : ''}`,
       );
     }
     for (const cv of bundle.componentVersions) {
       for (const ref of cv.references) {
-        if (!ref.target) push(`- ${inline(cv.id)}: reference \`${inline(ref.name)}\` (${inline(`${ref.componentName}@${ref.version}`)}) is not in this bundle`);
+        if (!ref.target) push(`- ${markdownText(cv.id)}: reference ${markdownText(ref.name)} (${markdownText(`${ref.componentName}@${ref.version}`)}) is not in this bundle`);
       }
     }
   }
@@ -285,7 +281,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
   } else {
     push(`**${digests.mismatch.length} MISMATCH(ES)**. The delivered bytes do not match the descriptor:`);
     push();
-    for (const m of digests.mismatch) push(`- ${inline(m.cvId)}: \`${inline(m.artifact)}\``);
+    for (const m of digests.mismatch) push(`- ${markdownText(m.cvId)}: ${markdownText(m.artifact)}`);
   }
 
   push();
@@ -300,7 +296,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
     push('| --- | --- | --- | --- | --- |');
     for (const entry of signatures) {
       const detail = [entry.reason, entry.note].filter(Boolean).join('; ') || '-';
-      push(`| ${inline(entry.cvId)} | ${inline(entry.name)} | ${entry.verdict} | ${inline(entry.keyLabel ?? '-')} | ${inline(detail)} |`);
+      push(`| ${markdownText(entry.cvId)} | ${markdownText(entry.name)} | ${entry.verdict} | ${markdownText(entry.keyLabel ?? '-')} | ${markdownText(detail)} |`);
     }
   }
 
@@ -319,7 +315,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
     } else {
       for (const { cv, sboms } of sbomCarriers) {
         for (const r of sboms) {
-          push(`- ${inline(cv.id)}: \`${inline(r.name)}\` (${r.sbom!.format}, ${formatBytes(r.sbom!.size)})`);
+          push(`- ${markdownText(cv.id)}: ${markdownText(r.name)} (${r.sbom!.format}, ${formatBytes(r.sbom!.size)})`);
         }
       }
     }
@@ -334,7 +330,7 @@ export function acceptanceReport(input: AcceptanceReportInput): AcceptanceReport
     push();
     push(`## Findings (${findings.length})`);
     push();
-    for (const d of findings.slice(0, 50)) push(`- ${d.severity}: ${inline(d.message)}`);
+    for (const d of findings.slice(0, 50)) push(`- ${d.severity}: ${markdownText(d.message)}`);
     if (findings.length > 50) push(`- ... and ${findings.length - 50} more`);
   }
   push();
@@ -408,7 +404,7 @@ function packagesSection(bundle: OcmBundle, { model, licenses, conflicts }: Pack
   );
   out.push('');
   if (model.ecosystems.length > 0) {
-    out.push(`- Ecosystems (purl type): ${model.ecosystems.map((e) => `${inline(e.ecosystem ?? 'without purl')} ${e.packages}`).join(', ')}`);
+    out.push(`- Ecosystems (purl type): ${model.ecosystems.map((e) => `${markdownText(e.ecosystem ?? 'without purl')} ${e.packages}`).join(', ')}`);
   }
   const kinds = (Object.keys(KIND_LABEL) as (keyof typeof KIND_LABEL)[])
     .filter((k) => licenses.kinds[k] > 0)
@@ -417,10 +413,10 @@ function packagesSection(bundle: OcmBundle, { model, licenses, conflicts }: Pack
     `- License identifiers: ${licenses.rows.length} distinct${kinds.length > 0 ? ` (${kinds.join(', ')})` : ''}; ${licenses.withoutLicense} package(s) without a license${licenses.subjectsWithoutLicense > 0 ? ` (${licenses.subjectsWithoutLicense} of them SBOM subjects)` : ''}; ${licenses.unparsed.reduce((n, u) => n + u.packages, 0)} with a value that is not an SPDX expression`,
   );
   if (licenses.rows.length > 0) {
-    const top = licenses.rows.slice(0, 10).map((r) => `${inline(r.id)} (${r.packages})`);
+    const top = licenses.rows.slice(0, 10).map((r) => `${markdownText(r.id)} (${r.packages})`);
     out.push(`- Most named: ${top.join(', ')}${licenses.rows.length > 10 ? `, and ${licenses.rows.length - 10} more` : ''}`);
   }
-  const where = (ref: ResourceRef) => inline(`${ref.cvId} ${resourceAt(bundle, ref)?.name ?? '?'}`);
+  const where = (ref: ResourceRef) => markdownText(`${ref.cvId} ${resourceAt(bundle, ref)?.name ?? '?'}`);
   if (model.scope.notListed.length > 0) {
     out.push(
       `- Not covered by this list: ${model.scope.notListed.map(({ row, reason }) => `${where(row.artifact)} (${NOT_LISTED_LABEL[reason]})`).join('; ')}`,
@@ -447,7 +443,7 @@ function packagesSection(bundle: OcmBundle, { model, licenses, conflicts }: Pack
         (v) => `${v.version} in ${v.package.places.map((p) => placeLabel(bundle, p)).join(', ')}`,
       );
       const identity = conflict.key.startsWith('purl:') ? ` (${conflict.key.slice('purl:'.length)})` : '';
-      out.push(`| ${inline(conflict.name + identity)} | ${inline(versions.join('; '))} |`);
+      out.push(`| ${markdownText(conflict.name + identity)} | ${markdownText(versions.join('; '))} |`);
     }
     if (across.length > 15) out.push('', `... and ${across.length - 15} more in the package views and the JSON report.`);
   }
@@ -505,8 +501,8 @@ function vexLine(vex: DeliveryVex, sources: readonly VexSource[]): string {
 
 function originLabel(bundle: OcmBundle, origin: VexOrigin): string {
   return origin.kind === 'resource'
-    ? inline(`${origin.ref.cvId} ${resourceAt(bundle, origin.ref)?.name ?? '?'}`)
-    : `added file ${inline(origin.fileName)}`;
+    ? markdownText(`${origin.ref.cvId} ${resourceAt(bundle, origin.ref)?.name ?? '?'}`)
+    : `added file ${markdownText(origin.fileName)}`;
 }
 
 const VEX_STATE_LABEL = {
@@ -528,11 +524,11 @@ function vexSection(bundle: OcmBundle, vex: DeliveryVex, sources: readonly VexSo
       const tr = d.format === 'csaf' ? tr03191Summary(d) : undefined;
       const format = d.format === 'csaf' ? `CSAF${tr ? ` (BSI TR-03191: ${tr.passed} of ${tr.total})` : ''}` : 'OpenVEX';
       out.push(
-        `| ${inline(d.title ?? d.id)} | ${format} | ${originLabel(bundle, source.origin)} | ${d.statements.length} | read |`,
+        `| ${markdownText(d.title ?? d.id)} | ${format} | ${originLabel(bundle, source.origin)} | ${d.statements.length} | read |`,
       );
     } else {
       out.push(
-        `| ${inline(source.name)} | - | ${originLabel(bundle, source.origin)} | - | ${VEX_STATE_LABEL[source.state]}${source.reason ? `: ${inline(source.reason)}` : ''} |`,
+        `| ${markdownText(source.name)} | - | ${originLabel(bundle, source.origin)} | - | ${VEX_STATE_LABEL[source.state]}${source.reason ? `: ${markdownText(source.reason)}` : ''} |`,
       );
     }
   }
@@ -542,7 +538,7 @@ function vexSection(bundle: OcmBundle, vex: DeliveryVex, sources: readonly VexSo
     `- Packages: ${c.affected} affected, ${c.under_investigation} under investigation, ${c.fixed} fixed, ${c.not_affected} not affected; ${c.without} with a purl or CPE but no statement; ${c.unmatchable} without either`,
   );
   if (vex.unmatched.length > 0) {
-    const ids = [...new Set(vex.unmatched.map((u) => inline(u.vulnerability)))];
+    const ids = [...new Set(vex.unmatched.map((u) => markdownText(u.vulnerability)))];
     out.push(
       `- Statements that name no package in the list: ${vex.unmatched.length} (${ids.slice(0, 10).join(', ')}${ids.length > 10 ? ', ...' : ''}). Their products may still ship in an artifact the package list does not cover${c.unmatchable > 0 ? `, or as one of the ${c.unmatchable} package(s) without a purl or CPE, which no statement can name` : ''}.`,
     );
@@ -558,7 +554,7 @@ function vexSection(bundle: OcmBundle, vex: DeliveryVex, sources: readonly VexSo
           : v.packages
               .map(({ pkg, finding }) => {
                 const where = pkg.places.map((p) => placeLabel(bundle, p)).join(', ');
-                return inline(`${pkg.name} ${pkg.version ?? ''}`) + `${where ? ` in ${inline(where)}` : ''} (${VEX_STATUS_LABEL[finding.status]})`;
+                return markdownText(`${pkg.name} ${pkg.version ?? ''}`) + `${where ? ` in ${markdownText(where)}` : ''} (${VEX_STATUS_LABEL[finding.status]})`;
               })
               .join('; ');
       // The note of a package in the vulnerability's own status: a sibling's
@@ -568,7 +564,7 @@ function vexSection(bundle: OcmBundle, vex: DeliveryVex, sources: readonly VexSo
           .filter(({ finding }) => finding.status === v.status)
           .map(({ finding }) => finding.actionStatement ?? finding.impactStatement ?? finding.justification)
           .find(Boolean) ?? '-';
-      out.push(`| ${inline(v.id)} | ${VEX_STATUS_LABEL[v.status]} | ${packages} | ${inline(note)} |`);
+      out.push(`| ${markdownText(v.id)} | ${VEX_STATUS_LABEL[v.status]} | ${packages} | ${markdownText(note)} |`);
     }
     if (actionable.length > 25) out.push('', `... and ${actionable.length - 25} more in the JSON report.`);
   }
@@ -698,9 +694,9 @@ function evidenceSection(
     out.push('', '| Component version | Artifact | Type | SBOM | Binding |', '| --- | --- | --- | --- | --- |');
     for (const row of rows) {
       const artifact = resourceAt(bundle, row.artifact);
-      const sboms = inline(row.sboms.map((ref) => resourceAt(bundle, ref)?.name ?? '?').join(', ') || '-');
+      const sboms = markdownText(row.sboms.map((ref) => resourceAt(bundle, ref)?.name ?? '?').join(', ') || '-');
       out.push(
-        `| ${inline(row.artifact.cvId)} | ${inline(artifact?.name ?? '?')} | ${inline(artifact?.type ?? '-')}${row.expected ? '' : ' (optional)'} | ${sboms} | ${inline(coverageLabel(row))} |`,
+        `| ${markdownText(row.artifact.cvId)} | ${markdownText(artifact?.name ?? '?')} | ${markdownText(artifact?.type ?? '-')}${row.expected ? '' : ' (optional)'} | ${sboms} | ${markdownText(coverageLabel(row))} |`,
       );
     }
   }
@@ -717,14 +713,14 @@ function evidenceSection(
     const analysis = occurrence.sha1 ? analyses[occurrence.sha1] : undefined;
     if (analysis?.state !== 'analyzed') {
       const why = occurrence.presence === 'external' ? 'external, not analysed' : occurrence.presence === 'deferred' ? 'deferred (size budget)' : 'unreadable';
-      out.push(`| ${inline(occurrence.at.cvId)} | ${inline(occurrence.name)} | ${why} | - | - | - | - | - | - |`);
+      out.push(`| ${markdownText(occurrence.at.cvId)} | ${markdownText(occurrence.name)} | ${why} | - | - | - | - | - | - |`);
       continue;
     }
     const s = analysis.summary;
     const subject = [s.subject.name, s.subject.version && shortDigest(s.subject.version)].filter(Boolean).join(' ') || '-';
     const bsi = bsiLabel(s.profiles.bsi);
     out.push(
-      `| ${inline(occurrence.at.cvId)} | ${inline(occurrence.name)} | ${inline(s.spec)} | ${inline(generators(s.creators))} | ${s.packages} | ${inline(subject)} | ${bindingLabel(occurrence.binding)} | ${ntiaLabel(ntiaSummary(s.profiles.ntia))} | ${bsi} |`,
+      `| ${markdownText(occurrence.at.cvId)} | ${markdownText(occurrence.name)} | ${markdownText(s.spec)} | ${markdownText(generators(s.creators))} | ${s.packages} | ${markdownText(subject)} | ${bindingLabel(occurrence.binding)} | ${ntiaLabel(ntiaSummary(s.profiles.ntia))} | ${bsi} |`,
     );
   }
   out.push(

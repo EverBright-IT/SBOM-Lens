@@ -7,14 +7,14 @@ Marketplace.
 
 | Job | Pipeline | When | Blocking | What it does |
 | --- | --- | --- | --- | --- |
-| `test` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | lint, typecheck, unit tests, and the generated SPDX License List and Cryptography Registry modules must match their sources (`--check` mode of the generators) |
-| `osv-scan` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | known vulnerabilities in `package-lock.json` via [osv-scanner](https://google.github.io/osv-scanner/) |
-| `build`, `build-ocm2` | GitLab + GitHub | every push (GitHub: also pull requests) | yes | production builds, with gates that fail when one product's name or OCM delivery code reaches the other product's bundle |
+| `test` | GitLab + GitHub | every push (GitHub: pushes to `main` and pull requests) | yes | lint, typecheck, unit tests, and the generated modules (SPDX License List, Cryptography Registry, ScanCode licence classes) must match their sources (`--check` mode of the generators) |
+| `osv-scan` | GitLab + GitHub | every push (GitHub: pushes to `main` and pull requests) | yes | known vulnerabilities in `package-lock.json` via [osv-scanner](https://google.github.io/osv-scanner/) |
+| `build`, `build-ocm2` | GitLab + GitHub | every push (GitHub: pushes to `main` and pull requests) | yes | production builds. `build` fails when the name OCM Lens or OCM delivery code reaches the SBOM Lens bundle; `build-ocm2` fails when that code is missing from OCM Lens, or when a bundled demo delivery differs from its test fixture |
 | `semgrep-sast` | GitLab (template) | every push | findings reported as artifacts | static analysis of the TS/JS sources |
 | `secret_detection` | GitLab (template) | every push | findings reported as artifacts | committed-credential scan |
 | `renovate` | GitLab | scheduled pipeline only | - | opens dependency-update merge requests |
-| `image-scan` | GitLab | tags | yes | Trivy scan of the released container image (HIGH and CRITICAL, fixable) |
-| `self-sbom` | GitLab + GitHub | tags | no | syft generates `sbomlens-<tag>.spdx.json`: every release ships its own SBOM, which opens in SBOM Lens |
+| `image-scan` | GitLab | SBOM Lens tags (`v*`) | yes | Trivy scan of the released container image (HIGH and CRITICAL, fixable); the bundled example SBOMs are left out, since Trivy would report their packages as part of the image |
+| `self-sbom` | GitLab + GitHub | SBOM Lens tags (`v*`) | no | syft generates `sbomlens-<tag>.spdx.json`: every SBOM Lens release ships its own SBOM, which opens in SBOM Lens |
 | `publish-marketplace` | GitHub | by hand | - | publishes the vsix GitLab built to the VS Code Marketplace, held against its SHA-256, after a reviewer's approval and without a stored token; see [DEVELOPMENT.md](../apps/vscode/DEVELOPMENT.md#publishing) |
 
 Build outputs, fixtures, and bundled examples are excluded from SAST via
@@ -55,6 +55,8 @@ diverges.
   or newer. The repository carries no ignore today.
 - **Trivy**: add a `.trivyignore` file (one CVE id per line, with a comment
   why). `--ignore-unfixed` is already set, so only fixable findings block.
+  The image is pinned by digest, because the job holds the registry
+  credentials; an update changes version and digest together.
 - **SAST and secret detection**: prefer fixing; for a true false positive use
   a `// nosemgrep` comment with a justification.
 

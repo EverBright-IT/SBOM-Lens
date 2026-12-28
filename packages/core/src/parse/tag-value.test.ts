@@ -198,3 +198,65 @@ describe('tag-value parser: tag names on the prototype chain', () => {
     expect(JSON.stringify(app)).not.toContain('native code');
   });
 });
+
+describe('tag-value parser: values that used to stop the reader', () => {
+  function read(...lines: string[]) {
+    const text = [
+      'SPDXVersion: SPDX-2.3',
+      'DataLicense: CC0-1.0',
+      'SPDXID: SPDXRef-DOCUMENT',
+      'DocumentName: hard-values',
+      'DocumentNamespace: https://example.org/spdxdocs/hard-values',
+      ...lines,
+      '',
+    ].join('\n');
+    const { document } = parseDocument({ fileName: 'hard.spdx', text, sha1: '8'.repeat(40), byteSize: text.length });
+    expect(document).not.toBeNull();
+    return document!;
+  }
+
+  it('keeps a purl version with a malformed percent escape as written and reads the rest', () => {
+    const doc = read(
+      'PackageName: broken',
+      'SPDXID: SPDXRef-broken',
+      'ExternalRef: PACKAGE-MANAGER purl pkg:generic/broken@100%',
+      'PackageName: truncated',
+      'SPDXID: SPDXRef-truncated',
+      'ExternalRef: PACKAGE-MANAGER purl pkg:generic/truncated@1.0%E4%BD',
+      'PackageName: encoded',
+      'SPDXID: SPDXRef-encoded',
+      'ExternalRef: PACKAGE-MANAGER purl pkg:generic/encoded@1.0%2Bbuild.5',
+    );
+    expect(doc.elements.map((e) => [e.name, e.version])).toEqual([
+      ['broken', '100%'],
+      ['truncated', '1.0%E4%BD'],
+      ['encoded', '1.0+build.5'],
+    ]);
+  });
+
+  it('reads an ExternalDocumentRef whose parts stand on separate lines', () => {
+    const doc = read(
+      'ExternalDocumentRef: <text>DocumentRef-a',
+      '  https://example.org/a.spdx',
+      `  SHA1: ${'a'.repeat(40)}</text>`,
+    );
+    expect(doc.externalDocumentRefs).toEqual([
+      { docRef: 'DocumentRef-a', uri: 'https://example.org/a.spdx', checksum: { algorithm: 'SHA1', value: 'a'.repeat(40) } },
+    ]);
+  });
+
+  it('refuses an ExternalDocumentRef with a long run of whitespace in linear time', () => {
+    const started = performance.now();
+    const doc = read(
+      `ExternalDocumentRef: <text>DocumentRef-a https://example.org/a.spdx${' '.repeat(100_000)}SHA1:`,
+      `${'a'.repeat(40)}</text>`,
+      'PackageName: app',
+      'SPDXID: SPDXRef-app',
+    );
+    const elapsed = performance.now() - started;
+    expect(doc.externalDocumentRefs).toEqual([]);
+    expect(doc.diagnostics.map((d) => d.code)).toContain('EXTREF_MALFORMED');
+    expect(doc.elements.map((e) => e.name)).toEqual(['app']);
+    expect(elapsed).toBeLessThan(250);
+  });
+});

@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { useMemo, useRef, useState } from 'react';
 import type { InventoryRow, InventorySortKey, SearchFacets, VexStatus } from '@sbomlens/core';
 import {
+  compareText,
   VEX_STATUS_ORDER,
   effectiveLicense,
   inventoryRows,
@@ -15,16 +16,14 @@ import { useSearchFacets } from '../../app/selectors';
 import { docAccent } from '../docColors';
 import { VEX_CAPPED_NOTE, useAppStore } from '../../app/store';
 import { host } from '../../host/adapter';
+import { clip, clipTitle } from '../clip';
 import { FacetChips } from '../FacetChips';
 import { revealElement } from '../navigate';
 import { formatCount } from '../nodeInfo';
 import { VEX_STATUS_LABEL, VexStatusChip } from '../detail/VexSection';
+import { INVENTORY_GRID, INVENTORY_GRID_VEX } from './inventoryLayout';
 
 const ROW_HEIGHT = 28;
-const GRID =
-  'grid grid-cols-[minmax(10rem,1.7fr)_minmax(5rem,0.7fr)_minmax(7rem,1fr)_minmax(8rem,1fr)_minmax(5.5rem,0.7fr)_minmax(10rem,1.7fr)_minmax(7rem,1fr)] gap-x-3';
-const GRID_VEX =
-  'grid grid-cols-[minmax(10rem,1.7fr)_minmax(5rem,0.7fr)_minmax(7rem,1fr)_minmax(8rem,1fr)_minmax(5.5rem,0.7fr)_minmax(9rem,1.5fr)_minmax(6.5rem,0.8fr)_minmax(7rem,1fr)] gap-x-3';
 
 type SortKey = InventorySortKey | 'vex';
 
@@ -92,7 +91,7 @@ export function InventoryView() {
     };
     const sign = sortDir === 'asc' ? 1 : -1;
     return [...vexFiltered].sort(
-      (a, b) => sign * (rank(a) - rank(b)) || a.element.name.localeCompare(b.element.name),
+      (a, b) => sign * (rank(a) - rank(b)) || compareText(a.element.name, b.element.name),
     );
   }, [vexFiltered, sortKey, sortDir, vex.findings]);
 
@@ -121,7 +120,7 @@ export function InventoryView() {
     });
   };
 
-  const grid = vexActive ? GRID_VEX : GRID;
+  const grid = vexActive ? INVENTORY_GRID_VEX : INVENTORY_GRID;
   const columns: { key: SortKey; label: string }[] = vexActive
     ? [...COLUMNS.slice(0, 6), { key: 'vex', label: 'VEX' }, COLUMNS[6]!]
     : COLUMNS;
@@ -130,7 +129,10 @@ export function InventoryView() {
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 dark:border-slate-800">
+      {/* The toolbar takes the width of the view and never asks for more
+          (inline-size containment): whatever a chip holds, it wraps or ends
+          in an ellipsis instead of widening the app, header included. */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 contain-inline-size dark:border-slate-800">
         {scope && (
           <button
             type="button"
@@ -140,11 +142,11 @@ export function InventoryView() {
               (scope.capped ? ' (traversal capped: very large subtree)' : '') +
               '. Click to show everything again'
             }
-            className="flex items-center gap-1 rounded-full border border-accent-300 bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-800 hover:border-accent-400 dark:border-accent-700 dark:bg-accent-950 dark:text-accent-200"
+            className="flex max-w-full items-center gap-1 rounded-full border border-accent-300 bg-accent-50 px-2 py-0.5 text-[11px] font-medium text-accent-800 hover:border-accent-400 dark:border-accent-700 dark:bg-accent-950 dark:text-accent-200"
           >
-            ⊂ {scope.rootLabel}
-            {scope.capped && <span className="text-amber-600 dark:text-amber-400">· capped</span>}
-            <span aria-hidden>×</span>
+            <span className="truncate">⊂ {scope.rootLabel}</span>
+            {scope.capped && <span className="shrink-0 text-amber-600 dark:text-amber-400">· capped</span>}
+            <span aria-hidden className="shrink-0">×</span>
           </button>
         )}
         <FacetChips />
@@ -202,99 +204,101 @@ export function InventoryView() {
         </button>
       </div>
 
-      <div
-        className={clsx(
-          grid,
-          'border-b border-slate-200 px-4 py-1.5 text-[11px] font-medium tracking-wide text-slate-400 uppercase select-none dark:border-slate-800',
-        )}
-      >
-        {columns.map((col) => (
-          <button
-            key={col.key}
-            type="button"
-            onClick={() => onSort(col.key)}
-            className="flex items-center gap-1 truncate text-left uppercase hover:text-slate-600 dark:hover:text-slate-300"
-          >
-            {col.label}
-            {sortKey === col.key && <span className="text-accent-500">{sortDir === 'asc' ? '▲' : '▼'}</span>}
-          </button>
-        ))}
-      </div>
-
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-        <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
-          {virtualizer.getVirtualItems().map((item) => {
-            const row = sorted[item.index]!;
-            const license = effectiveLicense(row.element);
-            const findings = vexActive ? vex.findings.get(row.element.id) : undefined;
-            const worst = worstVexStatus(findings);
-            return (
+        {/* Narrower than its columns, the table scrolls sideways, header and rows together. */}
+        <div className="min-w-min">
+          <div
+            className={clsx(
+              grid,
+              'sticky top-0 z-10 border-b border-slate-200 bg-white px-4 py-1.5 text-[11px] font-medium tracking-wide text-slate-400 uppercase select-none dark:border-slate-800 dark:bg-slate-950',
+            )}
+          >
+            {columns.map((col) => (
               <button
-                key={row.element.id}
+                key={col.key}
                 type="button"
-                onClick={() => {
-                  actions.setView('explore');
-                  revealElement(row.element.id);
-                }}
-                className={clsx(
-                  grid,
-                  'absolute inset-x-0 items-center px-4 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-900',
-                )}
-                style={{ top: item.start, height: ROW_HEIGHT }}
+                onClick={() => onSort(col.key)}
+                className="flex items-center gap-1 truncate text-left uppercase hover:text-slate-600 dark:hover:text-slate-300"
               >
-                <span className="truncate" title={row.element.name}>
-                  {row.element.name}
-                </span>
-                <span className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">
-                  {row.element.version}
-                </span>
-                <span className="truncate text-xs text-slate-500 dark:text-slate-400" title={license}>
-                  {license}
-                </span>
-                <span
-                  className="truncate text-xs text-slate-500 dark:text-slate-400"
-                  title={
-                    row.element.supplierCountry
-                      ? `${row.element.supplier ?? ''} (country as stated: ${row.element.supplierCountry})`
-                      : row.element.supplier
-                  }
-                >
-                  {row.element.supplier?.replace(/^Organization: /, '')}
-                  {row.element.supplierCountry && (
-                    <span className="text-slate-400 dark:text-slate-500"> · {row.element.supplierCountry}</span>
-                  )}
-                </span>
-                <span className="truncate text-[11px] text-slate-400">{row.element.purpose?.toLowerCase()}</span>
-                <span className="truncate font-mono text-[11px] text-slate-400" title={row.element.purl}>
-                  {row.element.purl}
-                </span>
-                {vexActive && (
-                  <span className="min-w-0 truncate">
-                    {worst && (
-                      <>
-                        <VexStatusChip status={worst} small />
-                        {findings!.length > 1 && (
-                          <span className="ml-1 align-middle text-[10px] text-slate-400 tabular-nums">
-                            ×{findings!.length}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </span>
-                )}
-                <span className="min-w-0" title={row.docName}>
-                  <span
-                    className={clsx(
-                      'inline-block max-w-full truncate rounded-sm border px-1 align-middle text-[10px]',
-                      docAccent(row.docName).chip,
-                    )}
-                  >
-                    {row.docName}
-                  </span>
-                </span>
+                {col.label}
+                {sortKey === col.key && <span className="text-accent-500">{sortDir === 'asc' ? '▲' : '▼'}</span>}
               </button>
-            );
-          })}
+            ))}
+          </div>
+          <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const row = sorted[item.index]!;
+              const license = effectiveLicense(row.element);
+              const findings = vexActive ? vex.findings.get(row.element.id) : undefined;
+              const worst = worstVexStatus(findings);
+              return (
+                <button
+                  key={row.element.id}
+                  type="button"
+                  onClick={() => {
+                    actions.setView('explore');
+                    revealElement(row.element.id);
+                  }}
+                  className={clsx(
+                    grid,
+                    'absolute inset-x-0 items-center px-4 text-left text-[13px] hover:bg-slate-50 dark:hover:bg-slate-900',
+                  )}
+                  style={{ top: item.start, height: ROW_HEIGHT }}
+                >
+                  <span className="truncate" title={clipTitle(row.element.name)}>
+                    {clip(row.element.name)}
+                  </span>
+                  <span className="truncate font-mono text-xs text-slate-500 dark:text-slate-400">
+                    {row.element.version && clip(row.element.version)}
+                  </span>
+                  <span className="truncate text-xs text-slate-500 dark:text-slate-400" title={license && clipTitle(license)}>
+                    {license && clip(license)}
+                  </span>
+                  <span
+                    className="truncate text-xs text-slate-500 dark:text-slate-400"
+                    title={
+                      row.element.supplierCountry
+                        ? `${clipTitle(row.element.supplier ?? '')} (country as stated: ${row.element.supplierCountry})`
+                        : row.element.supplier && clipTitle(row.element.supplier)
+                    }
+                  >
+                    {row.element.supplier && clip(row.element.supplier.replace(/^Organization: /, ''))}
+                    {row.element.supplierCountry && (
+                      <span className="text-slate-400 dark:text-slate-500"> · {row.element.supplierCountry}</span>
+                    )}
+                  </span>
+                  <span className="truncate text-[11px] text-slate-400">{row.element.purpose && clip(row.element.purpose.toLowerCase())}</span>
+                  <span className="truncate font-mono text-[11px] text-slate-400" title={row.element.purl && clipTitle(row.element.purl)}>
+                    {row.element.purl && clip(row.element.purl)}
+                  </span>
+                  {vexActive && (
+                    <span className="min-w-0 truncate">
+                      {worst && (
+                        <>
+                          <VexStatusChip status={worst} small />
+                          {findings!.length > 1 && (
+                            <span className="ml-1 align-middle text-[10px] text-slate-400 tabular-nums">
+                              ×{findings!.length}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                  )}
+                  <span className="min-w-0" title={clipTitle(row.docName)}>
+                    <span
+                      className={clsx(
+                        'inline-block max-w-full truncate rounded-sm border px-1 align-middle text-[10px]',
+                        docAccent(row.docName).chip,
+                      )}
+                    >
+                      {clip(row.docName)}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

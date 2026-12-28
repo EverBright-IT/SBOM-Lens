@@ -93,8 +93,10 @@ export function Section({
  * ⓘ hover tooltip carrying the spec's own field documentation (SPDX 2.3,
  * SPDX 3.0.1 or CycloneDX, depending on the document model, see
  * specDocs.ts). With a specUrl it becomes a link straight into the rendered
- * spec chapter. Only the generated SPDX 2.3 set carries no specName and
- * takes the fallback; any other set has to name its specification.
+ * spec chapter. VS Code opens it from a click listener on the window, so
+ * nothing may stop the click on its way there. Only the generated SPDX 2.3
+ * set carries no specName and takes the fallback; any other set has to name
+ * its specification.
  */
 export function SpecInfo({ doc }: { doc: SpecFieldDoc & { specName?: string } }) {
   const specName = doc.specName ?? 'SPDX 2.3';
@@ -108,7 +110,6 @@ export function SpecInfo({ doc }: { doc: SpecFieldDoc & { specName?: string } })
         rel="noreferrer"
         title={`${doc.description}\n\nOpen this field in the ${specName} specification`}
         aria-label={`${doc.description} (opens ${specName} specification)`}
-        onClick={(e) => e.stopPropagation()}
         className={className}
       >
         <InfoIcon />

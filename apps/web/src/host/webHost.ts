@@ -1,4 +1,33 @@
 import type { HostAdapter } from './adapter';
+import { MAX_DOCUMENT_BYTES } from './adapter';
+
+/** How long a server may take to start its answer. The body may take as long as it needs. */
+const ANSWER_TIMEOUT_MS = 60_000;
+
+/** The body up to `max` bytes, counted as they arrive; undefined past that. Rejects when the connection breaks. */
+export async function readBody(response: Response, max: number): Promise<ArrayBuffer | undefined> {
+  if (!response.body) return new ArrayBuffer(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      void reader.cancel().catch(() => {});
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes.buffer;
+}
 
 /**
  * The browser host: plain fetch, localStorage prefs, sessionStorage secrets
@@ -8,20 +37,33 @@ export const webHost: HostAdapter = {
   kind: 'web',
   caps: { catalog: true },
 
-  async fetchDocument(url, headers = {}) {
+  async fetchDocument(url, headers = {}, signal) {
     let response: Response;
+    const waiting = new AbortController();
+    const giveUp = () => waiting.abort();
+    const timer = setTimeout(giveUp, ANSWER_TIMEOUT_MS);
+    signal?.addEventListener('abort', giveUp);
+    if (signal?.aborted) giveUp();
     try {
       // Never follow a redirect: the browser would repeat the request against
       // whatever address the answer names, custom headers such as
       // PRIVATE-TOKEN included (only Authorization is dropped cross-origin).
-      response = await fetch(url, { headers, redirect: 'error' });
+      response = await fetch(url, { headers, redirect: 'error', signal: waiting.signal });
     } catch {
       return { ok: false };
+    } finally {
+      clearTimeout(timer);
     }
     if (!response.ok) {
       return { ok: false, status: response.status, statusText: response.statusText };
     }
-    return { ok: true, bytes: await response.arrayBuffer() };
+    try {
+      const bytes = await readBody(response, MAX_DOCUMENT_BYTES);
+      return bytes ? { ok: true, bytes } : { ok: false, tooLarge: true };
+    } catch {
+      // The connection dropped while the body arrived.
+      return { ok: false, interrupted: true };
+    }
   },
 
   readPref(key) {

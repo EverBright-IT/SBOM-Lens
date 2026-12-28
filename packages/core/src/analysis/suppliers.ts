@@ -1,6 +1,7 @@
 import type { SbomElement } from '../model/document';
 import type { DocumentId } from '../model/ids';
 import { licenseExpressionError, licenseIdsInExpression } from '../parse/spec-lint';
+import { compareText } from '../util/collate';
 import { csvCell } from '../util/csv';
 import type { WorkspaceState } from '../workspace/workspace';
 
@@ -357,13 +358,6 @@ function alternativeSpellings(names: readonly string[]): Map<string, Spellings> 
 function spellingFields(spellings: Spellings | undefined): Pick<SupplierRow, 'alsoWrittenAs' | 'alsoWrittenAsLeftOut'> {
   if (!spellings) return {};
   return { alsoWrittenAs: spellings.names, ...(spellings.leftOut > 0 ? { alsoWrittenAsLeftOut: spellings.leftOut } : {}) };
-}
-
-const collator = new Intl.Collator('en');
-
-/** Locale order, then code units, so equal-looking names keep one stable order. */
-function compareText(a: string, b: string): number {
-  return collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
 function sharePercent(packages: number, total: number): number {

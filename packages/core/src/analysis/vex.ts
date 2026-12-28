@@ -5,6 +5,7 @@ import type { DocumentId, ElementId } from '../model/ids';
 import type { WorkspaceState } from '../workspace/workspace';
 import { cpeMatchKey, elementCpeKeys } from './cpe';
 import { splitPurl } from './purl';
+import { compareText } from '../util/collate';
 import { contextText } from '../util/jsonld-context';
 
 /**
@@ -592,7 +593,7 @@ export function matchVexWithin(
         .sort(
           (a, b) =>
             VEX_STATUS_ORDER.indexOf(a.status) - VEX_STATUS_ORDER.indexOf(b.status) ||
-            a.vulnerability.localeCompare(b.vulnerability),
+            compareText(a.vulnerability, b.vulnerability),
         );
       findings.set(element.id, list);
     }

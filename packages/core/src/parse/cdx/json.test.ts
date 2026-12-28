@@ -424,6 +424,13 @@ describe('CycloneDX persistent identifiers (1.6)', () => {
   const read = (...components: Record<string, unknown>[]) =>
     parseDocument(input('ids.cdx.json', bom({ components }))).document!.elements;
 
+  it('takes no absence for an identifier, and keeps a bounded number of them', () => {
+    const [none] = read(component('none', { swhid: ['NOASSERTION', ' NONE '], omniborId: 'NOASSERTION' }));
+    expect(none!.externalRefs).toBeUndefined();
+    const [many] = read(component('many', { swhid: Array.from({ length: 100_000 }, (_, i) => `swh:1:cnt:${i}`) }));
+    expect(many!.externalRefs).toHaveLength(64);
+  });
+
   it('reads omniborId and swhid as identifiers of the component, in order', () => {
     const [both] = read(component('both', { omniborId: [GITOID, GITOID_256], swhid: [SWHID] }));
     expect(both!.externalRefs).toEqual([

@@ -17,7 +17,7 @@ export function StatusBar() {
     stats.diagnostics.errors + stats.diagnostics.warnings + stats.diagnostics.infos;
 
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-4 border-t border-slate-200 bg-slate-50 px-3 text-[11px] text-slate-500 tabular-nums dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+    <footer className="flex h-7 shrink-0 items-center gap-4 overflow-x-auto border-t border-slate-200 bg-slate-50 px-3 text-[11px] whitespace-nowrap text-slate-500 tabular-nums [scrollbar-width:none] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
       <button
         type="button"
         title="Manage documents"
@@ -59,7 +59,7 @@ export function StatusBar() {
       ) : (
         parsing.active > 0 && (
           <span className="text-accent-600 dark:text-accent-400">
-            Parsing {parsing.total - parsing.active + 1}/{parsing.total}...
+            Loading {parsing.total - parsing.active + 1}/{parsing.total}...
           </span>
         )
       )}

@@ -72,7 +72,7 @@ whether digests and signatures hold.
 - **Private by design.** Everything is parsed locally inside the editor.
   Nothing is uploaded anywhere.
 
-> Working with **SPDX** documents? That is
+> Working with **SPDX** or **CycloneDX** SBOMs outside a delivery? That is
 > [SBOM Lens](https://open-vsx.org/extension/everbright-it/sbomlens), the
 > sibling extension: cascades, licenses, VEX, compliance profiles.
 

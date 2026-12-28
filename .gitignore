@@ -8,6 +8,8 @@ coverage
 apps/vscode/out
 apps/vscode/media
 apps/vscode/LICENSE
+apps/vscode/NOTICE
+apps/vscode-ocm/NOTICE
 apps/vscode/CHANGELOG.md
 apps/vscode-ocm/out
 apps/vscode-ocm/media

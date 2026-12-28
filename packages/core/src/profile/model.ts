@@ -1,3 +1,5 @@
+import type { LicenseClass } from '../spec/license-classes';
+
 /**
  * Compliance profiles: declarative, enterprise-authored minimum requirements
  * for SBOM documents — pure data, no code execution. The built-in NTIA
@@ -62,6 +64,53 @@ export const PROFILE_SCHEMA_V6 = 'sbomlens-profile/v6';
  * below v7.
  */
 export const PROFILE_SCHEMA_V7 = 'sbomlens-profile/v7';
+/**
+ * v8 = v7 plus `licensePolicy`: decisions per licence class and per licence
+ * identifier that the licence review applies (analysis/license-review.ts).
+ * A profile may carry checks, a policy, or both; with a policy its `checks`
+ * may be absent or empty. An older engine would ignore the policy and reject
+ * a profile without checks anyway, hence the id; this engine refuses
+ * `licensePolicy` below v8.
+ */
+export const PROFILE_SCHEMA_V8 = 'sbomlens-profile/v8';
+
+/**
+ * v8: what a licence policy decides for a package. `review` is also what
+ * everything the policy does not name gets: nothing is allowed by omission.
+ */
+export type LicensePolicyLevel = 'allow' | 'review' | 'deny';
+
+export const LICENSE_POLICY_LEVELS: readonly LicensePolicyLevel[] = ['allow', 'review', 'deny'];
+
+/** A decision with the reason its author gives, shown next to the packages it decides. */
+export interface LicensePolicyEntry {
+  level: LicensePolicyLevel;
+  /** At most 200 characters. */
+  note?: string;
+}
+
+/**
+ * v8: a licence policy. Per identifier the most specific rule wins: the exact
+ * identifier WITH its exception, the exact identifier, the longest prefix
+ * ending in `*` (three characters at least before it), the class, and
+ * otherwise `review`. Identifiers match case-insensitively with the or-later
+ * `+` stripped; a rule for an identifier also holds with an exception, and an
+ * exception the list does not know makes the term at least as strict as the
+ * level of the class `unclear`. OR takes the best level of its operands, AND
+ * the worst, whatever their classes. Decisions, not interpretation: the
+ * policy says what its author wants looked at, not what a licence obliges.
+ */
+export interface LicensePolicy {
+  /** A level per class; a class left out is `review`. */
+  classes?: Partial<Record<LicenseClass, LicensePolicyLevel>>;
+  /**
+   * Keyed by an identifier (`MPL-2.0`), an identifier with its exception
+   * (`GPL-2.0-only WITH Classpath-exception-2.0`) or a prefix (`LicenseRef-acme-*`).
+   * At most 2,000 entries. Built without a prototype, so a key such as
+   * `constructor` reads only what the policy states.
+   */
+  licenses?: Record<string, LicensePolicyLevel | LicensePolicyEntry>;
+}
 
 /** Profiles larger than this are never sniffed or imported. */
 export const MAX_PROFILE_BYTES = 65536;
@@ -386,7 +435,8 @@ export interface ComplianceProfile {
     | typeof PROFILE_SCHEMA_V4
     | typeof PROFILE_SCHEMA_V5
     | typeof PROFILE_SCHEMA_V6
-    | typeof PROFILE_SCHEMA_V7;
+    | typeof PROFILE_SCHEMA_V7
+    | typeof PROFILE_SCHEMA_V8;
   name: string;
   description?: string;
   /**
@@ -397,5 +447,8 @@ export interface ComplianceProfile {
    */
   specUrl?: string;
   requires?: ProfileRequires;
+  /** Empty only in a v8 profile that carries a licence policy instead. */
   checks: ProfileCheck[];
+  /** v8: the decisions the licence review applies. */
+  licensePolicy?: LicensePolicy;
 }

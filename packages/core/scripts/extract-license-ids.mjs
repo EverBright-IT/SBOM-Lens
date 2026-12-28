@@ -6,8 +6,9 @@
  * Identifiers and their deprecation flag only. No licence texts, no
  * obligations, no categories: BSI TR-03183-2 §6.1 requires licences to be
  * stated as SPDX identifiers or expressions, and checking that needs the
- * list of identifiers and nothing else. Anything beyond validity would be an
- * interpretation this viewer deliberately does not make.
+ * list of identifiers and nothing else. The categories the licence review
+ * sorts by come from the ScanCode LicenseDB (extract-license-classes.mjs);
+ * neither list interprets obligations or compatibility.
  *
  * Run after bumping the source packages:  node packages/core/scripts/extract-license-ids.mjs
  */
@@ -35,8 +36,10 @@ const out = `/**
  * (CC-BY-3.0, see NOTICE). Do not edit by hand.
  *
  * Identifiers and deprecation flags only: enough to say whether a licence
- * field holds a valid SPDX identifier (BSI TR-03183-2 §6.1), and nothing that
- * would let this viewer rate a licence.
+ * field holds a valid SPDX identifier (BSI TR-03183-2 §6.1). The licence
+ * review sorts by the classes in license-classes.ts (ScanCode LicenseDB) or
+ * by a policy its user loads; it interprets no obligations and no
+ * compatibility.
  */
 
 const LICENSE_IDS: ReadonlySet<string> = new Set([

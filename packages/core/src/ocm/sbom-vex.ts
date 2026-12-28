@@ -2,6 +2,7 @@ import type { VexDocument, VexFinding, VexStatement, VexStatus } from '../analys
 import { VEX_INDEX_MAX, VEX_MATCH_MAX, VEX_STATUS_ORDER, matchVexWithin, worstVexStatus } from '../analysis/vex';
 import type { OcmBundle } from '../model/ocm-bundle';
 import { localBlobReference } from '../parse/ocm/access';
+import { compareText } from '../util/collate';
 import type { ResourceRef } from './sbom-evidence';
 import type { DeliveryPackage, DeliveryPackages, PackagePlace } from './sbom-packages';
 
@@ -254,7 +255,7 @@ export function deliveryVex(model: DeliveryPackages, sources: readonly VexSource
     vulnerability.places = [...places.values()].sort((a, b) => byPlaceOrder(a.place, b.place));
   }
   const vulnerabilities = [...rows.values()].sort(
-    (a, b) => rank(a.status) - rank(b.status) || a.id.localeCompare(b.id, 'en'),
+    (a, b) => rank(a.status) - rank(b.status) || compareText(a.id, b.id),
   );
 
   const counts = { ...emptyCounts(), without: 0, unmatchable: 0 };
@@ -299,7 +300,7 @@ function mergeFindings(held: readonly VexFinding[], more: readonly VexFinding[])
   }
   return [...byVulnerability.values()].sort(
     (a, b) =>
-      rank(a.status) - rank(b.status) || a.vulnerability.localeCompare(b.vulnerability, 'en'),
+      rank(a.status) - rank(b.status) || compareText(a.vulnerability, b.vulnerability),
   );
 }
 

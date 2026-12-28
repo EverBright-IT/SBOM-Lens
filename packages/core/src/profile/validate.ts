@@ -1,8 +1,22 @@
+import { parsePolicyKey } from '../analysis/license-expression';
+import type { LicenseClass } from '../spec/license-classes';
+import { LICENSE_CLASSES } from '../spec/license-classes';
 import { asArray, asString, isRecord } from '../util/narrow';
 import { compilePattern } from './pattern-matcher';
-import type { ComplianceProfile, CryptoField, ProfileSpecBaseline, DocumentField, PackageField, ProfileCheck } from './model';
+import type {
+  ComplianceProfile,
+  CryptoField,
+  DocumentField,
+  LicensePolicy,
+  LicensePolicyEntry,
+  LicensePolicyLevel,
+  PackageField,
+  ProfileCheck,
+  ProfileSpecBaseline,
+} from './model';
 import {
   CRYPTO_FIELDS,
+  LICENSE_POLICY_LEVELS,
   LICENSE_PACKAGE_FIELDS,
   MAX_PROFILE_BYTES,
   PROFILE_SCHEMA_V1,
@@ -12,6 +26,7 @@ import {
   PROFILE_SCHEMA_V5,
   PROFILE_SCHEMA_V6,
   PROFILE_SCHEMA_V7,
+  PROFILE_SCHEMA_V8,
   STRING_CRYPTO_FIELDS,
   STRING_PACKAGE_FIELDS,
   V4_DOCUMENT_FIELDS,
@@ -76,6 +91,7 @@ const SCHEMA_LEVEL: Record<string, number> = {
   [PROFILE_SCHEMA_V5]: 5,
   [PROFILE_SCHEMA_V6]: 6,
   [PROFILE_SCHEMA_V7]: 7,
+  [PROFILE_SCHEMA_V8]: 8,
 };
 const KNOWN_SCHEMAS: readonly ComplianceProfile['schema'][] = [
   PROFILE_SCHEMA_V1,
@@ -85,6 +101,7 @@ const KNOWN_SCHEMAS: readonly ComplianceProfile['schema'][] = [
   PROFILE_SCHEMA_V5,
   PROFILE_SCHEMA_V6,
   PROFILE_SCHEMA_V7,
+  PROFILE_SCHEMA_V8,
 ];
 const isKnownSchema = (value: unknown): value is ComplianceProfile['schema'] =>
   typeof value === 'string' && (KNOWN_SCHEMAS as readonly string[]).includes(value);
@@ -143,8 +160,21 @@ export function validateProfile(raw: unknown): ProfileValidation {
   if (!name) errors.push('missing "name"');
   else if (name.length > MAX_NAME) errors.push(`"name" exceeds ${MAX_NAME} characters`);
 
+  // v8: a licence policy may stand in for the checks. Below v8 the key is
+  // refused, and the checks stay required.
+  let licensePolicy: LicensePolicy | undefined;
+  if (Object.hasOwn(raw, 'licencePolicy')) errors.push('"licencePolicy" is no key of a profile: the policy is spelled "licensePolicy"');
+  if (raw.licensePolicy !== undefined) {
+    if (level < 8) errors.push(`"licensePolicy" requires schema "${PROFILE_SCHEMA_V8}"`);
+    else licensePolicy = validateLicensePolicy(raw.licensePolicy, errors);
+  }
+  const policyStated = raw.licensePolicy !== undefined && level >= 8;
+
+  if (raw.checks !== undefined && !Array.isArray(raw.checks)) errors.push('"checks" must be an array');
   const checksRaw = asArray(raw.checks);
-  if (checksRaw.length === 0) errors.push('"checks" must be a non-empty array');
+  if (checksRaw.length === 0 && !policyStated && (raw.checks === undefined || Array.isArray(raw.checks))) {
+    errors.push('"checks" must be a non-empty array');
+  }
   if (checksRaw.length > MAX_CHECKS) errors.push(`more than ${MAX_CHECKS} checks`);
 
   const checks: ProfileCheck[] = [];
@@ -164,8 +194,125 @@ export function validateProfile(raw: unknown): ProfileValidation {
       specUrl: asString(raw.specUrl),
       ...(requires ? { requires } : {}),
       checks,
+      ...(licensePolicy ? { licensePolicy } : {}),
     },
   };
+}
+
+const MAX_POLICY_ENTRIES = 2000;
+const MAX_POLICY_NOTE = 200;
+/** Characters of a rule's key. The longest identifier of the SPDX list with its longest exception has 80; a reference with a document prefix stays far below this. */
+const MAX_POLICY_KEY = 200;
+/** Entry errors listed one by one; the rest are counted in one line. */
+const MAX_POLICY_ENTRY_ERRORS = 20;
+const POLICY_KEYS = new Set(['classes', 'licenses']);
+const ENTRY_KEYS = new Set(['level', 'note']);
+
+const isLevel = (value: unknown): value is LicensePolicyLevel =>
+  typeof value === 'string' && (LICENSE_POLICY_LEVELS as readonly string[]).includes(value);
+
+/** A key or value from the profile, short enough for a message. */
+function shown(text: string): string {
+  return text.length > 80 ? `${text.slice(0, 80)}...` : text;
+}
+
+/**
+ * v8 `licensePolicy`, fail-closed: an unknown key, class or level rejects
+ * the profile, since a decision dropped silently would leave packages
+ * unreviewed. Object keys are read with Object.keys (own keys only), and
+ * the result is built without a prototype.
+ */
+function validateLicensePolicy(raw: unknown, errors: string[]): LicensePolicy | undefined {
+  if (!isRecord(raw)) {
+    errors.push('"licensePolicy" must be an object');
+    return undefined;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!POLICY_KEYS.has(key)) errors.push(`"licensePolicy": unknown key "${shown(key)}"`);
+  }
+  const policy: LicensePolicy = {};
+
+  if (raw.classes !== undefined) {
+    if (!isRecord(raw.classes)) errors.push('"licensePolicy.classes" must be an object');
+    else {
+      const classes: Partial<Record<LicenseClass, LicensePolicyLevel>> = Object.create(null) as Partial<Record<LicenseClass, LicensePolicyLevel>>;
+      for (const [cls, value] of Object.entries(raw.classes)) {
+        if (!(LICENSE_CLASSES as readonly string[]).includes(cls)) {
+          errors.push(`"licensePolicy.classes": unknown class "${shown(cls)}" (the classes are ${LICENSE_CLASSES.join(', ')})`);
+        } else if (!isLevel(value)) {
+          errors.push(`"licensePolicy.classes.${cls}" must be "allow", "review" or "deny"`);
+        } else {
+          classes[cls as LicenseClass] = value;
+        }
+      }
+      policy.classes = classes;
+    }
+  }
+
+  if (raw.licenses !== undefined) {
+    if (!isRecord(raw.licenses)) errors.push('"licensePolicy.licenses" must be an object');
+    else {
+      const keys = Object.keys(raw.licenses);
+      if (keys.length > MAX_POLICY_ENTRIES) {
+        errors.push(`"licensePolicy.licenses" holds more than ${MAX_POLICY_ENTRIES} entries`);
+      } else {
+        const licenses = Object.create(null) as Record<string, LicensePolicyLevel | LicensePolicyEntry>;
+        const seen = new Map<string, string>();
+        let invalid = 0;
+        const fail = (message: string) => {
+          invalid++;
+          if (invalid <= MAX_POLICY_ENTRY_ERRORS) errors.push(message);
+        };
+        for (const key of keys) {
+          const value = raw.licenses[key];
+          // The rule that decided is named next to every package it decides,
+          // so its key is bounded, and kept without surplus blanks.
+          if (key.length > MAX_POLICY_KEY) {
+            fail(`"licensePolicy.licenses": "${shown(key)}" exceeds ${MAX_POLICY_KEY} characters`);
+            continue;
+          }
+          const parsed = parsePolicyKey(key);
+          if (!parsed) {
+            fail(
+              `"licensePolicy.licenses": "${shown(key)}" is not an identifier, an identifier WITH an exception, or a prefix ending in "*" after at least three characters`,
+            );
+            continue;
+          }
+          const id = `${parsed.kind}:${parsed.norm}`;
+          const earlier = seen.get(id);
+          if (earlier !== undefined) {
+            fail(`"licensePolicy.licenses": "${shown(key)}" names the same as "${shown(earlier)}"`);
+            continue;
+          }
+          seen.set(id, key);
+          const entry = validatePolicyEntry(value, key);
+          if (typeof entry === 'string' && !isLevel(entry)) fail(entry);
+          else licenses[key.trim().replace(/\s+/g, ' ')] = entry as LicensePolicyLevel | LicensePolicyEntry;
+        }
+        if (invalid > MAX_POLICY_ENTRY_ERRORS) {
+          errors.push(`"licensePolicy.licenses": ${invalid - MAX_POLICY_ENTRY_ERRORS} more entries are invalid`);
+        }
+        policy.licenses = licenses;
+      }
+    }
+  }
+  return policy;
+}
+
+/** A level, or `{ level, note? }`; otherwise the error message (never a level, so the caller can tell). */
+function validatePolicyEntry(value: unknown, key: string): LicensePolicyLevel | LicensePolicyEntry | string {
+  const at = `"licensePolicy.licenses.${shown(key)}"`;
+  if (isLevel(value)) return value;
+  const wrong = `${at} must be "allow", "review" or "deny", or an object with "level" and "note"`;
+  if (!isRecord(value) || !isLevel(value.level)) return wrong;
+  for (const field of Object.keys(value)) {
+    if (!ENTRY_KEYS.has(field)) return `"licensePolicy.licenses.${shown(key)}": unknown key "${shown(field)}"`;
+  }
+  if (value.note === undefined) return { level: value.level };
+  if (typeof value.note !== 'string' || value.note.trim() === '' || value.note.length > MAX_POLICY_NOTE) {
+    return `"licensePolicy.licenses.${shown(key)}": "note" must be a non-empty string of at most ${MAX_POLICY_NOTE} characters`;
+  }
+  return { level: value.level, note: value.note };
 }
 
 function validateCheck(

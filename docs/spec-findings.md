@@ -155,8 +155,10 @@ readable and the cost of checking does not grow with the number of offenders.
   schema v4) and the Licenses view, both backed by a generated list of ids
   and deprecation flags only, matched case-insensitively as Annex D.2 asks;
   the Licenses view and its Markdown export name the list version they used. No
-  license texts and no obligations are vendored; rating licenses is a stated
-  non-goal.
+  license texts and no obligations are vendored. The licence review sorts
+  packages by the classes of the ScanCode LicenseDB or by a policy its user
+  loads ([licenses.md](licenses.md)); it interprets no obligations and no
+  compatibility.
 - **SPDX 3 relationship types.** SPDX 3 defines its own vocabulary, no list is
   vendored, and reusing the 2.3 one would flag legal types like
   `hasDeclaredLicense`. A wrong warning is worse than a missing one.

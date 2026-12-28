@@ -3,6 +3,7 @@ import { searchWorkspace } from '../graph/search';
 import type { SbomElement } from '../model/document';
 import { effectiveLicense } from '../model/document';
 import type { DocumentId, ElementId } from '../model/ids';
+import { collateBy } from '../util/collate';
 import { csvCell } from '../util/csv';
 import type { WorkspaceState } from '../workspace/workspace';
 import type { VexFinding } from './vex';
@@ -47,16 +48,12 @@ export function sortInventory(
   direction: 'asc' | 'desc',
 ): InventoryRow[] {
   const sign = direction === 'asc' ? 1 : -1;
-  const numeric = key === 'version';
-  return [...rows].sort(
-    (a, b) =>
-      sign *
-      sortValue(a, key).localeCompare(sortValue(b, key), undefined, {
-        numeric,
-        sensitivity: 'base',
-      }),
-  );
+  const compare = key === 'version' ? BY_VERSION : BY_TEXT;
+  return [...rows].sort((a, b) => sign * compare(sortValue(a, key), sortValue(b, key)));
 }
+
+const BY_TEXT = collateBy({ sensitivity: 'base' });
+const BY_VERSION = collateBy({ sensitivity: 'base', numeric: true });
 
 function sortValue(row: InventoryRow, key: InventorySortKey): string {
   switch (key) {

@@ -1,4 +1,3 @@
-import { parse as parseYaml } from 'yaml';
 import { registerYamlParser, sniffContainer } from '@sbomlens/core';
 import type { OcmBundle, SbomAnalysis, SbomPackageList } from '@sbomlens/core/ocm';
 import {
@@ -14,6 +13,7 @@ import {
   readVexDocument,
 } from '@sbomlens/core/ocm';
 import type { BlobExtraction } from '@sbomlens/core/ocm';
+import { parseYaml } from '@sbomlens/core/yaml';
 import type { DigestCheckResult, VexReadResult, WorkerRequest, WorkerResponse } from './protocol';
 
 type ExtractionFailure = Extract<BlobExtraction, { ok: false }>['reason'];

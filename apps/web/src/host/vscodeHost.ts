@@ -16,15 +16,20 @@ declare function acquireVsCodeApi(): VsCodeApi;
  * webview resource URLs are cross-origin for workers.
  */
 export function createVscodeHost(api: VsCodeApi = acquireVsCodeApi()): HostAdapter {
-  let nextId = 1;
+  // The extension answers by id, and a page that was hidden and loaded again
+  // still gets the answers to its predecessor's questions. Each page counts
+  // from a place of its own, so none of them passes for one of its own.
+  let nextId = 1 + Math.floor(Math.random() * 2 ** 48);
   const pendingFetches = new Map<
     number,
     (r: { ok: boolean; status?: number; statusText?: string; bytes?: Uint8Array }) => void
   >();
   const pendingSecrets = new Map<number, (value: string | null) => void>();
   let ingestCallback: ((files: IngestPush[], opts?: IngestPushOptions) => void) | null = null;
+  let prefsCallback: (() => void) | null = null;
 
-  // Sync pref reads come from the snapshot the extension injects into the page.
+  // Sync pref reads come from the snapshot the extension injects into the
+  // page; `prefs` messages bring it up to date.
   const prefs: Record<string, string> =
     ((globalThis as Record<string, unknown>)[PREFS_GLOBAL] as Record<string, string>) ?? {};
 
@@ -32,6 +37,13 @@ export function createVscodeHost(api: VsCodeApi = acquireVsCodeApi()): HostAdapt
     const message = event.data;
     if (!message || typeof message !== 'object') return;
     switch (message.type) {
+      case 'prefs':
+        Object.assign(prefs, message.prefs);
+        if (message.complete) {
+          prefsCallback?.();
+          prefsCallback = null;
+        }
+        break;
       case 'ingestFiles':
         ingestCallback?.(
           message.files.map((f) => ({
@@ -81,9 +93,12 @@ export function createVscodeHost(api: VsCodeApi = acquireVsCodeApi()): HostAdapt
     kind: 'vscode',
     caps: { catalog: false },
 
-    fetchDocument(url, headers = {}) {
+    fetchDocument(url, headers = {}, signal) {
       return new Promise((resolve) => {
         const id = nextId++;
+        signal?.addEventListener('abort', () => {
+          if (pendingFetches.delete(id)) resolve({ ok: false });
+        });
         pendingFetches.set(id, (r) => {
           if (!r.ok || !r.bytes) {
             resolve({ ok: false, status: r.status, statusText: r.statusText });
@@ -107,6 +122,9 @@ export function createVscodeHost(api: VsCodeApi = acquireVsCodeApi()): HostAdapt
     persistPref(key, value) {
       prefs[key] = value;
       api.postMessage({ type: 'persistPref', key, value });
+    },
+    onPrefsCurrent(callback) {
+      prefsCallback = callback;
     },
 
     secretGet(key) {

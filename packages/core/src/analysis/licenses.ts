@@ -1,7 +1,9 @@
 import { licenseIdsInExpression, licenseExpressionError } from '../parse/spec-lint';
 import { isDeprecatedLicenseId, isKnownLicenseId } from '../spec/spdx-license-ids';
 import type { DocumentId } from '../model/ids';
+import { compareText } from '../util/collate';
 import { csvCell } from '../util/csv';
+import { markdownText } from '../util/markdown';
 import type { WorkspaceState } from '../workspace/workspace';
 import { SPDX_LICENSE_LIST_SOURCE } from '../spec/spdx-license-ids';
 
@@ -9,10 +11,11 @@ import { SPDX_LICENSE_LIST_SOURCE } from '../spec/spdx-license-ids';
  * The licence inventory across the whole workspace: which SPDX identifiers
  * the loaded documents name, in how many packages and documents each, and
  * whether the identifier is on the SPDX License List, deprecated there, a
- * LicenseRef, or none of these. Counts and facts only. What a licence
- * obliges, or whether two are compatible, is not computed here and not
- * meant to be: BSI TR-03183-2 asks for identifiers, this answers whether
- * they are there.
+ * LicenseRef, or none of these. Counts and facts only: BSI TR-03183-2 asks
+ * for identifiers, this answers whether they are there. Sorting packages by
+ * licence class, after the ScanCode LicenseDB or a policy its user loads, is
+ * the licence review (license-review.ts). Neither interprets obligations or
+ * compatibility.
  */
 
 export type LicenseIdKind =
@@ -51,8 +54,15 @@ export interface LicenseInventory {
 
 const ABSENT = new Set(['NONE', 'NOASSERTION']);
 
+/** A licence field that states something: present, not blank, not NONE or NOASSERTION. */
+function statedValue(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const text = value.trim();
+  return text === '' || ABSENT.has(text) ? undefined : value;
+}
+
 export function licenseInventory(ws: WorkspaceState): LicenseInventory {
-  const byId = new Map<string, { declared: number; concluded: number; packages: Set<string>; documents: Set<DocumentId> }>();
+  const byId = new Map<string, { declared: number; concluded: number; packages: number; documents: Set<DocumentId> }>();
   let packagesTotal = 0;
   let withoutDeclared = 0;
   let withoutConcluded = 0;
@@ -61,39 +71,58 @@ export function licenseInventory(ws: WorkspaceState): LicenseInventory {
   const entry = (id: string) => {
     let row = byId.get(id);
     if (!row) {
-      row = { declared: 0, concluded: 0, packages: new Set(), documents: new Set() };
+      row = { declared: 0, concluded: 0, packages: 0, documents: new Set() };
       byId.set(id, row);
     }
     return row;
+  };
+  const numbers = new Map<string, number>();
+  const numberOf = (text: string): number => {
+    let n = numbers.get(text);
+    if (n === undefined) numbers.set(text, (n = numbers.size));
+    return n;
   };
 
   for (const [docId, loaded] of ws.documents) {
     // SPDX 3 documents may carry the 3.0.1 additions the 2.x grammar lacks.
     const dialect = { spdx3: loaded.document.spec.model === 'spdx-3' };
+    // Many packages share one pair of values, and one expression can name
+    // thousands of identifiers: each pair is read once and counted.
+    const pairs = new Map<string, { declared?: string; concluded?: string; packages: number }>();
     for (const element of loaded.document.elements) {
       if (element.kind !== 'package') continue;
       packagesTotal++;
+      const declared = statedValue(element.licenseDeclared);
+      const concluded = statedValue(element.licenseConcluded);
+      if (declared === undefined) withoutDeclared++;
+      if (concluded === undefined) withoutConcluded++;
+      if (declared === undefined && concluded === undefined) continue;
+      const key = `${declared === undefined ? '' : numberOf(declared)}|${concluded === undefined ? '' : numberOf(concluded)}`;
+      const pair = pairs.get(key);
+      if (pair) pair.packages++;
+      else pairs.set(key, { ...(declared !== undefined && { declared }), ...(concluded !== undefined && { concluded }), packages: 1 });
+    }
+    for (const pair of pairs.values()) {
       let broken = false;
+      const named = new Set<string>();
       for (const field of ['declared', 'concluded'] as const) {
-        const value = field === 'declared' ? element.licenseDeclared : element.licenseConcluded;
-        const present = value !== undefined && value.trim() !== '' && !ABSENT.has(value.trim());
-        if (!present) {
-          if (field === 'declared') withoutDeclared++;
-          else withoutConcluded++;
-          continue;
-        }
+        const value = pair[field];
+        if (value === undefined) continue;
         if (licenseExpressionError(value, dialect) !== undefined) {
           broken = true;
           continue;
         }
         for (const id of licenseIdsInExpression(value, dialect)) {
-          const row = entry(id);
-          row[field]++;
-          row.packages.add(element.id);
-          row.documents.add(docId);
+          entry(id)[field] += pair.packages;
+          named.add(id);
         }
       }
-      if (broken) unparseable++;
+      for (const id of named) {
+        const row = entry(id);
+        row.packages += pair.packages;
+        row.documents.add(docId);
+      }
+      if (broken) unparseable += pair.packages;
     }
   }
 
@@ -103,10 +132,10 @@ export function licenseInventory(ws: WorkspaceState): LicenseInventory {
       kind: kindOf(id),
       declared: row.declared,
       concluded: row.concluded,
-      packages: row.packages.size,
+      packages: row.packages,
       documents: row.documents.size,
     }))
-    .sort((a, b) => b.packages - a.packages || a.id.localeCompare(b.id));
+    .sort((a, b) => b.packages - a.packages || compareText(a.id, b.id));
 
   return { rows, packagesTotal, withoutDeclared, withoutConcluded, unparseable };
 }
@@ -142,7 +171,7 @@ export function licenseInventoryToMarkdown(inventory: LicenseInventory, opts: { 
   lines.push('| Identifier | Status | Declared | Concluded | Packages | Documents |');
   lines.push('| --- | --- | ---: | ---: | ---: | ---: |');
   for (const row of inventory.rows) {
-    lines.push(`| ${row.id} | ${row.kind} | ${row.declared} | ${row.concluded} | ${row.packages} | ${row.documents} |`);
+    lines.push(`| ${markdownText(row.id)} | ${row.kind} | ${row.declared} | ${row.concluded} | ${row.packages} | ${row.documents} |`);
   }
   lines.push('');
   return lines.join('\n');

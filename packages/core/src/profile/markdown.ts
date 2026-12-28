@@ -1,9 +1,11 @@
 import type { QualityReport } from '../analysis/quality';
+import { markdownLink, markdownText } from '../util/markdown';
 import type { ProfileCheckResult, ProfileReport } from './evaluate';
 
 /**
  * Audit-friendly Markdown rendering of a profile report (host-free; the UI
- * hands it to host().exportFile).
+ * hands it to host().exportFile). What the document or the profile file says
+ * goes through markdownText: neither can add a line or a result.
  */
 export function profileReportToMarkdown(
   report: ProfileReport,
@@ -15,11 +17,11 @@ export function profileReportToMarkdown(
   },
 ): string {
   const lines: string[] = [];
-  lines.push(`# Quality report: ${opts.docName}`);
+  lines.push(`# Quality report: ${markdownText(opts.docName)}`);
   lines.push('');
-  lines.push(`- Profile: **${report.profileName}**`);
-  if (report.profileSpecUrl) lines.push(`- Requirement source: <${report.profileSpecUrl}>`);
-  if (opts.sourceFileName) lines.push(`- Source file: \`${opts.sourceFileName}\``);
+  lines.push(`- Profile: **${markdownText(report.profileName)}**`);
+  if (report.profileSpecUrl) lines.push(`- Requirement source: ${markdownLink(report.profileSpecUrl)}`);
+  if (opts.sourceFileName) lines.push(`- Source file: ${markdownText(opts.sourceFileName)}`);
   if (opts.generatedAt) lines.push(`- Generated: ${opts.generatedAt}`);
   const gates = report.gatedPassed + report.gatedFailed;
   lines.push(`- Result: **${report.gatedPassed}/${gates} gated checks passed**`);
@@ -32,7 +34,7 @@ export function profileReportToMarkdown(
   // cannot check. An exported report that drops it would read as a
   // conformance statement, which is exactly what it is not.
   if (report.profileDescription) {
-    lines.push('> ' + report.profileDescription);
+    lines.push(`> ${markdownText(report.profileDescription)}`);
     lines.push('');
   }
 
@@ -42,7 +44,7 @@ export function profileReportToMarkdown(
     lines.push('');
     for (const result of booleans) {
       const note = result.informational ? ' (informational)' : '';
-      lines.push(`- [${result.pass ? 'x' : ' '}] ${result.label}${note}: ${result.actual ?? ''}`.trimEnd());
+      lines.push(`- [${result.pass ? 'x' : ' '}] ${markdownText(result.label)}${note}: ${markdownText(result.actual ?? '')}`.trimEnd());
     }
     lines.push('');
   }
@@ -60,9 +62,9 @@ export function profileReportToMarkdown(
       // A meter whose pattern was not evaluated, or a primary component that
       // is missing or smaller than described, says so next to its verdict.
       const notes = [result.actual, result.subjectNote, result.scopeNote].filter((n): n is string => n !== undefined);
-      const note = notes.length > 0 ? ` (${notes.join('; ')})` : '';
+      const note = notes.length > 0 ? ` (${markdownText(notes.join('; '))})` : '';
       const percent = c.total === 0 ? (result.subject === 'described' ? 'no primary' : 'none in scope') : `${c.percent}%`;
-      lines.push(`| ${result.label} | ${c.satisfied}/${c.total} | ${percent} | ${threshold} | ${verdict}${note} |`);
+      lines.push(`| ${markdownText(result.label)} | ${c.satisfied}/${c.total} | ${percent} | ${threshold} | ${verdict}${note} |`);
     }
     lines.push('');
   };

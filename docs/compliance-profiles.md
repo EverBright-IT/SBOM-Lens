@@ -7,10 +7,14 @@ organization define its **own** minimum elements as a small JSON file. The
 active profile drives the Quality section of each document and its Markdown
 export; nothing else in the app changes.
 
-Profiles are pure data. There is no code execution, and license checks stay
-field-level (presence, patterns): SBOM Lens does not do legal interpretation.
+Profiles are pure data. There is no code execution. Licence checks in a
+quality report stay field-level (presence, patterns, identifiers on the SPDX
+License List). A v8 profile may also carry a **licence policy**, which the
+Licenses view applies: it sorts packages by the levels its author sets, or
+by the licence classes of the ScanCode LicenseDB without one, and interprets
+no obligations and no compatibility. See [licenses.md](licenses.md).
 
-## Format (`sbomlens-profile/v1` to `v7`)
+## Format (`sbomlens-profile/v1` to `v8`)
 
 ```json
 {
@@ -385,22 +389,84 @@ Every new key demands the `v7` id and is rejected below it, because an older
 engine would ignore a scope and measure every asset. v7 includes everything
 from v6.
 
+### Schema v8: licence policy
+
+`sbomlens-profile/v8` adds one profile-level key, **`licensePolicy`**: the
+decisions the licence review of the Licenses view applies
+([licenses.md](licenses.md)). A profile may carry checks, a policy, or both;
+with a policy, `checks` may be absent or empty.
+
+```json
+{
+  "schema": "sbomlens-profile/v8",
+  "name": "ACME licence policy",
+  "licensePolicy": {
+    "classes": { "permissive": "allow", "limited-copyleft": "review", "copyleft": "deny", "restricted": "deny" },
+    "licenses": {
+      "MPL-2.0": { "level": "allow", "note": "Cleared for unmodified use" },
+      "GPL-2.0-only WITH Classpath-exception-2.0": "allow",
+      "LicenseRef-acme-*": "allow"
+    }
+  }
+}
+```
+
+- **Levels** are `allow`, `review` and `deny`. What the policy does not
+  name is `review`, never allowed.
+- **`classes`** gives a level to any of the six classes `permissive`,
+  `limited-copyleft`, `copyleft`, `restricted`, `unclear` and `none`.
+- **`licenses`** gives a level, or `{ "level": ..., "note": ... }` with a
+  note of at most 200 characters, to an identifier, to an identifier WITH
+  an exception, or to a prefix ending in `*` with at least three characters
+  before it. At most 2,000 entries, each key at most 200 characters.
+- Per identifier the most specific rule wins: the exact pair with its
+  exception, the exact identifier, the longest prefix, the class, otherwise
+  `review`. Matching ignores letter case and strips the or-later `+`. A rule
+  for an identifier holds with an exception too; an exception the SPDX list
+  does not know holds the term at the level of the class `unclear` at least,
+  unless a rule names exactly that pair.
+- OR takes the best level of its operands, AND the worst, whatever their
+  classes.
+- The note of the rule that decided is shown next to the package and
+  exported with it.
+- The review reads the concluded licence. When the policy does not allow
+  the declared one, an allowed concluded licence is held at `review`,
+  never at `deny`, whatever the two classes.
+- A WITH over a group in parentheses takes the level of the group; an
+  exception the list does not know holds it at the level of `unclear` at
+  least, and then the WITH decides.
+
+Validation stays fail-closed: `licensePolicy` below v8, an unknown key in it,
+an unknown class, a level other than the three, a key that is none of the
+three forms, or two keys that name the same identifier reject the profile.
+**An SBOM Lens before 0.33.0 rejects a v8 profile outright.** v8 includes
+everything from v7.
+
 ### Validation is fail-closed
 
 An unknown check type or field rejects the **whole** profile with a list of
 errors: an older SBOM Lens will never half-evaluate a newer profile and
 report a false "pass". Limits: 200 checks, 64 KB per file, patterns ≤ 500
 chars (must be a regular expression the matcher under `pattern` above can
-match), ids unique, `algorithms` ≤ 8 entries.
+match), ids unique, `algorithms` ≤ 8 entries, a licence policy ≤ 2,000
+entries with keys and notes ≤ 200 characters.
 
 ## Importing a profile
 
-- **Drop it into the window** (or pick *Compliance profile...* in the Open
-  menu, or load it in the URL dialog). Detection is content-based (the
-  `schema` field), not by file name. Imported profiles persist in the browser
-  or editor and become the active profile. A profile that answers a fetch
-  for a document (a deep link, an SBOM source of the catalog, a reference
-  fetch) is named and not imported.
+- **Drop it into the window** by itself (or pick *Compliance profile...* in
+  the Open menu, or load it in the URL dialog). Detection is content-based
+  (the `schema` field), not by file name. Imported profiles persist in the
+  browser or editor, replace the imported one of the same name, and become
+  active by what they carry: a profile with checks as the quality profile,
+  one with a licence policy as the policy of the Licenses view, one with
+  both as both. A profile that answers a fetch for a document (a deep link,
+  an SBOM source of the catalog, a reference fetch) is named and not
+  imported; an entry of the recently loaded addresses that answers with one
+  takes a click on Fetch.
+- **Along with other files**, such as a folder that holds SBOMs and a
+  profile: it applies for the session and is not stored. It never replaces
+  an imported profile, and its licence policy applies only when you have
+  not chosen one. The selects mark it "came with the files".
 - **Deployment catalog**: `sbomlens.catalog.json` may list profiles the
   instance rolls out to everyone (never auto-activated):
 
@@ -409,11 +475,15 @@ match), ids unique, `algorithms` ≤ 8 entries.
   ```
 
 - **VS Code**: put `.sbomlens/profile.json` into the workspace; the
-  extension pushes it into every SBOM Lens panel automatically.
+  extension pushes it into every SBOM Lens panel automatically. It holds in
+  the panels of that workspace, as a profile that came with the files; to
+  keep one for every workspace, import it in the panel.
 
-Switch profiles in the Quality section's dropdown; `×` removes an imported
-profile (the report falls back to the builtin, NTIA minimum elements (2021));
-**Export** writes the current report as Markdown for audits. Up to 16 imported profiles (256 KB total) persist;
+Switch profiles in the Quality section's dropdown; a profile that carries
+only a licence policy is chosen and removed in the Licenses view instead.
+`×` removes an imported profile (the report falls back to the builtin, NTIA
+minimum elements (2021)); **Export** writes the current report as Markdown
+for audits. Up to 16 imported profiles (256 KB total) persist;
 anything beyond that stays session-only with a notice.
 
 ## Builtin presets

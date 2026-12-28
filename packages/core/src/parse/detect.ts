@@ -14,7 +14,9 @@ export type Detection =
 
 /**
  * YAML support is injected by the caller (the parse worker) so the yaml
- * library never weighs down the main bundle — only the worker parses.
+ * library never weighs down the main bundle: only the worker parses. The
+ * parser to register is `parseYaml` of `@sbomlens/core/yaml`, never the
+ * library's own `parse`, whose time grows with the square of a map's keys.
  */
 type YamlParser = (text: string) => unknown;
 let yamlParser: YamlParser | null = null;

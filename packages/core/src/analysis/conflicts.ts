@@ -1,7 +1,11 @@
 import type { SbomElement } from '../model/document';
 import type { DocumentId } from '../model/ids';
 import { purlWithoutVersion } from '../parse/spdx2/common';
+import { collateBy, compareText } from '../util/collate';
 import type { WorkspaceState } from '../workspace/workspace';
+
+/** Version order, shared with the diff. */
+export const byVersion = collateBy({ numeric: true });
 
 /**
  * Version sprawl across the cascade: the same package identity appearing in
@@ -66,7 +70,7 @@ export function findVersionConflicts(ws: WorkspaceState): ConflictGroup[] {
     if (group.versions.size < 2) continue;
     const versions = [...group.versions.entries()]
       .map(([version, occurrences]) => ({ version, occurrences }))
-      .sort((a, b) => a.version.localeCompare(b.version, undefined, { numeric: true }));
+      .sort((a, b) => byVersion(a.version, b.version));
     conflicts.push({
       key,
       name: group.name,
@@ -75,6 +79,6 @@ export function findVersionConflicts(ws: WorkspaceState): ConflictGroup[] {
     });
   }
   return conflicts.sort(
-    (a, b) => b.versions.length - a.versions.length || a.name.localeCompare(b.name),
+    (a, b) => b.versions.length - a.versions.length || compareText(a.name, b.name),
   );
 }

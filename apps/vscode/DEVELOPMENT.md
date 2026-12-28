@@ -40,11 +40,12 @@ that extension.
       Run it three times on different folders: the panel shows the last
       folder's documents only, each once, and an export opens one dialog.
 - [ ] "SBOM Lens: Scan workspace for SBOMs": singleton panel, progress
-      notification, >50 MB files skipped with a warning.
+      notification; a file over 32 MB loads as well (served from disk).
 - [ ] From URL with a token: token survives a window reload
       (`context.secrets`), fetch works against a CORS-less server.
 - [ ] Inventory > Export CSV: native save dialog, file lands on disk.
-- [ ] Field info icon links open the SPDX spec in the external browser.
+- [ ] Field info icon links open the specification in the external browser:
+      SPDX for an SPDX document, the CycloneDX reference for a CycloneDX BOM.
 - [ ] A `.sbomlens/profile.json` in the workspace shows up in the Quality
       section's profile dropdown of every panel.
 - [ ] Switch editor tabs away and back: panel state is retained

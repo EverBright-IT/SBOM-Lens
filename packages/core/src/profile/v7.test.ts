@@ -43,7 +43,7 @@ describe('profile schema v7: validation', () => {
       { id: 'd', type: 'crypto-coverage', field: 'linked' },
     ];
     expect(errorsOf(profile(checks))).toEqual([]);
-    expect(errorsOf(profile(checks, 'sbomlens-profile/v8')).join(' ')).toContain('unsupported profile schema');
+    expect(errorsOf(profile(checks, 'sbomlens-profile/v9')).join(' ')).toContain('unsupported profile schema');
   });
 
   it.each([

@@ -284,6 +284,40 @@ describe('what the supplier states about the delivered packages', () => {
   });
 });
 
+describe('vulnerabilities sort by a bounded part of their id', () => {
+  it('in the list and at a package, whatever a supplier writes as the id', async () => {
+    // Runs of combining marks are compared by their first eight (util/collate);
+    // with every mark compared, the two ids sort the other way round.
+    const first = `x${'\u0f71'.repeat(10)}a`;
+    const second = `x${'\u0f71'.repeat(9)}b`;
+    const content = spdxProductSbom('app', '1.0.0', [{ name: 'zlib', version: '1.3.1', purl: 'pkg:generic/zlib@1.3.1' }]);
+    const { model } = await load(
+      sbomDeliveryCtf([{ name: 'example.org/app', version: '1.0.0', resources: [{ kind: 'sbom', name: 'sbom', content }] }]),
+    );
+    const read = await readVexDocument({
+      fileName: 'v.json',
+      bytes: new TextEncoder().encode(
+        JSON.stringify({
+          '@context': 'https://openvex.dev/ns/v0.2.0',
+          '@id': 'v',
+          timestamp: '2026-01-01T00:00:00Z',
+          statements: [second, first].map((name) => ({
+            vulnerability: { name },
+            products: [{ '@id': 'pkg:generic/zlib@1.3.1' }],
+            status: 'affected',
+          })),
+        }),
+      ),
+    });
+    if (!('document' in read)) throw new Error(read.reason);
+    const origin = { kind: 'file' as const, fileName: 'v.json' };
+    const vex = deliveryVex(model, [{ origin, name: 'v.json', state: 'loaded', document: read.document }]);
+    expect(vex.vulnerabilities.map((v) => v.id)).toEqual([first, second]);
+    const zlib = model.packages.find((p) => p.name === 'zlib')!;
+    expect(vex.byPackage.get(zlib)!.map((f) => f.vulnerability)).toEqual([first, second]);
+  });
+});
+
 describe('VEX matching in a delivery is bounded', () => {
   // The index fills to its bound twice (here and for the report), a million
   // entries each: seconds on a slow CI runner. The bound is the point, so the
@@ -366,7 +400,7 @@ describe('VEX in the exports and the report', () => {
     );
     expect(md).toContain('## Vulnerability communication (VEX)');
     expect(md).toContain(
-      '| https://vex.ecme.example/shop/3.2.0 | OpenVEX | ecme.org/shop@3.2.0 vex | 4 | read |',
+      '| https\\://vex.ecme.example/shop/3.2.0 | OpenVEX | ecme.org/shop@3.2.0 vex | 4 | read |',
     );
     expect(md).toContain(
       '| advisory | - | ecme.org/shop/payments@3.2.0 advisory | - | outside the delivery, not fetched |',
@@ -458,7 +492,7 @@ describe('VEX in the exports and the report', () => {
       ],
     }).markdown;
     expect(md).toContain(
-      '| GHSA-demo-ecme-0009 | affected | openssl 3.0.11 in worker · image (affected) | Update openssl. ## Verdict **SELF-CONTAINED** \\| no action |',
+      '| GHSA-demo-ecme-0009 | affected | openssl 3.0.11 in worker · image (affected) | Update openssl. ## Verdict \\*\\*SELF-CONTAINED\\*\\* \\| no action |',
     );
     // The report's own verdict heading stays the only one.
     expect(md.match(/^## Verdict$/gm)).toHaveLength(1);

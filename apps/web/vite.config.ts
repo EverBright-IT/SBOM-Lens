@@ -32,7 +32,20 @@ export default defineConfig(({ mode }) => {
           icons: [{ src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,svg,json,spdx,yaml}'],
+          // The demo delivery is named in full: its LICENSE has no ending.
+          globPatterns: ['**/*.{js,css,html,svg,json,spdx,yaml}', 'examples/delivery/**/*'],
+          // The catalog is configuration of the deployment and changes without
+          // a new build. Precached, returning visitors kept the entries of
+          // their first visit, withdrawn ones included. The last one seen
+          // serves when the network does not answer.
+          globIgnores: ['sbomlens.catalog.json'],
+          runtimeCaching: [
+            {
+              urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.endsWith('/sbomlens.catalog.json'),
+              handler: 'NetworkFirst',
+              options: { cacheName: 'catalog', networkTimeoutSeconds: 5 },
+            },
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
       }),

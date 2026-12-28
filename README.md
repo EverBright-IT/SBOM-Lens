@@ -4,7 +4,7 @@
 
 [![Open VSX Version](https://img.shields.io/open-vsx/v/everbright-it/sbomlens?label=Open%20VSX)](https://open-vsx.org/extension/everbright-it/sbomlens)
 [![CI](https://img.shields.io/gitlab/pipeline-status/everbrightit-group%2Fsbom-lens?branch=main&label=CI)](https://gitlab.com/everbrightit-group/sbom-lens/-/pipelines?ref=main)
-[![SBOM](https://img.shields.io/badge/SBOM-SPDX%20per%20release-blue)](https://gitlab.com/everbrightit-group/sbom-lens/-/releases/permalink/latest)
+[![SBOM](https://img.shields.io/badge/SBOM-SPDX%20per%20release-blue)](https://github.com/EverBright-IT/SBOM-Lens/releases/latest)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18360/badge)](https://www.bestpractices.dev/projects/18360)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
@@ -57,6 +57,11 @@ Everything runs in your browser; files never leave your machine.
   found when the BOM says so, and counts what the inventory states against
   BSI TR-02102-1, the EU PQC roadmap, DORA and PCI DSS 12.3.3 without rating
   an algorithm. [docs/cbom.md](docs/cbom.md) has the rules.
+- **Sorts licences for a review.** The Licenses view says in one line how
+  many application packages need a look, sorted by the licence classes of
+  the ScanCode LicenseDB, a starter list or your own licence policy, and
+  lists them first. A starting point for a person, not legal advice.
+  [docs/licenses.md](docs/licenses.md) has the rules.
 - **Shows what an SBOM states about origin.** BSI C3A, the ZenDiS
   sovereignty check and the Austrian ÖFdS ask for an SBOM with the countries
   of its components and a list of suppliers. The Suppliers view lists
@@ -82,8 +87,12 @@ npm ci
 npm run dev      # serves http://localhost:5173
 ```
 
-Click **Load example** for a bundled four-document demo cascade, or drop your
-own SBOMs (multi-select and whole folders work).
+Click **Load example** for a bundled demo cascade: three documents, a fourth
+left as an open reference on purpose, and two advisories (OpenVEX and CSAF).
+Or drop your own SBOMs (multi-select and whole folders work). The demo catalog
+below the button starts with two real ones: the SBOMs Kubernetes publishes for
+v1.38.0, loaded from dl.k8s.io when you click (26 MB), and PHP 8.5.14 for
+Windows with the OpenVEX document the PHP Group publishes for the same build.
 
 ![SBOM Lens: the Explore view with the demo cascade loaded, showing the tree with cross-document badges, the detail pane with relationships, and the document map](docs/screenshot.png)
 
@@ -93,17 +102,27 @@ own SBOMs (multi-select and whole folders work).
 | --- | --- |
 | Drag & drop | Anywhere in the window; folders are walked recursively |
 | Open ▸ Files / Folder | Standard pickers |
-| Open ▸ From URL | Fetches a document over HTTP(S), e.g. from a GitLab generic package registry |
+| Open ▸ From URL | Fetches a document over HTTP(S), e.g. from a GitLab generic package registry. The dialog lists the ten addresses it loaded last |
 | `?url=` deep link | `https://sbom-lens.everbright-it.de/app/?url=<sbom-url>` opens a document straight from the address bar. Repeatable, so a cascade travels in one link |
 | Placeholder ▸ Fetch | Each unresolved reference offers a one-click fetch of its recorded URL |
 | **Fetch all** (status bar) | Downloads every referenced document **recursively** until the cascade is complete. One click for the full tree instead of one per placeholder. A fetched document only pulls in references on its own host; a reference to another host stays a placeholder until the next click |
 
 **Access tokens:** for private registries, add a per-host token in the URL dialog
 (GitLab `PRIVATE-TOKEN` or `Authorization: Bearer`). Tokens live in
-`sessionStorage` only: they die with the tab and are never persisted. A token
+`sessionStorage` only: they die with the tab and are never persisted (VS Code
+keeps them in its secret storage). A token
 goes to the host it was stored for and nowhere else: in the browser a fetch ends
 at a redirect, and the VS Code extension follows redirects only to https and
 without the token.
+
+**Recently loaded addresses** stay on your device: in the browser's
+`localStorage`, or in the editor's state in VS Code. Only the address of what
+loaded from the From URL dialog is kept, never its content and never a token;
+deep links, the demo catalog and fetched references leave no entry. An address
+with user information, with another address inside it, or with a query
+parameter other than `ref`, `ref_type`, `job` and `inline`, is not kept, because signed links carry their secret
+there. A secret in the path itself, as in a share link, cannot be told from
+any other path: the dialog clears the list and switches it off.
 
 **Deep links** make an SBOM linkable: a README, a release note or a registry
 page can point at "this document, rendered" instead of "download this file,
@@ -176,13 +195,13 @@ documents** without nagging you to resolve them.
 | **Explore** | "What does this release contain?" The cascading tree, detail pane, and raw source. Shift+click a chevron (or press `*`) to expand an entire subtree including resolved sub-SBOMs; the funnel next to the search box filters the tree in place, leaving matches plus their ancestors and hiding everything else |
 | **Map** | "How is this cascade wired?" The document topology as a collapsible left-to-right tree: documents as nodes, resolved references as method-styled edges, missing documents as dashed stubs. Nodes fold their subtree behind a `+N` badge (large workspaces start folded), search force-reveals matches, pan/zoom, click selects, double-click jumps into Explore |
 | **Inventory** | "Give me the parts list as a file." One sortable table across all documents, filtered by the same search (name, purl or CPE) + facet chips (documents, kinds, purposes, licenses), exportable as CSV/JSON |
-| **Licenses** | "Which licence identifiers does this release name, and are they real ones?" Every SPDX identifier across the cascade with declared/concluded counts, packages and documents, and whether it is on the SPDX License List, deprecated there, a `LicenseRef-`, or not on the list; click through to the packages, export as CSV/Markdown. Identifier facts and counts only, no judgement about what a licence obliges |
+| **Licenses** | "Which packages need a look for their licence?" The Review tab answers in one line and lists the packages to look at first, sorted by the licence classes of the ScanCode LicenseDB or by a policy you pick: a starter list for shipped software or a hosted service, or your own profile. Application and system packages are counted apart, images are left out; export as Markdown, CSV or JSON. The Identifiers tab lists every SPDX identifier across the cascade with declared/concluded counts, packages and documents, and its status on the SPDX License List; click through to the packages, export as CSV/Markdown. Nothing interprets what a licence obliges, see [docs/licenses.md](docs/licenses.md) |
 | **Suppliers** | "Who supplies these packages, and from where, as the SBOMs say?" Every supplier (or, switched, originator) across the cascade with packages, share, the countries and licence identifiers their packages state, and documents; names written differently stay apart and point at each other; click through to the packages, export as CSV/JSON. A country is read only from a CycloneDX 1.6+ address, verbatim; SPDX has no field for one |
 | **Conflicts** | "Which packages ship in more than one version?" Grouped by purl identity across the whole cascade, each occurrence one click from its place in the tree |
 | **Diff** | "What changed between these two releases?" Added, removed and version-changed packages between two cascades (each side is a document plus everything reachable through its resolved references), copyable as Markdown for release notes |
 
 **Check delivery...** in the Open menu compares the files you were delivered
-with the checksums an SPDX SBOM records for them, all hashed locally. See
+with the checksums an SBOM records for them, all hashed locally. See
 [docs/acceptance.md](docs/acceptance.md).
 
 ### Quality reports
@@ -315,12 +334,11 @@ Known boundaries, stated plainly so nothing surprises you:
   download the file and drop it in, or self-host behind the same origin as
   your registry (see below).
 - **Size.** No hard cap on a single SPDX document: multi-megabyte files with
-  thousands of packages parse in a Web Worker. In the **VS Code** extension,
-  the workspace scan skips individual files over **50 MB** (open those by
-  hand), and a document fetched from a URL is loaded up to **256 MB**.
-  Expanding an entire subtree stops at **2,000 nodes** or **20,000 rows**,
-  whichever comes first, with a notice, and the tree walks to a depth of
-  64.
+  thousands of packages parse in a Web Worker. A document fetched from a URL
+  is loaded up to **256 MB**, counted unpacked, in the browser as in the
+  **VS Code** extension. Expanding an entire subtree stops at **2,000 nodes**
+  or **20,000 rows**, whichever comes first, with a notice, and the tree
+  walks to a depth of 64.
 - **VEX overlay.** Matching VEX and CSAF statements to packages stops at
   **250,000** matches (one statement applying to one package) or
   **1,000,000** index entries. The overlay then says so where it shows, and
@@ -329,16 +347,20 @@ Known boundaries, stated plainly so nothing surprises you:
   keeps at most **64** file hashes per product, and says so when it hits
   either.
 - **Compliance profiles.** A profile file is capped at **64 KB** and **200
-  checks**; up to **16** imported profiles persist (**256 KB** total), beyond
-  which they stay for the session only.
+  checks**, a licence policy at **2,000** entries; up to **16** imported
+  profiles persist (**256 KB** total), beyond which they stay for the
+  session only. A profile that comes along with other files, or from a VS
+  Code workspace, always does.
 - **Private, and it stays that way.** No upload path, no telemetry. Only
-  preferences and imported profiles are persisted (locally); loaded documents
-  are not. Deep links therefore need addressable sources (a catalog entry or
-  a URL-loaded document), not dropped files.
-- **Not in scope by design.** No license-compliance judgement (license
-  identifiers are shown, counted and checked against the SPDX License List,
-  never interpreted: nothing says what a licence obliges or whether two are
-  compatible), no rating of an origin (a country is shown as the SBOM
+  preferences, imported profiles and the addresses in the From URL list are
+  persisted (locally); loaded documents are not. Deep links therefore need
+  addressable sources (a catalog entry or a URL-loaded document), not dropped
+  files.
+- **Not in scope by design.** No licence interpretation (packages are
+  sorted by the licence classes of the ScanCode LicenseDB or by a policy you
+  load, and identifiers are checked against the SPDX License List; nothing
+  says what a licence obliges or whether two are compatible, and nothing is
+  legal advice), no rating of an origin (a country is shown as the SBOM
   states it, never derived or judged) and no vulnerability or VEX overlays
   in the core model.
 
@@ -401,7 +423,9 @@ references on the origin it was loaded from: what a server answers never
 decides which other hosts the browser contacts, so a reference to a different
 host stays a placeholder for the user to fetch. The catalog is only ever read
 from this fixed same-origin path (never from a URL parameter), and only
-http(s)/relative URLs are accepted.
+http(s)/relative URLs are accepted. When a source loads from another host, the
+viewer says which one. The bundled demo catalog has one such entry (Kubernetes);
+replace the file where the viewer runs without internet access.
 
 **Reaching private registries (GitLab etc.):** browsers block cross-origin
 requests unless the server sends CORS headers. The gitlab.com API does, its
@@ -422,6 +446,7 @@ ever appears in the catalog file. Never put tokens into
 | [Reading CBOMs](docs/cbom.md) | What is read from a CycloneDX CBOM, and how an algorithm is identified |
 | [Origin and suppliers](docs/origin.md) | What BSI C3A, the ZenDiS check and the ÖFdS ask for, and what an SBOM can state |
 | [VEX overlay](docs/vex.md) | OpenVEX and CSAF: matching rules, conflicts, the TR-03191 measurement |
+| [Licence review](docs/licenses.md) | The licence classes and where they come from, the starter lists with their evidence, and your own licence policy |
 | [Spec findings](docs/spec-findings.md) | Which rules of the formats are checked, and which deliberately not |
 | [Delivery acceptance](docs/acceptance.md) | Comparing delivered files with the SBOM |
 | [Cyber Resilience Act](docs/cra.md) | The obligations mapped onto these features, and the first hours after an advisory |
@@ -505,20 +530,19 @@ Honest positioning, not a feature race:
 
 | If you need... | Use |
 | --- | --- |
-| Generate SBOMs from code or images | [syft](https://github.com/anchore/syft), [trivy](https://github.com/aquasecurity/trivy), [cdxgen](https://github.com/CycloneDX/cdxgen); SBOM Lens reads what they produce |
+| Generate SBOMs from code or images | [syft](https://github.com/anchore/syft), [trivy](https://github.com/aquasecurity/trivy), [cdxgen](https://github.com/cdxgen/cdxgen); SBOM Lens reads what they produce |
 | A server platform with CVE tracking over time | [OWASP Dependency-Track](https://dependencytrack.org/) |
 | Read, link, and check multi-document SPDX and CycloneDX cascades locally | **SBOM Lens**: no server, no upload, cascade resolution, compliance profiles, VEX overlay |
 | Quality scoring in CI | [sbomqs](https://github.com/interlynk-io/sbomqs); SBOM Lens complements it with the human-readable view |
 
-SBOM Lens deliberately does **not** scan for CVEs, rate licenses legally, or
-host anything. It is the reading half of the SBOM workflow.
+SBOM Lens deliberately does **not** scan for CVEs, give legal advice on
+licences, or host anything. It is the reading half of the SBOM workflow.
 
 ## Roadmap
 
 The [GitHub milestones](https://github.com/EverBright-IT/SBOM-Lens/milestones)
 show what is planned, in order and without dates:
 
-- a licence review with starter lists and your own licence policy;
 - a crypto inventory: the cryptographic assets of loaded CBOMs as one register;
 - SBOMs from a repository: paste its URL, and SBOM Lens finds and checks the
   SBOMs the project publishes;

@@ -1,0 +1,12 @@
+{
+  "schema": "sbomlens-profile/v8",
+  "name": "ACME licence policy",
+  "licensePolicy": {
+    "classes": { "permissive": "allow", "limited-copyleft": "review", "copyleft": "deny", "restricted": "deny" },
+    "licenses": {
+      "MPL-2.0": { "level": "allow", "note": "Cleared for unmodified use" },
+      "GPL-2.0-only WITH Classpath-exception-2.0": "allow",
+      "LicenseRef-acme-*": "allow"
+    }
+  }
+}

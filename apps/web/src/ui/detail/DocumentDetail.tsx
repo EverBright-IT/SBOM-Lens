@@ -19,6 +19,8 @@ import {
 import {
   builtinProfileName,
   extraBuiltinProfiles,
+  originNote,
+  qualityProfiles,
   removeProfile,
   setActiveProfile,
   useActiveProfile,
@@ -26,6 +28,7 @@ import {
 import { useAppStore } from '../../app/store';
 import { host } from '../../host/adapter';
 import { CheckIcon, CloseIcon } from '../icons';
+import { DETAIL_LIST_CAP, moreThan } from '../clip';
 import { revealElement, selectTarget } from '../navigate';
 import { formatBytes, formatCount } from '../nodeInfo';
 import { Chip, FieldRow, Section } from './FieldRow';
@@ -116,7 +119,7 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
           info={D.externalDocumentRefs}
         >
           <div className="space-y-1.5">
-            {doc.externalDocumentRefs.map((ref) => (
+            {doc.externalDocumentRefs.slice(0, DETAIL_LIST_CAP).map((ref) => (
               <ExternalRefRow
                 key={ref.docRef}
                 ws={ws}
@@ -125,6 +128,9 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
                 uri={ref.uri}
               />
             ))}
+            {doc.externalDocumentRefs.length > DETAIL_LIST_CAP && (
+              <p className="text-xs text-slate-400">{moreThan(DETAIL_LIST_CAP, doc.externalDocumentRefs.length)}</p>
+            )}
           </div>
         </Section>
       )}
@@ -185,7 +191,9 @@ export function DocumentDetail({ ws, loaded }: { ws: WorkspaceState; loaded: Loa
 /** Factual coverage against the active compliance profile — no invented score. */
 function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocument }) {
   const actions = useAppStore((s) => s.actions);
-  const profiles = useAppStore((s) => s.profiles);
+  // A profile that carries a licence policy only belongs to the Licenses view.
+  const allProfiles = useAppStore((s) => s.profiles);
+  const profiles = useMemo(() => qualityProfiles(allProfiles), [allProfiles]);
   const activeProfileId = useAppStore((s) => s.activeProfileId);
   const profile = useActiveProfile();
   const report = useMemo(() => evaluateProfile(ws, loaded, profile), [ws, loaded, profile]);
@@ -251,7 +259,7 @@ function QualitySection({ ws, loaded }: { ws: WorkspaceState; loaded: LoadedDocu
           {profiles.map((p) => (
             <option key={p.id} value={p.id}>
               {p.profile.name}
-              {p.origin === 'catalog' ? ' · catalog' : ''}
+              {originNote(p.origin)}
             </option>
           ))}
         </select>

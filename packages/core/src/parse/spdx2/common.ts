@@ -39,13 +39,22 @@ export function extractPurl(externalRefs: ExternalRef[] | undefined): string | u
   return externalRefs?.find((r) => r.type === 'purl')?.locator;
 }
 
-/** `pkg:type/ns/name@version?qualifiers#subpath` → version, if present. */
+/**
+ * `pkg:type/ns/name@version?qualifiers#subpath` → version, if present:
+ * percent-decoded when it decodes; a malformed escape stays verbatim rather
+ * than refusing the document.
+ */
 export function versionFromPurl(purl: string): string | undefined {
   const withoutSuffix = purl.split('#', 1)[0]!.split('?', 1)[0]!;
   const at = withoutSuffix.lastIndexOf('@');
   if (at === -1 || at < withoutSuffix.lastIndexOf('/')) return undefined;
   const version = withoutSuffix.slice(at + 1);
-  return version ? decodeURIComponent(version) : undefined;
+  if (!version) return undefined;
+  try {
+    return decodeURIComponent(version);
+  } catch {
+    return version;
+  }
 }
 
 /** Identity part of a purl — `pkg:type/ns/name`, without version/qualifiers/subpath. */

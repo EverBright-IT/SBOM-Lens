@@ -3,7 +3,7 @@
   "displayName": "OCM Lens",
   "icon": "icon.png",
   "description": "Understand an OCM delivery right in your editor: component versions, artifacts, completeness, digests and signatures, which SBOM describes which artifact, the packages that ship, and what the supplier states about their vulnerabilities. CTF and component archives.",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "publisher": "everbright-it",
   "license": "Apache-2.0",
   "private": true,
@@ -143,7 +143,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "compile": "node esbuild.mjs && rm -rf media && cp -R ../ocm-lens/dist-vscode media && cp ../../LICENSE . && cp ../ocm-lens/CHANGELOG.md .",
+    "compile": "node esbuild.mjs && rm -rf media && cp -R ../ocm-lens/dist-vscode media && cp ../../LICENSE ../../NOTICE . && cp ../ocm-lens/CHANGELOG.md .",
     "package": "vsce package --no-dependencies -o ../../ocmlens.vsix"
   },
   "devDependencies": {

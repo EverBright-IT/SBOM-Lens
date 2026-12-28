@@ -839,6 +839,47 @@ describe('packages in harder deliveries', () => {
   });
 });
 
+/**
+ * A language's order looks ahead over a whole run of combining marks for
+ * every mark in it, so names built from them could hold up the page for
+ * minutes. Lists compare a run by its first eight marks (util/collate). The
+ * tests check that rule, not a time: each pair below sorts the other way
+ * round when the marks behind the eighth are compared as well.
+ */
+describe('lists sort names with long runs of combining marks by a bounded part of them', () => {
+  const first = `x${'\u0f71'.repeat(10)}a`;
+  const second = `x${'\u0f71'.repeat(9)}b`;
+
+  async function model(packages: { name: string; version: string; purl?: string; license?: string }[]) {
+    const content = spdxProductSbom('app', '1.0.0', packages);
+    const resources: TestCv['resources'] = [{ kind: 'sbom', name: 'sbom', content }];
+    return (await load(sbomDeliveryCtf([{ name: 'example.org/app', version: '1.0.0', resources }]))).model;
+  }
+
+  it('packages, by name and then by version', async () => {
+    const byName = await model([{ name: second, version: '1' }, { name: first, version: '1' }]);
+    expect(byName.packages.map((p) => p.name).filter((n) => n !== 'app')).toEqual([first, second]);
+    const byVersion = await model([{ name: 'lib', version: second }, { name: 'lib', version: first }]);
+    expect(byVersion.packages.map((p) => p.version).filter((v) => v !== '1.0.0')).toEqual([first, second]);
+  });
+
+  it('packages in several versions, by name and version', async () => {
+    const versions = [second, first].flatMap((name) => [{ name, version: second }, { name, version: first }]);
+    const conflicts = deliveryConflicts(await model(versions));
+    expect(conflicts.map((c) => c.name)).toEqual([first, second]);
+    expect(conflicts.map((c) => c.versions.map((v) => v.version))).toEqual([[first, second], [first, second]]);
+  });
+
+  it('ecosystems and licence texts', async () => {
+    const both = await model([
+      { name: 'b', version: '1', purl: `pkg:${second}/b@1`, license: second },
+      { name: 'a', version: '1', purl: `pkg:${first}/a@1`, license: first },
+    ]);
+    expect(both.ecosystems.map((e) => e.ecosystem).filter(Boolean)).toEqual([first, second]);
+    expect(deliveryLicenses(both).unparsed.map((l) => l.value)).toEqual([first, second]);
+  });
+});
+
 describe('the answer to "is it in this delivery?"', () => {
   it('names what was not searched, what an SBOM with another digest covers, and what an identifier cannot find', async () => {
     const { bundle, model } = await demo();

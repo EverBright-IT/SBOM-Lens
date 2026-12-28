@@ -82,8 +82,8 @@ function isFetchableUrl(value: string): boolean {
  * requests against someone's server.
  *
  * Stored tokens stay out of it. When a source answers 401/403, the From-URL
- * dialog opens prefilled instead, so attaching a credential remains a
- * deliberate act by the person holding it.
+ * dialog opens prefilled instead, marked as opened by a link, so attaching a
+ * credential remains a deliberate act by the person holding it.
  */
 export async function openDeepLinks(search: string): Promise<void> {
   const { urls, rejected } = readDeepLinks(search);
@@ -102,7 +102,9 @@ export async function openDeepLinks(search: string): Promise<void> {
     if (result.ok) continue;
     if (result.status === 401 || result.status === 403) {
       actions.toast(`${hostOf(url)} requires authentication for this document.`, 'error');
-      actions.openUrlDialog(url);
+      // The server decides when it answers. A dialog its user is filling in
+      // by then keeps its address: what they type next must not go elsewhere.
+      if (!useAppStore.getState().urlDialogOpen) actions.openUrlDialog(url, true);
       return; // one dialog at a time; the rest of the link is the user's call
     }
     actions.toast(`${hostOf(url)}: ${result.message ?? 'could not be opened.'}`, 'error');

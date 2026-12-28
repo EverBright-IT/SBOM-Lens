@@ -3,7 +3,7 @@
 OCM Lens 2.x versions independently of the monorepo's 0.x line. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.5.1] - 2026-12-28
 
 ### Fixed
 - **The version chip in the Resources detail reads as the component
@@ -11,6 +11,38 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the etcd-druid image of gardener/etcd-druid v0.39.2 read `vv0.39.2`, and
   its alpine image read `v3.23.4` next to the tag `alpine:3.23.4`. The chip
   now shows `v0.39.2` and `3.23.4`, as the rest of OCM Lens shows versions.
+- **Inherited from the shared core (SBOM Lens 0.33.0).** In an SBOM of a
+  delivery, every licence an SPDX 3 document relates to a package is read,
+  not only the first, and a CycloneDX licence entry that is a choice itself
+  stands in parentheses next to the others. An SPDX 2 licence field that
+  holds a list, or repeats with another value, is a warning of that SBOM,
+  and an OmniBOR id or SWHID that says NOASSERTION no longer counts as an
+  identifier.
+- **Inherited from the shared core (SBOM Lens 0.33.0).** An SPDX 2 SBOM of a
+  delivery is read when a purl in it has a malformed percent escape, as in
+  `pkg:generic/tool@100%`. It counted as unreadable ("URI malformed").
+- **The VS Code extension carries NOTICE.** The file names the third-party
+  sources OCM Lens uses and their licences, such as the SPDX specification
+  (CC-BY-3.0). The package held only the licence of OCM Lens itself.
+
+### Security
+- **Names stay text in the acceptance report.** The Markdown report escaped
+  only the pipe in what a delivery or a supplier document says, so HTML in a
+  name could change what a rendered report shows. Such text is written as
+  plain text now, and names no longer stand in code spans. The JSON report
+  was right before.
+- **A crafted delivery no longer holds up the app.** Names, versions,
+  licences and vulnerability ids written for that purpose made sorting slow
+  enough to freeze the page, and a component descriptor or an SBOM in YAML
+  could keep its reader busy the same way. Both are bounded now. It was a
+  matter of time only; nothing left the machine. A YAML document with more
+  than 1,000 aliases is refused.
+- **Inherited from the shared core (SBOM Lens 0.33.0).** The CSV export of
+  the packages guards formula starts wherever a field can begin, also behind
+  a semicolon, a tab or a line break inside a cell.
+- **Inherited from the shared core (SBOM Lens 0.33.0).** An SPDX tag-value
+  SBOM can no longer stall the reader with a long run of spaces in an
+  `ExternalDocumentRef` that spans several lines.
 
 ## [2.5.0] - 2026-12-21
 

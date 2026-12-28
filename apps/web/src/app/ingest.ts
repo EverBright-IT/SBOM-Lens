@@ -11,7 +11,7 @@ import {
   sniffProfile,
   sniffVex,
 } from '@sbomlens/core';
-import { host } from '../host/adapter';
+import { MAX_DOCUMENT_BYTES, host, type FetchDocumentResult } from '../host/adapter';
 import type { ParseJobRequest, ParseJobResponse } from '../worker/protocol';
 import { VEX_CAPPED_NOTE, useAppStore } from './store';
 import { importProfileText, withinProfileSizeCap } from './profiles';
@@ -126,8 +126,9 @@ async function parseEntry(fileName: string, payload: ArrayBuffer | Blob): Promis
  * makes the ASCII substring byte-stable), so ordinary SBOM drops are never
  * text-decoded on the UI thread just to be ruled out.
  */
-function siftOverlays(entries: ReadonlyArray<IngestEntry>, overlays: VexDocument[]): IngestEntry[] {
+function siftOverlays(entries: ReadonlyArray<IngestEntry>, overlays: VexDocument[], pushed: boolean): IngestEntry[] {
   const sboms: IngestEntry[] = [];
+  const profiles: { fileName: string; text: string }[] = [];
   for (const entry of entries) {
     if ('buffer' in entry && entry.buffer.byteLength <= MAX_OVERLAY_BYTES) {
       const smallEnoughForProfile = withinProfileSizeCap(entry.buffer.byteLength);
@@ -138,7 +139,7 @@ function siftOverlays(entries: ReadonlyArray<IngestEntry>, overlays: VexDocument
         if (smallEnoughForProfile) {
           const sniff = sniffProfile(text);
           if (sniff.isProfile) {
-            importProfileText(entry.fileName, text, 'imported');
+            profiles.push({ fileName: entry.fileName, text });
             continue;
           }
         }
@@ -162,6 +163,11 @@ function siftOverlays(entries: ReadonlyArray<IngestEntry>, overlays: VexDocument
     }
     sboms.push(entry);
   }
+  // Choosing a profile file is its user's act: it is stored and becomes the
+  // one in use. One that lies among other files, or that VS Code sends along
+  // from the workspace, came with them: nobody chose it.
+  const chosen = !pushed && profiles.length === entries.length;
+  for (const { fileName, text } of profiles) importProfileText(fileName, text, chosen ? 'imported' : 'opened');
   return sboms;
 }
 
@@ -266,9 +272,10 @@ export type IngestEntry =
   | { fileName: string; buffer: ArrayBuffer }
   | { fileName: string; blob: Blob };
 
-export async function ingestBuffers(entries: ReadonlyArray<IngestEntry>): Promise<DocumentId[]> {
+/** `pushed`: the host sent the files (VS Code), so not every one of them was picked by its user. */
+export async function ingestBuffers(entries: ReadonlyArray<IngestEntry>, pushed = false): Promise<DocumentId[]> {
   const overlays: VexDocument[] = [];
-  const sbomEntries = siftOverlays(entries, overlays);
+  const sbomEntries = siftOverlays(entries, overlays, pushed);
   let added: DocumentId[] = [];
   if (sbomEntries.length > 0) {
     const { actions } = useAppStore.getState();
@@ -302,7 +309,7 @@ export async function ingestPush(
   files: ReadonlyArray<IngestEntry>,
   opts?: { compare?: boolean },
 ): Promise<void> {
-  const added = await ingestBuffers(files);
+  const added = await ingestBuffers(files, true);
   if (!opts?.compare) return;
   const { actions } = useAppStore.getState();
   if (added.length === 2) actions.setDiffSides(added[0]!, added[1]!);
@@ -431,6 +438,8 @@ export interface UrlIngestResult {
   documentId?: DocumentId;
   /** HTTP status when the server answered; absent on network/CORS failures. */
   status?: number;
+  /** The answer was a compliance profile, and the caller may not import one. */
+  profileRefused?: true;
 }
 
 export interface UrlIngestOptions {
@@ -449,7 +458,14 @@ export interface UrlIngestOptions {
    * documents; a profile answered there is refused and nothing is stored.
    */
   importProfiles?: boolean;
+  /**
+   * Gives the load up. An answer that arrives afterwards is dropped before
+   * anything is read from it: nothing is opened, imported or stored.
+   */
+  signal?: AbortSignal;
 }
+
+const GIVEN_UP: UrlIngestResult = { ok: false, message: 'Cancelled.' };
 
 /**
  * The address a request for `url` goes to: an absolute URL in its parsed form,
@@ -471,8 +487,29 @@ export async function ingestUrl(url: string, options: UrlIngestOptions = {}): Pr
   const { actions } = useAppStore.getState();
   const target = requestTarget(url);
   const token = options.useStoredToken === false ? undefined : await tokenForUrl(target);
-  const result = await host().fetchDocument(target, authHeaders(token));
+  // The status bar says that a download is running, which can take a while.
+  actions.parsingBegin(1);
+  let result: FetchDocumentResult;
+  try {
+    result = await host().fetchDocument(target, authHeaders(token), options.signal);
+  } catch {
+    result = { ok: false, interrupted: true };
+  } finally {
+    actions.parsingDone();
+  }
+  if (options.signal?.aborted) return GIVEN_UP;
   if (!result.ok) {
+    if (result.tooLarge) {
+      return { ok: false, message: `The file is larger than ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB and was not loaded. Download it and drop it here instead.` };
+    }
+    if (result.interrupted) {
+      return {
+        ok: false,
+        message:
+          'The download broke off before the whole file arrived. Try again, or download the file ' +
+          'and drop it here instead.',
+      };
+    }
     if (result.status === undefined) {
       return {
         ok: false,
@@ -501,6 +538,7 @@ export async function ingestUrl(url: string, options: UrlIngestOptions = {}): Pr
         if (options.importProfiles !== true) {
           return {
             ok: false,
+            profileRefused: true,
             message:
               'The fetched file is a compliance profile and was not imported. ' +
               'To import it yourself, use "From URL" in the Open menu or drop the file here.',
@@ -524,11 +562,20 @@ export async function ingestUrl(url: string, options: UrlIngestOptions = {}): Pr
       return url;
     }
   })();
-  const fileName = decodeURIComponent(pathName.split('/').pop() || 'document.spdx');
+  // What a server writes behind `;` (a session) is no part of the file's name, which exports repeat.
+  const segment = pathName.split('/').pop()?.replace(/(?:;|%3b).*$/i, '') || 'document.spdx';
+  const fileName = (() => {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment; // a `%` that is no escape belongs to the name
+    }
+  })();
   actions.parsingBegin(1);
   const loaded = await parseEntry(fileName, buffer);
+  if (options.signal?.aborted) return GIVEN_UP;
   if (loaded.length === 0) {
-    return { ok: false, message: 'The fetched file did not parse as SPDX.' };
+    return { ok: false, message: 'The fetched file did not read as an SBOM; the diagnostics say why.' };
   }
   const { added } = useAppStore.getState().actions.addLoadedBatch(loaded);
   // Duplicate content: hand back the already-loaded document's id.

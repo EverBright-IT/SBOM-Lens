@@ -365,6 +365,10 @@ changelog and the publish jobs are described in
 - **SBOM analysis is budgeted too.** Up to **64 MB** of SBOM text is
   parsed while the delivery opens; the rest is marked deferred, and
   "Analyse now" in the SBOMs view parses it with progress.
+- **Sorting and reading YAML stay quick on crafted files.** Lists compare at
+  most eight combining marks in a row. YAML is read in one pass, and a
+  document that repeats a key in a map or holds more than **1,000 aliases**
+  is refused.
 - **`.tgz` unpacks within a budget set by its size**: 200 times the
   compressed size, at least **256 MiB**, at most **2 GiB**
   (`DecompressionStream` has no random access, so a compressed delivery is

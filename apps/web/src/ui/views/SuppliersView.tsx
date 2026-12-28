@@ -2,7 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import clsx from 'clsx';
 import { useMemo, useRef, useState } from 'react';
 import type { CountedValue, SupplierRole, SupplierRow } from '@sbomlens/core';
-import { NO_SUPPLIER, supplierList, supplierListToCsv, supplierListToJson } from '@sbomlens/core';
+import { NO_SUPPLIER, compareText, supplierList, supplierListToCsv, supplierListToJson } from '@sbomlens/core';
 import { version } from '../../../package.json';
 import { BRAND } from '../../app/brand';
 import { useAppStore } from '../../app/store';
@@ -38,8 +38,6 @@ const ROLE_LABEL: Record<SupplierRole, { column: string; none: string; plural: s
   originator: { column: 'Originator', none: 'No originator stated', plural: 'originators' },
 };
 
-const collator = new Intl.Collator('en');
-
 function values(list: readonly CountedValue[], leftOut: number | undefined): string {
   const shown = list.map((v) => (list.length === 1 ? v.value : `${v.value} (${formatCount(v.packages)})`));
   if (leftOut) shown.push(`${formatCount(leftOut)} more`);
@@ -72,8 +70,8 @@ export function SuppliersView() {
     const noneLast = (a: SupplierRow, b: SupplierRow) => Number(a.name === NO_SUPPLIER) - Number(b.name === NO_SUPPLIER);
     return [...list.rows]
       .sort((a, b) => {
-        const cmp = sortKey === 'name' ? collator.compare(a.name, b.name) : a[sortKey] - b[sortKey];
-        return sign * cmp || noneLast(a, b) || collator.compare(a.name, b.name);
+        const cmp = sortKey === 'name' ? compareText(a.name, b.name) : a[sortKey] - b[sortKey];
+        return sign * cmp || noneLast(a, b) || compareText(a.name, b.name);
       })
       .map((row) => ({
         row,
@@ -174,109 +172,111 @@ export function SuppliersView() {
         </button>
       </div>
 
-      <div
-        className={clsx(
-          GRID,
-          'border-b border-slate-200 px-4 py-1.5 text-[11px] font-medium tracking-wide text-slate-400 uppercase select-none dark:border-slate-800',
-        )}
-      >
-        {COLUMNS.map((col, i) =>
-          col.key === null ? (
-            <span key={i} className={clsx('truncate', col.numeric && 'text-right')}>
-              {col.label}
-            </span>
-          ) : (
-            <button
-              key={col.key}
-              type="button"
-              onClick={() => onSort(col.key!)}
-              className={clsx(
-                'flex items-center gap-1 truncate uppercase hover:text-slate-600 dark:hover:text-slate-300',
-                col.numeric ? 'justify-end text-right' : 'text-left',
-              )}
-            >
-              {col.label || labels.column}
-              {sortKey === col.key && <span className="text-accent-500">{sortDir === 'asc' ? '▲' : '▼'}</span>}
-            </button>
-          ),
-        )}
-      </div>
-
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto">
-        {rows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400">
-            {list.packagesTotal === 0 ? 'No packages in the loaded documents.' : `No ${role} matches the search box.`}
-          </p>
-        ) : (
-          <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
-            {virtualizer.getVirtualItems().map((item) => {
-              const row = rows[item.index]!;
-              const none = row.name === NO_SUPPLIER;
-              const share = list.packagesTotal === 0 ? 0 : Math.round((row.packages * 100) / list.packagesTotal);
-              const countries = values(row.countries, row.countriesLeftOut);
-              const licenses = values(row.licenses, row.licensesLeftOut);
-              return (
-                <div
-                  key={item.key}
-                  className={clsx(GRID, 'absolute inset-x-0 items-center border-b border-slate-100 px-4 text-xs dark:border-slate-800/60')}
-                  style={{ top: item.start, height: ROW_HEIGHT }}
+        {/* Narrower than its columns, the table scrolls sideways, header and rows together. */}
+        <div className="min-w-min">
+          <div
+            className={clsx(
+              GRID,
+              'sticky top-0 z-10 border-b border-slate-200 bg-white px-4 py-1.5 text-[11px] font-medium tracking-wide text-slate-400 uppercase select-none dark:border-slate-800 dark:bg-slate-950',
+            )}
+          >
+            {COLUMNS.map((col, i) =>
+              col.key === null ? (
+                <span key={i} className={clsx('truncate', col.numeric && 'text-right')}>
+                  {col.label}
+                </span>
+              ) : (
+                <button
+                  key={col.key}
+                  type="button"
+                  onClick={() => onSort(col.key!)}
+                  className={clsx(
+                    'flex items-center gap-1 truncate uppercase hover:text-slate-600 dark:hover:text-slate-300',
+                    col.numeric ? 'justify-end text-right' : 'text-left',
+                  )}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      title={`Show the packages ${none ? `that state no ${role}` : `of ${row.name}`} in the inventory`}
-                      onClick={() => showPackages(row)}
-                      className={clsx(
-                        'min-w-0 truncate text-left hover:underline',
-                        none ? 'text-slate-500 italic dark:text-slate-400' : 'text-accent-700 dark:text-accent-400',
-                      )}
-                    >
-                      {none ? labels.none : row.name}
-                    </button>
-                    {row.described > 0 && (
-                      <span
-                        className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
-                        title={`${formatCount(row.described)} of these packages ${row.described === 1 ? 'is the component a document describes' : 'are components a document describes'}`}
-                      >
-                        primary
-                      </span>
-                    )}
-                    {row.alsoWrittenAs && (
-                      <span
-                        className="shrink-0 rounded bg-amber-50 px-1 text-[10px] text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                        title={`Also written as: ${row.alsoWrittenAs.join(', ')}${row.alsoWrittenAsLeftOut ? `, and ${formatCount(row.alsoWrittenAsLeftOut)} more` : ''}. Not merged: the documents spell the names differently.`}
-                      >
-                        {spellingsLabel(row.alsoWrittenAs.length + (row.alsoWrittenAsLeftOut ?? 0))}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-right tabular-nums">{formatCount(row.packages)}</span>
-                  <span className="text-right text-slate-500 tabular-nums dark:text-slate-400">{share} %</span>
-                  <span
-                    className={clsx('truncate', countries === '' && 'text-slate-400 dark:text-slate-600')}
-                    title={
-                      countries === ''
-                        ? 'No package of this row states a country'
-                        : `${countries}${row.withoutCountry > 0 ? `; ${formatCount(row.withoutCountry)} without a country` : ''}`
-                    }
-                  >
-                    {countries === '' ? 'not stated' : countries}
-                    {countries !== '' && row.withoutCountry > 0 && (
-                      <span className="text-slate-400 dark:text-slate-500"> · {formatCount(row.withoutCountry)} without</span>
-                    )}
-                  </span>
-                  <span
-                    className={clsx('truncate font-mono text-[11px]', licenses === '' && 'font-sans text-slate-400 dark:text-slate-600')}
-                    title={licenses === '' ? 'No package of this row names a licence identifier' : licenses}
-                  >
-                    {licenses === '' ? 'none' : licenses}
-                  </span>
-                  <span className="text-right tabular-nums">{formatCount(row.documents)}</span>
-                </div>
-              );
-            })}
+                  {col.label || labels.column}
+                  {sortKey === col.key && <span className="text-accent-500">{sortDir === 'asc' ? '▲' : '▼'}</span>}
+                </button>
+              ),
+            )}
           </div>
-        )}
+          {rows.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400">
+              {list.packagesTotal === 0 ? 'No packages in the loaded documents.' : `No ${role} matches the search box.`}
+            </p>
+          ) : (
+            <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const row = rows[item.index]!;
+                const none = row.name === NO_SUPPLIER;
+                const share = list.packagesTotal === 0 ? 0 : Math.round((row.packages * 100) / list.packagesTotal);
+                const countries = values(row.countries, row.countriesLeftOut);
+                const licenses = values(row.licenses, row.licensesLeftOut);
+                return (
+                  <div
+                    key={item.key}
+                    className={clsx(GRID, 'absolute inset-x-0 items-center border-b border-slate-100 px-4 text-xs dark:border-slate-800/60')}
+                    style={{ top: item.start, height: ROW_HEIGHT }}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        title={`Show the packages ${none ? `that state no ${role}` : `of ${row.name}`} in the inventory`}
+                        onClick={() => showPackages(row)}
+                        className={clsx(
+                          'min-w-0 truncate text-left hover:underline',
+                          none ? 'text-slate-500 italic dark:text-slate-400' : 'text-accent-700 dark:text-accent-400',
+                        )}
+                      >
+                        {none ? labels.none : row.name}
+                      </button>
+                      {row.described > 0 && (
+                        <span
+                          className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                          title={`${formatCount(row.described)} of these packages ${row.described === 1 ? 'is the component a document describes' : 'are components a document describes'}`}
+                        >
+                          primary
+                        </span>
+                      )}
+                      {row.alsoWrittenAs && (
+                        <span
+                          className="shrink-0 rounded bg-amber-50 px-1 text-[10px] text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                          title={`Also written as: ${row.alsoWrittenAs.join(', ')}${row.alsoWrittenAsLeftOut ? `, and ${formatCount(row.alsoWrittenAsLeftOut)} more` : ''}. Not merged: the documents spell the names differently.`}
+                        >
+                          {spellingsLabel(row.alsoWrittenAs.length + (row.alsoWrittenAsLeftOut ?? 0))}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-right tabular-nums">{formatCount(row.packages)}</span>
+                    <span className="text-right text-slate-500 tabular-nums dark:text-slate-400">{share} %</span>
+                    <span
+                      className={clsx('truncate', countries === '' && 'text-slate-400 dark:text-slate-600')}
+                      title={
+                        countries === ''
+                          ? 'No package of this row states a country'
+                          : `${countries}${row.withoutCountry > 0 ? `; ${formatCount(row.withoutCountry)} without a country` : ''}`
+                      }
+                    >
+                      {countries === '' ? 'not stated' : countries}
+                      {countries !== '' && row.withoutCountry > 0 && (
+                        <span className="text-slate-400 dark:text-slate-500"> · {formatCount(row.withoutCountry)} without</span>
+                      )}
+                    </span>
+                    <span
+                      className={clsx('truncate font-mono text-[11px]', licenses === '' && 'font-sans text-slate-400 dark:text-slate-600')}
+                      title={licenses === '' ? 'No package of this row names a licence identifier' : licenses}
+                    >
+                      {licenses === '' ? 'none' : licenses}
+                    </span>
+                    <span className="text-right tabular-nums">{formatCount(row.documents)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       <p className="border-t border-slate-200 px-4 py-1.5 text-[11px] text-slate-400 dark:border-slate-800">

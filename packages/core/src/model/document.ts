@@ -101,6 +101,14 @@ export interface SbomElement {
   /** License fields stay raw strings — viewing, not compliance. */
   licenseConcluded?: string;
   licenseDeclared?: string;
+  /**
+   * Licence fields the document states, wholly or in part, in a form this
+   * version cannot read: a list where the format wants one text, a repeated
+   * tag, an entry without identifier, name or expression, a licence
+   * structure that cannot be resolved. The field above holds what could be
+   * read, if anything; the licence review counts the rest as unclear.
+   */
+  licenseUnread?: readonly ('declared' | 'concluded')[];
   copyright?: string;
   /** primaryPackagePurpose, open string. */
   purpose?: string;

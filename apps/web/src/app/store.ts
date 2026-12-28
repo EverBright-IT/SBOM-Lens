@@ -93,6 +93,8 @@ interface AppState {
   helpOpen: boolean;
   urlDialogOpen: boolean;
   urlDialogPrefill: string;
+  /** The address in the dialog came from a link (`?url=`), not from its user. */
+  urlDialogFromLink: boolean;
   toasts: ToastItem[];
   /** Deployment catalog (sbomlens.catalog.json), when the host ships one. */
   catalog: Catalog | null;
@@ -100,6 +102,12 @@ interface AppState {
   profiles: StoredProfile[];
   /** Active profile id; null = builtin NTIA. */
   activeProfileId: string | null;
+  /**
+   * The licence policy the Licenses view applies, chosen apart from the
+   * quality profile: `starter:<id>` or a stored profile id; null = licence
+   * classes only.
+   */
+  activeLicensePolicyId: string | null;
   /** Pending cascade-removal confirmation. */
   removalPrompt: { docIds: readonly DocumentId[] } | null;
   /** Manage-documents dialog visibility. */
@@ -159,13 +167,14 @@ interface AppState {
     openDiagnostics(options: { specOnly: boolean }): void;
     setDiagnosticsSpecOnly(specOnly: boolean): void;
     setHelpOpen(open: boolean): void;
-    openUrlDialog(prefill?: string): void;
+    openUrlDialog(prefill?: string, fromLink?: boolean): void;
     closeUrlDialog(): void;
     toast(message: string, kind?: ToastItem['kind']): void;
     dismissToast(id: number): void;
     setCatalog(catalog: Catalog): void;
     setProfiles(profiles: StoredProfile[]): void;
     setActiveProfileId(id: string | null): void;
+    setActiveLicensePolicyId(id: string | null): void;
 
     /** Add or update (same @id) a VEX document; returns matched element count. */
     addVexDocument(doc: VexDocument): { matched: number };
@@ -269,10 +278,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   helpOpen: false,
   urlDialogOpen: false,
   urlDialogPrefill: '',
+  urlDialogFromLink: false,
   toasts: [],
   catalog: null,
   profiles: [],
   activeProfileId: null,
+  activeLicensePolicyId: null,
   removalPrompt: null,
   manageOpen: false,
   vex: NO_VEX,
@@ -507,11 +518,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     setHelpOpen(open) {
       set({ helpOpen: open });
     },
-    openUrlDialog(prefill = '') {
-      set({ urlDialogOpen: true, urlDialogPrefill: prefill });
+    openUrlDialog(prefill = '', fromLink = false) {
+      set({ urlDialogOpen: true, urlDialogPrefill: prefill, urlDialogFromLink: fromLink });
     },
     closeUrlDialog() {
-      set({ urlDialogOpen: false, urlDialogPrefill: '' });
+      set({ urlDialogOpen: false, urlDialogPrefill: '', urlDialogFromLink: false });
     },
     toast(message, kind = 'info') {
       const id = ++toastCounter;
@@ -529,6 +540,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
     },
     setActiveProfileId(id) {
       set({ activeProfileId: id });
+    },
+    setActiveLicensePolicyId(id) {
+      set({ activeLicensePolicyId: id });
     },
 
     addVexDocument(doc) {

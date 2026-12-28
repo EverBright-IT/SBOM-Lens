@@ -7,6 +7,7 @@ import type {
 } from '@sbomlens/core';
 import { OCCURRENCE_LIMITS, collectElementSubtree, dependencyFacts, makeElementId } from '@sbomlens/core';
 import { useAppStore } from '../../app/store';
+import { DETAIL_LIST_CAP, moreThan } from '../clip';
 import { revealElement, selectTarget } from '../navigate';
 import { RevealIcon } from '../icons';
 import { formatCount } from '../nodeInfo';
@@ -117,7 +118,7 @@ export function ElementDetail({
           info={P.externalRefs}
         >
           <div className="space-y-1">
-            {element.externalRefs.map((ref, i) => (
+            {element.externalRefs.slice(0, DETAIL_LIST_CAP).map((ref, i) => (
               <div key={i} className="flex items-baseline gap-2 text-xs">
                 <span className="shrink-0 text-slate-400 dark:text-slate-500">{ref.type}</span>
                 <span className="min-w-0 font-mono break-all text-slate-600 dark:text-slate-300">
@@ -126,13 +127,16 @@ export function ElementDetail({
                 <CopyButton text={ref.locator} />
               </div>
             ))}
+            {element.externalRefs.length > DETAIL_LIST_CAP && (
+              <p className="text-xs text-slate-400">{moreThan(DETAIL_LIST_CAP, element.externalRefs.length)}; the Source tab has them all</p>
+            )}
           </div>
         </Section>
       )}
 
       {element.checksums && element.checksums.length > 0 && (
         <Section title="Checksums" info={(isFile ? F : P).checksums}>
-          {element.checksums.map((c, i) => (
+          {element.checksums.slice(0, DETAIL_LIST_CAP).map((c, i) => (
             <div key={i} className="flex items-baseline gap-2 font-mono text-xs">
               <span className="w-16 shrink-0 text-slate-400 dark:text-slate-500">
                 {c.algorithm}
@@ -141,6 +145,9 @@ export function ElementDetail({
               <CopyButton text={c.value} />
             </div>
           ))}
+          {element.checksums.length > DETAIL_LIST_CAP && (
+            <p className="text-xs text-slate-400">{moreThan(DETAIL_LIST_CAP, element.checksums.length)}; the Source tab has them all</p>
+          )}
         </Section>
       )}
 

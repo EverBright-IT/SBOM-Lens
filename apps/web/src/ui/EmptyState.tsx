@@ -18,8 +18,8 @@ export function EmptyState() {
     'rounded-md border border-slate-200 px-3 py-1.5 text-[13px] font-medium text-slate-600 hover:border-accent-300 hover:text-accent-700 dark:border-slate-700 dark:text-slate-300 dark:hover:border-accent-700 dark:hover:text-accent-300';
 
   return (
-    <div className="grid h-full place-items-center p-6">
-      <div className="max-w-md text-center">
+    <div className="grid h-full grid-cols-1 place-items-center p-6">
+      <div className="w-full max-w-md text-center">
         <BrandLogo width={40} height={40} className="mx-auto text-accent-600 dark:text-accent-400" />
         <h1 className="mt-4 text-xl font-semibold">{BRAND.name}</h1>
         <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{BRAND.emptyStateHint}</p>

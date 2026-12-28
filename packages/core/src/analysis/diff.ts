@@ -1,8 +1,10 @@
 import type { DocumentId } from '../model/ids';
+import { compareText } from '../util/collate';
+import { markdownText } from '../util/markdown';
 import type { WorkspaceState } from '../workspace/workspace';
 import { workspaceLinks } from '../workspace/workspace';
 import type { VersionOccurrence } from './conflicts';
-import { NO_VERSION, packageKey } from './conflicts';
+import { NO_VERSION, byVersion, packageKey } from './conflicts';
 
 /**
  * Compares two cascades (a document plus everything reachable through its
@@ -150,7 +152,7 @@ export function diffCascades(ws: WorkspaceState, aRoot: DocumentId, bRoot: Docum
     }
   }
 
-  const byName = (x: { name: string }, y: { name: string }) => x.name.localeCompare(y.name);
+  const byName = (x: { name: string }, y: { name: string }) => compareText(x.name, y.name);
   added.sort(byName);
   removed.sort(byName);
   changed.sort(byName);
@@ -159,7 +161,7 @@ export function diffCascades(ws: WorkspaceState, aRoot: DocumentId, bRoot: Docum
 
 function toSide(entry: SideEntry): DiffSide {
   return {
-    versions: [...entry.versions].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })),
+    versions: [...entry.versions].sort(byVersion),
     digests: [...entry.digests].sort(),
     occurrences: entry.occurrences,
   };
@@ -171,18 +173,19 @@ function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true;
 }
 
-/** Human-readable summary, e.g. for release notes. */
+/** Human-readable summary, e.g. for release notes. Names and versions are the documents' words: markdownText. */
 export function diffToMarkdown(diff: CascadeDiff, aName: string, bName: string): string {
   const lines = [
-    `## SBOM diff: ${aName} to ${bName}`,
+    `## SBOM diff: ${markdownText(aName)} to ${markdownText(bName)}`,
     '',
     `${diff.added.length} added · ${diff.removed.length} removed · ${diff.changed.length} changed · ${diff.unchanged} unchanged`,
     '',
   ];
+  const versions = (side: { versions: readonly string[] }) => markdownText(side.versions.join(' / '));
   const section = (title: string, entries: readonly DiffEntry[]) => {
     if (entries.length === 0) return;
     lines.push(`### ${title} (${entries.length})`, '');
-    for (const entry of entries) lines.push(`- **${entry.name}** ${entry.side.versions.join(' / ')}`);
+    for (const entry of entries) lines.push(`- **${markdownText(entry.name)}** ${versions(entry.side)}`);
     lines.push('');
   };
   section('Added', diff.added);
@@ -190,12 +193,11 @@ export function diffToMarkdown(diff: CascadeDiff, aName: string, bName: string):
   if (diff.changed.length > 0) {
     lines.push(`### Changed (${diff.changed.length})`, '');
     for (const change of diff.changed) {
-      const versionPart = `${change.a.versions.join(' / ')} to ${change.b.versions.join(' / ')}`;
       const digestOnly = !change.reasons.includes('version');
       lines.push(
         digestOnly
-          ? `- **${change.name}** ${change.a.versions.join(' / ')} (content changed, same version)`
-          : `- **${change.name}** ${versionPart}${change.reasons.includes('digest') ? ' (content changed)' : ''}`,
+          ? `- **${markdownText(change.name)}** ${versions(change.a)} (content changed, same version)`
+          : `- **${markdownText(change.name)}** ${versions(change.a)} to ${versions(change.b)}${change.reasons.includes('digest') ? ' (content changed)' : ''}`,
       );
     }
     lines.push('');

@@ -1,6 +1,6 @@
-import { parse as parseYaml } from 'yaml';
 import type { ContainerKind } from '@sbomlens/core';
 import { hashHex, parseDocument, registerYamlParser, sha1Hex, sniffContainer } from '@sbomlens/core';
+import { parseYaml } from '@sbomlens/core/yaml';
 import type { ParseJobRequest, ParseJobResponse } from './protocol';
 
 // YAML lives in the worker chunk only; the main bundle stays lean.

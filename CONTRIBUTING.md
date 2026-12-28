@@ -52,7 +52,9 @@ between, and `CHANGELOG.md` names every change a release brings.
 - **Fixtures are synthetic.** Never commit real customer/internal SBOMs. Distill
   the quirk into an invented fixture under `packages/core/fixtures/` and cover
   it with a test. You can validate against private data locally with
-  `SBOM_CORPUS_DIR=... npm run check-corpus`.
+  `SBOM_CORPUS_DIR=... npm run check-corpus`. The one real pair in the tree,
+  `apps/web/public/examples/php`, is what the PHP Group publishes, unmodified,
+  with its origin and licences next to it.
 - **Fixture and example bytes are load-bearing.** Cascade resolution matches
   SHA-1 checksums, so formatters must not touch `packages/core/fixtures/` or
   `apps/web/public/examples/` (see `.prettierignore` / `.gitattributes`).

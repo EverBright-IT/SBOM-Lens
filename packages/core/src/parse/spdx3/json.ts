@@ -14,6 +14,7 @@ import { makeDocumentId, makeElementId } from '../../model/ids';
 import { contextText } from '../../util/jsonld-context';
 import { asArray, asRecordArray, asString, asStringArray, isRecord } from '../../util/narrow';
 import type { ParseResult, SourceInput } from '../parser';
+import { licenseExpressionError } from '../spec-lint';
 import { dedupeBySpdxId } from '../spdx2/common';
 import { vocabularyTerm } from './individuals';
 import {
@@ -125,7 +126,14 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       if (type.endsWith('NoneLicense')) return 'NONE';
       const expression = licenseExpressionOf(node, type);
       if (expression === null) return undefined; // both spellings, different values: unreadable
-      if (expression !== undefined) return upperCaseOperators(expression);
+      if (expression !== undefined) {
+        // One expression element usually serves many packages: spelled once,
+        // and every package shares the one text.
+        const known = iri !== undefined ? licenseMemo.get(iri) : undefined;
+        const text = known ?? upperCaseOperators(expression);
+        if (iri !== undefined && known === undefined) licenseMemo.set(iri, text);
+        return text;
+      }
       if (type.endsWith('ListedLicense')) return iri !== undefined ? iriTail(iri) : undefined;
       if (type.endsWith('CustomLicense')) return customLicenseRef(iri ?? '', node);
       if (depth >= MAX_LICENSE_DEPTH) return undefined;
@@ -160,6 +168,38 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
     return text === undefined || text === 'NONE' || text === 'NOASSERTION' || text === ref ? undefined : text;
   };
 
+  /**
+   * The licences one or more relationships state for an element: each of
+   * them governs it, so they read as AND, one mention each. What cannot be
+   * read, and an absence (NONE, NOASSERTION) next to a licence, is counted.
+   */
+  const statedLicenses = (refs: readonly unknown[]): { text?: string; unread: number } => {
+    if (refs.length === 1) {
+      const text = licenseText(refs[0]);
+      return text === undefined ? { unread: 1 } : { text, unread: 0 };
+    }
+    const texts = new Set<string>();
+    let unread = 0;
+    for (const ref of refs) {
+      const text = licenseText(ref);
+      if (text === undefined) unread++;
+      else texts.add(text);
+    }
+    if (texts.size > 1) {
+      for (const absent of ['NONE', 'NOASSERTION']) if (texts.delete(absent)) unread++;
+    }
+    if (texts.size < 2) return { text: [...texts][0], unread };
+    const parts: string[] = [];
+    let length = 0;
+    for (const text of texts) {
+      const piece = conjunct(text);
+      length += (piece?.length ?? 0) + 5;
+      if (piece === undefined || length > MAX_LICENSE_TEXT) unread++;
+      else parts.push(piece);
+    }
+    return { text: parts.length > 0 ? parts.join(' AND ') : undefined, unread };
+  };
+
   /** AND/OR sets, or-later and with-addition operators; undefined when a part cannot be read. */
   const foldLicenseStructure = (node: Record<string, unknown>, type: string, depth: number): string | undefined => {
     const conjunctive = type.endsWith('ConjunctiveLicenseSet');
@@ -169,7 +209,8 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       for (const member of asArray(node.expandedlicensing_member)) {
         const part = licenseOperand(member, depth + 1);
         if (part === undefined) return undefined;
-        const piece = /\s(AND|OR)\s/.test(part) ? `(${part})` : part;
+        const piece = conjunct(part);
+        if (piece === undefined) return undefined;
         length += piece.length + 5;
         if (length > MAX_LICENSE_TEXT) return undefined;
         parts.push(piece);
@@ -384,7 +425,7 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
   // --- relationships ----------------------------------------------------------
   const relationships: Relationship[] = [];
   const describes = new Set<string>();
-  const licenseByElement = new Map<string, { declared?: string; concluded?: string }>();
+  const licenseByElement = new Map<string, { declared: unknown[]; concluded: unknown[] }>();
   /** element -> the targets of its hasDistributionArtifact relationships, in order. */
   const distributionArtifacts = new Map<string, string[]>();
   /** element -> the nodes that generate it (a source artifact when the node says it is source). */
@@ -419,6 +460,20 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
     const from = asString(node.from);
     const relTypeText = asString(node.relationshipType);
     const relType = relTypeText !== undefined ? iriTail(relTypeText) : undefined;
+    // License relationships fold into the element's license fields instead of
+    // becoming tree edges (license expressions are not tree elements here).
+    // The package is governed by each `to` of each such relationship (Core
+    // RelationshipType), and a licence may be written into `to` itself.
+    if (from && (relType === 'hasDeclaredLicense' || relType === 'hasConcludedLicense')) {
+      const stated = Array.isArray(node.to) ? (node.to as unknown[]) : node.to === undefined || node.to === null ? [] : [node.to];
+      if (stated.length > 0) {
+        const entry = licenseByElement.get(from) ?? { declared: [], concluded: [] };
+        const list = relType === 'hasDeclaredLicense' ? entry.declared : entry.concluded;
+        for (const ref of stated) list.push(ref);
+        licenseByElement.set(from, entry);
+        continue;
+      }
+    }
     // `to` is a list in 3.x; the single-value shorthand occurs in the wild.
     const targets = typeof node.to === 'string' ? [node.to] : asStringArray(node.to);
     if (!from || !relType || targets.length === 0) {
@@ -431,15 +486,6 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
     const completeness = completenessText !== undefined ? iriTail(completenessText) : undefined;
     // License relationships fold into the element's license fields instead of
     // becoming tree edges (license expressions are not tree elements here).
-    if (relType === 'hasDeclaredLicense' || relType === 'hasConcludedLicense') {
-      const entry = licenseByElement.get(from) ?? {};
-      const text = licenseText(targets[0]);
-      if (text === undefined) unmappedLicenses++;
-      if (relType === 'hasDeclaredLicense') entry.declared = text;
-      else entry.concluded = text;
-      licenseByElement.set(from, entry);
-      continue;
-    }
     if (relType === 'hasDistributionArtifact') for (const to of targets) append(distributionArtifacts, from, to);
     if (relType === 'generates') for (const to of targets) append(generatedBy, to, from);
     const describesOwn = relType === 'describes' && (ownIds.size === 0 || ownIds.has(from));
@@ -476,16 +522,6 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
       ),
     );
   }
-  if (unmappedLicenses > 0) {
-    diagnostics.push(
-      diag(
-        'info',
-        'SPDX3_LICENSE_NOT_MAPPED',
-        `${unmappedLicenses} licence statement(s) point at a licence structure this version cannot read as an expression; those licence fields stay empty.`,
-      ),
-    );
-  }
-
   // First element per spdxId, as the lookups below always took; duplicates
   // are reported by dedupeBySpdxId.
   const elementBySpdxId = new Map<string, SbomElement>();
@@ -496,8 +532,25 @@ export function parseSpdx3Json(input: SourceInput, root: Record<string, unknown>
   for (const [spdxId, licenses] of licenseByElement) {
     const element = elementBySpdxId.get(spdxId);
     if (!element) continue;
-    if (licenses.declared) element.licenseDeclared = licenses.declared;
-    if (licenses.concluded) element.licenseConcluded = licenses.concluded;
+    const unread: ('declared' | 'concluded')[] = [];
+    for (const field of ['declared', 'concluded'] as const) {
+      if (licenses[field].length === 0) continue;
+      const read = statedLicenses(licenses[field]);
+      if (read.text !== undefined) element[field === 'declared' ? 'licenseDeclared' : 'licenseConcluded'] = read.text;
+      if (read.unread > 0) unread.push(field);
+      unmappedLicenses += read.unread;
+    }
+    if (unread.length > 0) element.licenseUnread = unread;
+  }
+
+  if (unmappedLicenses > 0) {
+    diagnostics.push(
+      diag(
+        'info',
+        'SPDX3_LICENSE_NOT_MAPPED',
+        `${unmappedLicenses} licence statement(s) point at a licence structure this version cannot read as an expression; the field stays empty or holds only the rest, and the licence review counts it as unclear.`,
+      ),
+    );
   }
 
   // TR-03183-2 appendix 8.2: a package's filename is the name of the File it
@@ -862,6 +915,18 @@ function noAssertion(value: string | undefined): string | undefined {
   if (value.endsWith('NoAssertion')) return 'NOASSERTION';
   if (value.endsWith('/None') || value === 'None') return 'NONE';
   return value;
+}
+
+/**
+ * A licence text as one operand among others: a single term as it is, a
+ * compound one in parentheses. Undefined for a text that is no expression:
+ * joined with the others it could end their group or make all of them
+ * unreadable.
+ */
+function conjunct(text: string): string | undefined {
+  if (/^[A-Za-z0-9.+:-]+$/.test(text)) return text;
+  if (licenseExpressionError(text, { spdx3: true }) !== undefined) return undefined;
+  return /[\s()](?:AND|OR)[\s()]/i.test(text) ? `(${text})` : text;
 }
 
 /**

@@ -1,0 +1,186 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:3f5c9a2e-7b1d-4c8e-9a6f-2d4e6b8c0a12",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T10:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "acme-sbom-gen",
+          "version": "1.4.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "container",
+      "bom-ref": "acme-api-image",
+      "name": "acme-api-image",
+      "version": "3.2.0",
+      "purl": "pkg:docker/acme/acme-api-image@3.2.0"
+    }
+  },
+  "components": [
+    {
+      "type": "operating-system",
+      "bom-ref": "os",
+      "name": "ecme-linux",
+      "version": "9.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-two-licences",
+      "name": "ecme-two-licences",
+      "version": "1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ecme-two-licences@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-expression",
+      "name": "ecme-expression",
+      "version": "2.0.0",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR MIT"
+        }
+      ],
+      "purl": "pkg:npm/ecme-expression@2.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-concluded",
+      "name": "ecme-concluded",
+      "version": "1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-only",
+            "acknowledgement": "declared"
+          }
+        },
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "concluded"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ecme-concluded@1.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-named",
+      "name": "ecme-named",
+      "version": "0.4.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache License 2.0"
+          }
+        }
+      ],
+      "purl": "pkg:npm/ecme-named@0.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-none",
+      "name": "ecme-none",
+      "version": "0.0.1",
+      "purl": "pkg:npm/ecme-none@0.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-mpl",
+      "name": "ecme-mpl",
+      "version": "1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pypi/ecme-mpl@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-agpl",
+      "name": "ecme-agpl",
+      "version": "3.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:golang/example.org/ecme/agpl@v3.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-classpath",
+      "name": "ecme-classpath",
+      "version": "11.0.0",
+      "licenses": [
+        {
+          "expression": "GPL-2.0-only WITH Classpath-exception-2.0"
+        }
+      ],
+      "purl": "pkg:maven/com.ecme/classpath@11.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "glibc",
+      "name": "glibc",
+      "version": "2.34",
+      "licenses": [
+        {
+          "expression": "LGPL-2.1-or-later AND GPL-2.0-or-later"
+        }
+      ],
+      "purl": "pkg:rpm/ecme/glibc@2.34?arch=x86_64&distro=ecme-9"
+    },
+    {
+      "type": "library",
+      "bom-ref": "zlib",
+      "name": "zlib",
+      "version": "1.2.11",
+      "licenses": [
+        {
+          "license": {
+            "id": "Zlib"
+          }
+        }
+      ],
+      "purl": "pkg:rpm/ecme/zlib@1.2.11?arch=x86_64&distro=ecme-9"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ecme-busybox",
+      "name": "ecme-busybox",
+      "version": "1.36.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:apk/ecme/ecme-busybox@1.36.1?arch=x86_64"
+    }
+  ]
+}

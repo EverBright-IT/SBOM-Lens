@@ -1,6 +1,7 @@
 import type { EdgeRec, ElementRef, LoadedDocument, WorkspaceState } from '@sbomlens/core';
 import { makeElementId, refKey, refToString } from '@sbomlens/core';
 import { revealElement, selectTarget } from '../navigate';
+import { DETAIL_LIST_CAP, clip, moreThan } from '../clip';
 import { Section } from './FieldRow';
 import { docsFor } from './specDocs';
 
@@ -21,12 +22,14 @@ export function RelationshipList({ ws, loaded, spdxId }: RelationshipListProps) 
       info={docsFor(loaded.document).relationshipType}
     >
       <div className="space-y-0.5">
-        {outgoing.map((edge, i) => (
+        {outgoing.slice(0, DETAIL_LIST_CAP).map((edge, i) => (
           <RelationshipRow key={`out-${i}`} ws={ws} loaded={loaded} edge={edge} direction="out" />
         ))}
-        {incoming.map((edge, i) => (
+        {outgoing.length > DETAIL_LIST_CAP && <p className="text-xs text-slate-400">{moreThan(DETAIL_LIST_CAP, outgoing.length)} outgoing</p>}
+        {incoming.slice(0, DETAIL_LIST_CAP).map((edge, i) => (
           <RelationshipRow key={`in-${i}`} ws={ws} loaded={loaded} edge={edge} direction="in" />
         ))}
+        {incoming.length > DETAIL_LIST_CAP && <p className="text-xs text-slate-400">{moreThan(DETAIL_LIST_CAP, incoming.length)} incoming</p>}
       </div>
     </Section>
   );
@@ -50,22 +53,23 @@ function RelationshipRow({
   const scope = relationship?.scope;
   // SPDX 3: how complete the relationship says its list of targets is.
   const completeness = relationship?.completeness;
-  const qualifiers = [scope, completeness && `completeness ${completeness}`].filter(Boolean);
+  const type = clip(edge.type);
+  const qualifiers = [scope && clip(scope), completeness && `completeness ${clip(completeness)}`].filter(Boolean);
 
   return (
     <div
       className="flex items-baseline gap-2 text-[13px]"
-      title={qualifiers.length > 0 ? `${edge.type} (${qualifiers.join(', ')})` : edge.type}
+      title={qualifiers.length > 0 ? `${type} (${qualifiers.join(', ')})` : type}
     >
       <span className="w-8 shrink-0 text-[10px] tracking-wide text-slate-300 uppercase dark:text-slate-600">
         {direction === 'out' ? 'out' : 'in'}
       </span>
       <span className="shrink-0 font-mono text-[11px] text-slate-400 dark:text-slate-500">
-        {edge.type}
+        {type}
       </span>
       {scope && (
         <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-          {scope}
+          {clip(scope)}
         </span>
       )}
       {completeness && (
@@ -73,7 +77,7 @@ function RelationshipRow({
           className="shrink-0 rounded bg-slate-100 px-1 text-[10px] text-slate-500 dark:bg-slate-800 dark:text-slate-400"
           title="Relationship completeness"
         >
-          {completeness}
+          {clip(completeness)}
         </span>
       )}
       {onClick ? (
@@ -82,10 +86,10 @@ function RelationshipRow({
           onClick={onClick}
           className="min-w-0 truncate text-left text-accent-700 hover:underline dark:text-accent-400"
         >
-          {label}
+          {clip(label)}
         </button>
       ) : (
-        <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">{label}</span>
+        <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">{clip(label)}</span>
       )}
     </div>
   );

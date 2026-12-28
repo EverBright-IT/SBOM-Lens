@@ -120,6 +120,21 @@ component:
     expect(codes(twins)).not.toContain('OCM_SCHEMA_DUPLICATE_IDENTITY');
   });
 
+  it('compares an extraIdentity by its keys, in whatever order they stand', () => {
+    // Two spellings of the same letter are two keys, and equal in a language's
+    // order; that order would also cost seconds for a key of combining marks.
+    const composed = '"\\u00e9": one';
+    const decomposed = '"e\\u0301": two';
+    const resource = (keys: string[]) => `    - name: cfg
+      version: 1.0.0
+      type: plainText
+      relation: local
+      extraIdentity:
+${keys.map((key) => `        ${key}\n`).join('')}`;
+    const same = base(`  resources:\n${resource([composed, decomposed])}${resource([decomposed, composed])}`);
+    expect(codes(same)).toContain('OCM_SCHEMA_DUPLICATE_IDENTITY');
+  });
+
   it('warns on labels without a name and on an unparseable creationTime', () => {
     const yaml = `meta:
   schemaVersion: v2

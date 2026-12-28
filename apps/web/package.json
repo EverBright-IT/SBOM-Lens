@@ -1,6 +1,6 @@
 {
   "name": "@sbomlens/web",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "description": "SBOM Lens web app: a fast, minimal viewer for SPDX and CycloneDX SBOMs.",
   "license": "Apache-2.0",
   "private": true,
@@ -20,7 +20,6 @@
     "clsx": "^2.1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "yaml": "^2.9.0",
     "zustand": "^5.0.14"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
-import { parse as parseYaml } from 'yaml';
 import { registerYamlParser } from './parse/detect';
+import { parseYaml } from './parse/yaml';
 
-// Mirrors what the parse worker does at startup.
+// Mirrors what the workers of both apps do at startup.
 registerYamlParser(parseYaml);

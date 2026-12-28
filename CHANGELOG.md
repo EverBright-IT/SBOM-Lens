@@ -6,9 +6,71 @@ All notable changes to SBOM Lens. The format follows
 Lens 2.x keeps its own changelog in
 [apps/ocm-lens/CHANGELOG.md](apps/ocm-lens/CHANGELOG.md).
 
-## [Unreleased]
+## [0.33.0] - 2026-12-28
 
 ### Added
+- **A licence review.** The Licenses view opens on a Review tab that
+  says in one line how many application packages need a look ("5 of 200
+  application packages need a look"; with a policy "Of 200 application
+  packages: 2 denied, 2 to review, 196 allowed"), with a bar and a count
+  per licence class, the packages to look at first with their licence
+  value, a chip and a short reason that says what the sorting rests on,
+  and the packages that need nothing and the system packages in closed
+  groups. Packages are sorted by six classes taken from the categories
+  of the ScanCode LicenseDB (Permissive, Limited copyleft, Copyleft,
+  Restricted use, Unclear, No statement), which the LicenseDB itself
+  calls not legally precise; an expression is read with OR as the
+  mildest and AND as the strictest of its classes, and WITH keeps the
+  class of the licence, except that an exception filed as Copyleft Limited
+  limits a copyleft licence. The concluded licence counts, else the declared
+  one; a declared licence that ranks stricter asks for a look, and under
+  a policy one the policy does not allow holds an allowed concluded one
+  at review. Several statements about one package all count, each read on
+  its own, and what cannot be read is unclear, never missing. A package whose
+  purl type is deb, rpm, apk, alpm or qpkg is a system package; an image
+  (oci or docker, purpose CONTAINER or OPERATING-SYSTEM) that states no
+  licence is left out and named, and the files that state a licence to look
+  at are counted. A package opens in Explore, its identifiers in the Inventory.
+  [docs/licenses.md](docs/licenses.md) has the rules.
+- **Two starter lists**, for software you ship and for a hosted service,
+  selectable in the review and savable as a profile file to edit. They are
+  a starting point, not legal advice: copyleft is denied for shipped
+  software and reviewed for a service, limited copyleft reviewed or
+  allowed, restricted use denied. Single entries only add to what gets a
+  look. For a service, a licence whose text names use over a network or
+  deployment sits one step above its class: AGPL, OSL, NPOSL-3.0,
+  CPAL-1.0, TGPPL-1.0, CAL-1.0 and Parity are denied; EUPL-1.1, EUPL-1.2,
+  APSL, RPSL-1.0, RPL, UCL-1.0 and CeCILL 1.1 to 2.1 are reviewed. For
+  shipped software, the OFL and Sendmail identifiers and five more that
+  the LicenseDB files as Permissive, although their text keeps derived
+  works under the same licence, are reviewed. JSON is reviewed in both.
+  [docs/licenses.md](docs/licenses.md#starter-lists-the-evidence) names
+  the clause behind every entry.
+- **Profile schema v8 with a licence policy.** `licensePolicy` gives
+  allow, review or deny per class and per identifier, identifier WITH
+  exception or prefix ending in `*`, with an optional note; what it does
+  not name is review. A profile may carry checks, a policy or both. A
+  policy you import becomes the active one in the Licenses view, apart from
+  the quality profile; catalog policies are offered, never activated. SBOM
+  Lens before 0.33.0 rejects a v8 profile outright.
+- The review exports as Markdown (summary and the rows to look at), CSV
+  (every row) and JSON (`sbomlens-license-review/v1`), each naming the
+  policy, the source with its date and the documents with their SHA-1.
+- **A licence demo** in the catalog: two image SBOMs, SPDX 2.3 and
+  CycloneDX 1.6, and the ACME licence policy.
+- **Two real examples in the demo catalog.** The release and the source SBOM
+  Kubernetes publishes for v1.38.0 (SPDX 2.3, 26 MB, loaded from dl.k8s.io
+  when you click the entry), and PHP 8.5.14 for Windows: the SPDX 2.3 SBOM
+  with the OpenVEX document the PHP Group publishes for the same build, whose
+  51 statements meet 7 packages. A catalog source that loads from another
+  host says which one, and the status bar counts a download from its start.
+- **Recently loaded addresses.** The From URL dialog lists the ten addresses
+  it loaded last, newest first; a click loads one again, with the token
+  stored for its host. Only addresses are kept, in the browser's storage or
+  the editor's state, where every open SBOM Lens tab shares the list: no
+  contents, no tokens, and no address with user information or with query
+  parameters other than `ref`, `ref_type`, `job` and `inline`, where signed
+  links carry their secret. The dialog clears the list and switches it off.
 - **Field documentation for CycloneDX.** The info icon next to a field
   appears for CycloneDX BOMs too, JSON and XML. Each text names the
   CycloneDX field behind the row and says where SBOM Lens folds several
@@ -20,6 +82,22 @@ Lens 2.x keeps its own changelog in
   component carry the icon as well.
 
 ### Changed
+- **A compliance profile that comes along with other files applies for the
+  session and is not stored.** That is a profile in a folder with SBOMs, and
+  the `.sbomlens/profile.json` of a VS Code workspace, which used to be
+  stored for every workspace. It never replaces a profile of the same name
+  you imported, its licence policy applies only when you have not chosen
+  one, and the selects mark it "came with the files". A profile file you
+  choose by itself is imported as before.
+- The From URL dialog says so when a link opened it, and imports no
+  compliance profile from that address. An entry of the recently loaded
+  addresses that answers with a profile takes a click on Fetch.
+- Lists sort in one fixed order on every machine, whatever its locale.
+- The Licenses view has two tabs: Review and Identifiers, the table as
+  before. Its "SPDX list" label is neutral now instead of green: being on
+  the list says nothing about a licence.
+- Profiles that carry only a licence policy are not offered as quality
+  profiles.
 - The id of a CycloneDX component is labelled `bom-ref`, its name in
   CycloneDX, instead of SPDXID. Where a BOM states none or uses one twice,
   SBOM Lens generates the id, and the label now says `Generated id`.
@@ -31,21 +109,6 @@ Lens 2.x keeps its own changelog in
   GitLab built and published to Open VSX, holds it against its SHA-256 and,
   once a reviewer has approved the run, uploads it unchanged. @vscode/vsce
   moves to 4.1.1, because the sign-in needs 4.1.0 or newer.
-
-### Fixed
-- **CycloneDX OmniBOR and SWHID identifiers are read.** A component's
-  `omniborId` and `swhid` (1.6 and later), in JSON and XML, appear among
-  its external references, and a component identified only by one of them
-  now counts in the unique identifier checks of every preset. The reader
-  skipped both fields, so such a component counted as one without an
-  identifier; that check can cover more packages of such a BOM now.
-- **An SPDX YAML document larger than 64 KiB opens, whatever the order of
-  its keys.** SBOM Lens looked for `spdxVersion:` in the first 64 KiB only.
-  Writers that sort keys alphabetically, such as spdx/tools-golang, put the
-  document's `SPDXID:` first and `spdxVersion:` last, after every package,
-  file and relationship, so such a document was refused as an unrecognized
-  file format. Now a top-level `SPDXID:` in the first 64 KiB makes SBOM
-  Lens search the whole text for `spdxVersion:`.
 
 ### Removed
 - **OCM Lens 1.x is no longer built from this repository.** The OCM flavor
@@ -62,6 +125,124 @@ Lens 2.x keeps its own changelog in
   delivery with its sample key and descriptor, its catalog file and its
   field help without using them, and the web app kept some of them in its
   offline cache. They are left out now.
+- The Content Security Policy of the container image no longer allows scripts
+  from `stats.everbright-it.de`. The allowance was meant for page statistics
+  that were never set up, and nothing loaded from that host. The disabled
+  snippet in the page is gone too.
+
+### Fixed
+- **All licences of an SPDX 3 package are read.** A package can have several
+  concluded or declared licences, in one relationship or in more, and is
+  governed by each. Only the first was read; now they are shown joined with
+  AND. A licence written into the relationship itself is read as well.
+- A CycloneDX licence entry that is a choice itself stands in parentheses
+  when the component lists more than one: `(MIT OR Apache-2.0) AND ISC`.
+- Licence fields a document states in a form that cannot be read are named
+  in the diagnostics: a list where SPDX 2 wants one text, a repeated tag, a
+  CycloneDX entry without identifier, name or expression.
+- **A stored token stays with its address.** When you typed another address
+  over one whose token the From URL dialog had filled in, the token went
+  along. It is now taken back with the address, and fields you did not touch
+  no longer change what is stored.
+- **Closing the From URL dialog gives the download up.** The answer used to
+  be opened when it arrived later.
+- Two browser tabs or VS Code panels no longer overwrite each other's
+  imported profiles.
+- A deployment's catalog reaches returning visitors when it changes. The
+  browser kept the one from the first visit until the next version.
+- Very large lists and very long names no longer hold up the page: the
+  Inventory sorts several hundred thousand packages at once, and the detail
+  pane draws the first 500 entries of a list and counts the rest.
+- YAML documents with very many keys in one map open in seconds.
+- The From URL dialog opens with the cursor in the address field. It was on
+  the close button, so typing went nowhere and Enter closed the dialog.
+- An address whose file name carries a `%` that is no escape, such as
+  `coverage-100%.spdx`, loads. The dialog stayed at "Fetching..." before.
+- **A download that breaks off says so.** When the connection dropped while
+  a file arrived, the status bar kept saying "Loading..." for good, and the
+  rest of a catalog entry or of Fetch all was not loaded. The message now
+  says that the download broke off, and the status bar moves on.
+- The start page, the drop hint, the From URL dialog and the message for a
+  fetched file that does not read name SBOMs, not SPDX alone.
+- **The page is never wider than the window.** Below about 1070 pixels the
+  header pushed every view sideways, in the browser and in VS Code. Below
+  1024 the view tabs now take a line of their own, the Inventory and
+  Suppliers tables scroll inside their area with the column titles in place,
+  and the start page fits a phone.
+- **VS Code: imported profiles survive a hidden tab.** The tab that shows a
+  folder, a scan or a selection of files came back without the profiles
+  imported since it was opened, and the next import, or a profile of the
+  workspace on its own, then removed them from the stored list. The chosen
+  profile and the theme come back as well; a profile of the workspace
+  becomes the active one, as on every open.
+- **CycloneDX OmniBOR and SWHID identifiers are read.** A component's
+  `omniborId` and `swhid` (1.6 and later), in JSON and XML, appear among
+  its external references, and a component identified only by one of them
+  now counts in the unique identifier checks of every preset. The reader
+  skipped both fields, so such a component counted as one without an
+  identifier; that check can cover more packages of such a BOM now.
+- **A long licence expression or document name no longer makes the app
+  wider than the window.** A facet chip in the Inventory toolbar and in the
+  search panel shows at most 64 characters of its value and ends in an
+  ellipsis where its row is narrower; its tooltip holds the whole value,
+  and it still filters by all of it. A licence expression of 237
+  characters, as Ubuntu packages state them, made the Inventory of a
+  1360 px window 1620 px wide, with the search box, Open and the icons
+  outside it. The Inventory toolbar now takes the width of the view and
+  never asks for more; the chip of a subtree scope ends in an ellipsis too.
+- **The app fits a 1024 px window.** The search box no longer claims a
+  width of its own, which made every view of such a window 1 px too wide.
+  With VEX loaded, the Inventory's Name, Supplier and Package URL columns
+  start narrower (9, 7.5 and 8 rem instead of 10, 8 and 9), so the table
+  needs 1004 px instead of 1044 px.
+- **An SPDX YAML document larger than 64 KiB opens, whatever the order of
+  its keys.** SBOM Lens looked for `spdxVersion:` in the first 64 KiB only.
+  Writers that sort keys alphabetically, such as spdx/tools-golang, put the
+  document's `SPDXID:` first and `spdxVersion:` last, after every package,
+  file and relationship, so such a document was refused as an unrecognized
+  file format. Now a top-level `SPDXID:` in the first 64 KiB makes SBOM
+  Lens search the whole text for `spdxVersion:`.
+- **An SPDX 2 document loads when a purl in it has a malformed percent
+  escape.** A package that states no version gets the one in its purl. A `%`
+  there that starts no escape, as in `pkg:generic/tool@100%`, kept the whole
+  document from loading ("URIError: URI malformed"), in tag-value, JSON and
+  YAML alike. The version now shows as written; valid escapes are decoded as
+  before.
+- **The info icon opens the specification in VS Code.** In the extension a
+  click on the icon next to a field did nothing; only its tooltip worked.
+  VS Code opens the links of a webview itself, and the icon stopped the
+  click before it got there.
+- **The VS Code extension carries NOTICE.** The file names the third-party
+  sources SBOM Lens uses and their licences, such as the SPDX specification
+  behind the field documentation (CC-BY-3.0). The package held only the
+  licence of SBOM Lens itself.
+- Without a network, the demo *ACME web delivery: acceptance check* reported
+  every file of the delivery as missing: two of the four files were not in
+  the offline cache. They are now. Its description counts right as well: two
+  files match, not one.
+
+### Security
+- Every CSV export guards formula starts wherever a field can begin, also
+  behind a semicolon, a tab or a line break inside a cell, where a
+  spreadsheet with another list separator splits it.
+- Names stay text in every Markdown report. The quality report and the
+  comparison wrote names, creators and labels as the document gives them, so
+  a line break or HTML in one could change what a rendered report shows.
+  They are written as plain text now, as in the export of the licence review.
+- A download is read up to 256 MB, counted unpacked, in the browser as in VS
+  Code, and a server that does not answer within a minute is given up.
+- An SPDX tag-value document can no longer stall the reader with a long run
+  of spaces in an `ExternalDocumentRef` that spans several lines. The time
+  grew with the square of the run, to seconds at 100,000 spaces; it is
+  linear now, and what is read stays the same.
+- An address that contains another address, or a session behind `;`, is not
+  kept among the recently loaded ones, however it is escaped.
+- In VS Code, a page that loads again takes no answer to a request of the
+  page before it.
+- The review evaluates each expression once, with explicit stacks and in
+  time linear in its length; a policy prefix is matched through a trie.
+  Text from a document cannot create Markdown structure in the export,
+  and every CSV cell is guarded against spreadsheet formulas.
 
 ## [0.32.0] - 2026-12-18
 

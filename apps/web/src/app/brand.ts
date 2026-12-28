@@ -39,12 +39,12 @@ const SBOM: Branding = {
   nameAccent: 'Lens',
   tagline: 'a fast, minimal viewer for SPDX and CycloneDX SBOMs and CBOMs',
   emptyStateHint:
-    'Drop SPDX files or folders anywhere in this window: cascading documents ' +
-    'link up automatically.',
+    'Drop SPDX or CycloneDX files, or whole folders, anywhere in this window: cascading ' +
+    'documents link up automatically.',
   formatsNote: 'Supports SPDX 2.x (tag-value, JSON, YAML), SPDX 3.0.x and CycloneDX 1.x as JSON or XML.',
   catalogHeading: 'Preconfigured SBOMs',
-  dropHint: 'Drop SPDX files or folders',
-  urlDialogLabel: 'URL of an SPDX document',
+  dropHint: 'Drop SBOMs or folders',
+  urlDialogLabel: 'URL of an SBOM, a VEX document or a profile',
   changelogUrl: 'https://gitlab.com/everbrightit-group/sbom-lens/-/blob/main/CHANGELOG.md',
   prefPrefix: 'sbomlens.',
   catalogPath: 'sbomlens.catalog.json',

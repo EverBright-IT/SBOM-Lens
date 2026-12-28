@@ -35,10 +35,12 @@ test:
     - npm run typecheck
     - npm run test
     # The vendored vocabularies (SPDX License List ids, CycloneDX crypto
-    # registry) are generated; the committed output must match its sources.
-    # The generators compare in --check mode: node:22-alpine carries no git.
+    # registry, ScanCode licence categories) are generated; the committed
+    # output must match its sources. The generators compare in --check mode:
+    # node:22-alpine carries no git, and the licence classes need no network.
     - npm run generate:license-ids -w @sbomlens/core -- --check
     - npm run generate:crypto-registry -w @sbomlens/core -- --check
+    - npm run generate:license-classes -w @sbomlens/core -- --check
 
 # Known-vulnerability gate over the lockfile (blocking). Ignores, when ever
 # needed, go into osv-scanner.toml; see docs/ci-security.md.
@@ -447,8 +449,12 @@ docker:
 image-scan:
   stage: deploy
   needs: [docker]
+  # Pinned by digest, not by tag: this job holds the registry credentials, and
+  # tags of this image have been moved to foreign builds before
+  # (GHSA-69fq-xp46-6x23, March 2026). Same pin as the container-scan
+  # component in everbright/ci-components; Renovate proposes updates.
   image:
-    name: aquasec/trivy:latest
+    name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     entrypoint: ['']
   cache: []
   before_script: []

@@ -99,7 +99,11 @@ profiles, and an optional `extraBridge` for messages only one product uses.
   whenever its tab was hidden. The shell therefore posts the stored
   preferences when a page sends `ready`, and posts a changed one to every
   other open page, so what one tab clears does not come back from another.
-  OCM Lens reads its pinned keys from them; pinning stores the whole list,
+  SBOM Lens starts on that answer (`apps/web/src/app/start.ts`), which
+  arrives before any file: the policy its reader chose decides whether one
+  of the workspace applies, and importing a profile stores the whole list,
+  so an older one would drop what was imported since. OCM Lens
+  reads its pinned keys from the same answer; pinning stores the whole list,
   and an older one would drop the keys pinned since.
 - **The bridge** (`src/bridge.ts`): one handler per panel answers the
   webview: fetch a URL, read or store a secret, persist a preference, save
@@ -199,9 +203,8 @@ finds.
 ## Building and releasing
 
 [apps/vscode/DEVELOPMENT.md](../apps/vscode/DEVELOPMENT.md) has the build
-and F5 steps, the manual checklists for both extensions, packaging, and the
-publishing setup for Open VSX and the VS Code Marketplace.
-[docs/ocm-lens-2.md](ocm-lens-2.md) has the OCM Lens version line and its
-release procedure. Both extensions build their vsix in their tag pipelines
-and are published by hand, to Open VSX from GitLab and to the VS Code
-Marketplace from GitHub.
+and F5 steps, the manual checklists for both extensions, packaging, the
+release steps of both version lines, and the publishing setup for Open VSX
+and the VS Code Marketplace. Both extensions build their vsix in their tag
+pipelines and are published by hand, to Open VSX from GitLab and to the VS
+Code Marketplace from GitHub.

@@ -2,6 +2,22 @@
   "title": "Demo catalog",
   "sources": [
     {
+      "label": "Kubernetes v1.38.0 (SPDX 2.3)",
+      "description": "Published SBOMs, 26 MB, loaded from dl.k8s.io",
+      "urls": [
+        "https://dl.k8s.io/release/v1.38.0/kubernetes-release.spdx",
+        "https://dl.k8s.io/release/v1.38.0/kubernetes-source.spdx"
+      ]
+    },
+    {
+      "label": "PHP 8.5.14 for Windows (SPDX 2.3, OpenVEX)",
+      "description": "Published pair: 51 VEX statements on 7 packages",
+      "urls": [
+        "examples/php/php-8.5.14-Win32-vs17-x64.zip.spdx.json",
+        "examples/php/php-8.5.14-Win32-vs17-x64.zip.openvex.json"
+      ]
+    },
+    {
       "label": "ACME Platform 1.0 (demo cascade)",
       "description": "Three-document cascade with one deliberately unresolved reference to explore.",
       "urls": [
@@ -30,7 +46,7 @@
     },
     {
       "label": "ACME web delivery: acceptance check",
-      "description": "A file-level SBOM plus the delivered files: one matches, one is tampered, one is missing, one is an extra the SBOM never listed.",
+      "description": "A file-level SBOM plus the delivered files: two match, one is tampered, one is missing, one is an extra the SBOM never listed.",
       "urls": [
         "examples/acme-web-delivery-1.0.spdx"
       ],
@@ -63,12 +79,24 @@
       "urls": [
         "examples/cdx/acme-portal.cdx.json"
       ]
+    },
+    {
+      "label": "ACME images: licence review (SPDX 2.3 and CycloneDX 1.6)",
+      "description": "Two image SBOMs with application and Debian, RPM and Alpine packages and licence statements of every shape. Open the Licenses view: the Review tab sorts by licence class, and its select offers the two starter lists and the ACME licence policy from this catalog.",
+      "urls": [
+        "examples/licenses/acme-shop-image.spdx.json",
+        "examples/licenses/acme-api-image.cdx.json"
+      ]
     }
   ],
   "profiles": [
     {
       "name": "ACME minimum elements",
       "url": "examples/acme-profile.sbomlens-profile.json"
+    },
+    {
+      "name": "ACME licence policy",
+      "url": "examples/acme-licence-policy.sbomlens-profile.json"
     }
   ]
 }

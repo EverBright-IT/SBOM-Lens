@@ -53,6 +53,17 @@ export function parseSpdx2Json(
   }
 
   const elements: SbomElement[] = [];
+  let unreadLicenseCount = 0;
+  /** Licence fields that hold something other than one text; the field itself stays empty. */
+  const unreadLicenses = (record: Record<string, unknown>): Pick<SbomElement, 'licenseUnread'> => {
+    const unread = (['declared', 'concluded'] as const).filter((field) => {
+      const value = record[field === 'declared' ? 'licenseDeclared' : 'licenseConcluded'];
+      return value !== undefined && value !== null && typeof value !== 'string';
+    });
+    if (unread.length === 0) return {};
+    unreadLicenseCount += unread.length;
+    return { licenseUnread: unread };
+  };
   let anonCounter = 0;
   const makeSpdxId = (record: Record<string, unknown>, kind: string, name: string): string => {
     const spdxId = asString(record.SPDXID);
@@ -80,6 +91,7 @@ export function parseSpdx2Json(
       downloadLocation: asString(pkg.downloadLocation),
       licenseConcluded: asString(pkg.licenseConcluded),
       licenseDeclared: asString(pkg.licenseDeclared),
+      ...unreadLicenses(pkg),
       copyright: asString(pkg.copyrightText),
       purpose: asString(pkg.primaryPackagePurpose),
       description: asString(pkg.description) ?? asString(pkg.summary),
@@ -103,11 +115,18 @@ export function parseSpdx2Json(
       kind: 'file',
       name,
       licenseConcluded: asString(file.licenseConcluded),
+      ...unreadLicenses(file),
       copyright: asString(file.copyrightText),
       comment: asString(file.comment),
       checksums: readChecksums(file.checksums),
       raw: { kind: 'json', value: file },
     });
+  }
+
+  if (unreadLicenseCount > 0) {
+    diagnostics.push(
+      diag('warning', 'LICENSE_UNREADABLE', `${unreadLicenseCount} licence field(s) hold something other than one text and stay empty; the licence review counts them as unclear.`),
+    );
   }
 
   const snippetCount = asRecordArray(root.snippets).length;

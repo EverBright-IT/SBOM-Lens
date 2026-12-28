@@ -7,7 +7,14 @@
 
 export type FetchDocumentResult =
   | { ok: true; bytes: ArrayBuffer }
-  | { ok: false; status?: number; statusText?: string };
+  /**
+   * `interrupted`: the server answered, but the body broke off on its way.
+   * `tooLarge`: the body went past MAX_DOCUMENT_BYTES and was not read on.
+   */
+  | { ok: false; status?: number; statusText?: string; interrupted?: true; tooLarge?: true };
+
+/** The most a fetched document may have, unpacked: a small compressed answer can unpack to gigabytes. The extension host has the same limit. */
+export const MAX_DOCUMENT_BYTES = 256 * 1024 * 1024;
 
 export type IngestPush =
   | { fileName: string; buffer: ArrayBuffer }
@@ -38,12 +45,20 @@ export interface HostAdapter {
    * there): a redirect is an `ok: false` without a status. The extension
    * host follows https redirects itself and sends `headers` only to the
    * origin of `url`.
+   *
+   * `signal` gives the request up; what the server still sends is dropped.
    */
-  fetchDocument(url: string, headers?: Record<string, string>): Promise<FetchDocumentResult>;
+  fetchDocument(url: string, headers?: Record<string, string>, signal?: AbortSignal): Promise<FetchDocumentResult>;
 
   /** Small, non-sensitive UI preferences (sidebar width, minimap state). */
   readPref(key: string): string | null;
   persistPref(key: string, value: string): void;
+  /**
+   * Calls back once when `readPref` answers with what is stored. Absent where
+   * it always does: the VS Code page starts from the preferences in its HTML,
+   * which can be older.
+   */
+  onPrefsCurrent?(callback: () => void): void;
 
   /** Secrets (access tokens). Never stored in prefs. */
   secretGet(key: string): Promise<string | null>;

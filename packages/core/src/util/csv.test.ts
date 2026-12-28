@@ -14,10 +14,11 @@ describe('csvCell', () => {
     expect(csvCell('-2+3')).toBe("'-2+3");
     expect(csvCell('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
     expect(csvCell("=cmd|' /C calc'!A0")).toBe("'=cmd|' /C calc'!A0");
-    // Spreadsheets may skip a leading tab or line break; quoted, as any value with one.
-    expect(csvCell('\t=1+1')).toBe(`"'\t=1+1"`);
-    expect(csvCell('\r=1+1')).toBe(`"'\r=1+1"`);
-    expect(csvCell('\n=1+1')).toBe(`"'\n=1+1"`);
+    // Spreadsheets may skip a leading tab or line break, or split there: the
+    // quote stands before it and before the formula.
+    expect(csvCell('\t=1+1')).toBe(`"'\t'=1+1"`);
+    expect(csvCell('\r=1+1')).toBe(`"'\r'=1+1"`);
+    expect(csvCell('\n=1+1')).toBe(`"'\n'=1+1"`);
     // Full-width = + - @
     for (const start of ['＝', '＋', '－', '＠']) {
       expect(csvCell(`${start}1+1`)).toBe(`'${start}1+1`);
@@ -97,10 +98,40 @@ describe('csvCell', () => {
     expect(csvCell('a\r\nb')).toBe('"a\r\nb"');
   });
 
-  it('keeps a formula behind a separator inside its cell', () => {
-    // Unquoted, each of these would hand the importer a cell starting with =.
+  it('keeps a formula behind a comma inside its cell', () => {
+    // The files are comma-separated: quotes at the start of a field hold.
     expect(csvCell('x,=1+1')).toBe('"x,=1+1"');
-    expect(csvCell('x;=1+1')).toBe('"x;=1+1"');
-    expect(csvCell('x\t=1+1')).toBe('"x\t=1+1"');
+  });
+
+  it('guards every place where a field begins for another list separator', () => {
+    // With `;` or a tab as separator the quote stands in the middle of a
+    // field and does not hold the cell together.
+    expect(csvCell('x;=1+1')).toBe(`"x;'=1+1"`);
+    expect(csvCell('x\t=1+1')).toBe(`"x\t'=1+1"`);
+    expect(csvCell('x\n=1+1')).toBe(`"x\n'=1+1"`);
+    expect(csvCell('x\r\n-1+1')).toBe(`"x\r\n'-1+1"`);
+    expect(csvCell("acme;=cmd|'/C calc'!A0;x")).toBe(`"acme;'=cmd|'/C calc'!A0;x"`);
+    expect(csvCell('a; @SUM(A1);+1')).toBe(`"a; '@SUM(A1);'+1"`);
+    expect(csvCell('=1;=2')).toBe(`"'=1;'=2"`);
+    expect(csvCell('x;＝1')).toBe(`"x;'＝1"`);
+  });
+
+  it('keeps an npm scope behind a separator, and quotes one that is arithmetic', () => {
+    expect(csvCell('left-pad; @types/node; @babel/core')).toBe('"left-pad; @types/node; @babel/core"');
+    expect(csvCell('left-pad; @a1/b1')).toBe(`"left-pad; '@a1/b1"`);
+    // At commas the list is one cell that starts with an @ and is no scope.
+    expect(csvCell('@types/node; @babel/core')).toBe(`"'@types/node; @babel/core"`);
+  });
+
+  it('looks behind blanks and control characters a spreadsheet may drop', () => {
+    expect(csvCell('\0=5+37')).toBe("'\0=5+37");
+    expect(csvCell(' =5+37')).toBe("' =5+37");
+    expect(csvCell('\ufeff@SUM(A1)')).toBe("'\ufeff@SUM(A1)");
+    expect(csvCell('\u00a0-1')).toBe("'\u00a0-1");
+  });
+
+  it('reads a cell of nothing but separators once', () => {
+    const cell = csvCell(`x${';\t'.repeat(200_000)}=1`);
+    expect(cell.endsWith(`'=1"`)).toBe(true);
   });
 });

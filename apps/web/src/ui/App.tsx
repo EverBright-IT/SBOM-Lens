@@ -2,7 +2,6 @@ import clsx from 'clsx';
 import { useEffect, useRef, useState } from 'react';
 import { initCatalog } from '../app/catalog';
 import { openDeepLinks } from '../app/deepLink';
-import { initProfiles } from '../app/profiles';
 import { host } from '../host/adapter';
 import { useVersionConflicts } from '../app/selectors';
 import { useAppStore } from '../app/store';
@@ -69,7 +68,6 @@ export function App() {
   // address bar may carry `?url=` deep links (browser only: inside the editor
   // the host opens documents itself).
   useEffect(() => {
-    initProfiles();
     if (host().caps.catalog) void initCatalog();
     if (!IS_VSCODE) void openDeepLinks(window.location.search);
   }, []);
@@ -95,11 +93,11 @@ export function App() {
   }, [actions]);
 
   return (
-    <div className="grid h-full grid-rows-[auto_minmax(0,1fr)_auto]">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 px-3 dark:border-slate-800">
+    <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto]">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 px-3 py-2 lg:h-12 lg:flex-nowrap lg:py-0 dark:border-slate-800">
         <div className="flex shrink-0 items-center gap-1.5 font-semibold">
           <BrandLogo className="text-accent-600 dark:text-accent-400" />
-          <span>
+          <span className="hidden sm:inline">
             {BRAND.namePrefix} <span className="text-accent-600 dark:text-accent-400">{BRAND.nameAccent}</span>
           </span>
         </div>
@@ -107,7 +105,7 @@ export function App() {
         <SearchBar />
         <OpenMenu />
         <ThemeToggle />
-        <span className="flex shrink-0 items-center">
+        <span className="hidden shrink-0 items-center sm:flex">
           <a
             href="https://gitlab.com/everbrightit-group/sbom-lens"
             target="_blank"
@@ -192,28 +190,31 @@ function ViewSwitcher() {
   if (!hasDocuments) return null;
 
   return (
-    <nav className="flex h-8 shrink-0 items-center rounded-md border border-slate-200 p-0.5 dark:border-slate-700">
-      {VIEWS.map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          onClick={() => actions.setView(key)}
-          className={clsx(
-            'flex h-full items-center gap-1 rounded-[5px] px-2.5 text-[12px] font-medium',
-            view === key
-              ? 'bg-accent-100 text-accent-900 dark:bg-accent-900/50 dark:text-accent-100'
-              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200',
-          )}
-        >
-          {label}
-          {key === 'conflicts' && conflictCount > 0 && (
-            <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:bg-amber-900/60 dark:text-amber-200">
-              {conflictCount}
-            </span>
-          )}
-        </button>
-      ))}
-    </nav>
+    // Where one line has no room for it, the switcher takes a line of its own.
+    <div className="order-last w-full lg:order-none lg:w-auto lg:shrink-0">
+      <nav className="flex h-8 w-fit max-w-full items-center overflow-x-auto rounded-md border border-slate-200 p-0.5 [scrollbar-width:none] dark:border-slate-700">
+        {VIEWS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => actions.setView(key)}
+            className={clsx(
+              'flex h-full shrink-0 items-center gap-1 rounded-[5px] px-2.5 text-[12px] font-medium',
+              view === key
+                ? 'bg-accent-100 text-accent-900 dark:bg-accent-900/50 dark:text-accent-100'
+                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200',
+            )}
+          >
+            {label}
+            {key === 'conflicts' && conflictCount > 0 && (
+              <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800 tabular-nums dark:bg-amber-900/60 dark:text-amber-200">
+                {conflictCount}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+    </div>
   );
 }
 

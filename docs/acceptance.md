@@ -4,19 +4,19 @@
 > acceptance recomputes the digests of the files you were actually delivered
 > and compares them, path by path, to the SBOM, so a tampered, corrupt,
 > missing, or unexpected file shows up before you trust the delivery. It is
-> the SPDX-side counterpart to the digest check OCM Lens runs on delivery
+> the SBOM-side counterpart to the digest check OCM Lens runs on delivery
 > blobs.
 
-Load an SPDX SBOM that describes **files** with checksums (SPDX `FileName` +
-`FileChecksum`). Then choose *Check delivery...* in the Open menu and pick the
-delivered files or folder. Everything is hashed **locally, in a worker**: the
-delivered bytes never leave your machine and never reach the UI thread; only
-the digests do.
+Load an SBOM that describes **files** with checksums: SPDX files (`FileName` +
+`FileChecksum`) or CycloneDX components of type `file` with `hashes`. Then
+choose *Check delivery...* in the Open menu and pick the delivered files or
+folder. Everything is hashed **locally, in a worker**: the delivered bytes
+never leave your machine and never reach the UI thread; only the digests do.
 
 > **Try it in one click:** *ACME web delivery: acceptance check* in the demo
-> catalog of the Open menu loads a file-level SBOM and a bundled delivery that
-> exercises all four verdicts (one match, one tampered, one missing, one
-> extra).
+> catalog of the Open menu loads a file-level SBOM and a bundled delivery: two
+> files match, one is tampered, one is missing, and one is an extra the SBOM
+> never listed.
 
 ## Verdicts
 

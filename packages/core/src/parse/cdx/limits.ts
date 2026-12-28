@@ -29,3 +29,9 @@ export const COUNTRY_MAX = 128;
  * countries; the rest is not copied into a field.
  */
 export const ENTITIES_PER_LIST = 16;
+
+/**
+ * OmniBOR ids, and SWHIDs, kept per component. A component has one per file
+ * tree and hash algorithm; the detail pane shows each on a row of its own.
+ */
+export const CONTENT_IDS_PER_LIST = 64;

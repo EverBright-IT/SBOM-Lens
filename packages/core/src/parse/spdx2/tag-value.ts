@@ -40,6 +40,8 @@ interface ElementDraft {
   downloadLocation?: string;
   licenseConcluded?: string;
   licenseDeclared?: string;
+  /** Licence fields the block states more than once, with different values. */
+  licenseRepeated?: Set<'declared' | 'concluded'>;
   copyright?: string;
   purpose?: string;
   description?: string;
@@ -107,6 +109,7 @@ export function parseSpdx2TagValue(input: SourceInput): ParseResult {
   // spec lint checks LicenseRef- expressions against (§ 10).
   const extractedLicenseIds: string[] = [];
   const orphanTags = new Set<string>();
+  const repeatedLicenses: { count: number; firstLine?: number } = { count: 0 };
 
   const closeElement = () => {
     if (current) drafts.push(current);
@@ -258,7 +261,19 @@ export function parseSpdx2TagValue(input: SourceInput): ParseResult {
       // Object.hasOwn: the tag name comes from the document.
       const field = Object.hasOwn(ELEMENT_STRING_TAGS, tag) ? ELEMENT_STRING_TAGS[tag] : undefined;
       if (field) {
-        (current as unknown as Record<string, string>)[field as string] = value;
+        const fields = current as unknown as Record<string, string | undefined>;
+        if (field === 'licenseConcluded' || field === 'licenseDeclared') {
+          // Each tag occurs once per block (cardinality 0..1). The last one
+          // counts, as for every tag; that another one said something else
+          // stays on record, so it cannot pass as the whole statement.
+          const before = fields[field];
+          if (before !== undefined && before.trim() !== value.trim()) {
+            (current.licenseRepeated ??= new Set()).add(field === 'licenseConcluded' ? 'concluded' : 'declared');
+            repeatedLicenses.count++;
+            repeatedLicenses.firstLine ??= lineNo;
+          }
+        }
+        fields[field as string] = value;
       } else if (tag === 'PackageChecksum' || tag === 'FileChecksum') {
         const checksum = parseChecksum(value);
         if (checksum) current.checksums.push(checksum);
@@ -298,6 +313,17 @@ export function parseSpdx2TagValue(input: SourceInput): ParseResult {
   const documentId = makeDocumentId(doc.namespace ?? null, input.sha1);
   const docSpdxId = doc.spdxId ?? 'SPDXRef-DOCUMENT';
 
+  if (repeatedLicenses.count > 0) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'TV_LICENSE_REPEATED',
+        `${repeatedLicenses.count} licence tag(s) repeat with a different value inside one package or file; the last value is shown, and the licence review counts the field as unclear.`,
+        repeatedLicenses.firstLine,
+      ),
+    );
+  }
+
   let anonCounter = 0;
   const elements: SbomElement[] = drafts.map((draft) => {
     let spdxId = draft.spdxId;
@@ -321,6 +347,7 @@ export function parseSpdx2TagValue(input: SourceInput): ParseResult {
       downloadLocation: draft.downloadLocation,
       licenseConcluded: draft.licenseConcluded,
       licenseDeclared: draft.licenseDeclared,
+      ...(draft.licenseRepeated && { licenseUnread: [...draft.licenseRepeated] }),
       copyright: draft.copyright,
       purpose: draft.purpose,
       description: draft.description,
@@ -386,14 +413,20 @@ export function parseSpdx2TagValue(input: SourceInput): ParseResult {
   return { document, diagnostics };
 }
 
-/** `DocumentRef-X <uri> [ALG:<hex> | ALG: <hex>]` — checksum spacing varies in the wild. */
+/**
+ * `DocumentRef-X <uri> [ALG:<hex> | ALG: <hex>]` — checksum spacing varies in the wild.
+ *
+ * The part after the uri has to start with `\S`. With a plain `.+`, a line
+ * break in that part made the pattern try every way to divide the whitespace
+ * before it, which took quadratic time on a long run.
+ */
 function parseExternalDocumentRef(
   value: string,
   lineNo: number,
   out: ExternalDocumentRef[],
   diagnostics: Diagnostic[],
 ): void {
-  const match = value.match(/^(\S+)\s+(\S+)(?:\s+(.+))?$/);
+  const match = value.match(/^(\S+)\s+(\S+)(?:\s+(\S.*))?$/);
   if (!match) {
     diagnostics.push(diag('warning', 'EXTREF_MALFORMED', `Unparseable ExternalDocumentRef: "${truncate(value)}"`, lineNo));
     return;

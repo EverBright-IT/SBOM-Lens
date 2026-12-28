@@ -1,5 +1,6 @@
 import type { SbomElement } from '../model/document';
 import type { ElementId } from '../model/ids';
+import { compareText } from '../util/collate';
 import type { WorkspaceState } from '../workspace/workspace';
 
 /**
@@ -144,7 +145,7 @@ export function checkDelivery(ws: WorkspaceState, delivered: readonly DeliveredF
   const extra: ExtraFile[] = delivered
     .filter((file) => !claimed.has(normalizePath(file.path)))
     .map((file) => ({ path: file.path, size: file.size }))
-    .sort((a, b) => a.path.localeCompare(b.path));
+    .sort((a, b) => compareText(a.path, b.path));
 
   const summary = {
     match: files.filter((f) => f.verdict === 'match').length,

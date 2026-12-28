@@ -102,6 +102,11 @@ async function loadCatalogProfiles(catalog: Catalog): Promise<void> {
 export async function loadCatalogSource(source: CatalogSource): Promise<void> {
   const { actions } = useAppStore.getState();
   const loaded = new Map<DocumentId, string>();
+  const elsewhere = source.urls.map(otherHost).filter((name) => name !== undefined);
+  if (elsewhere.length > 0) {
+    const files = `${elsewhere.length} file${elsewhere.length === 1 ? '' : 's'}`;
+    actions.toast(`${source.label}: loading ${files} from ${[...new Set(elsewhere)].join(', ')}`);
+  }
   for (const url of source.urls) {
     const result = await ingestUrl(url);
     if (!result.ok) {
@@ -114,6 +119,13 @@ export async function loadCatalogSource(source: CatalogSource): Promise<void> {
   // a loadOnStart source runs with nobody having asked for anything.
   if (source.resolveRefs) await fetchAllReferences(loaded);
   if (source.delivery && source.delivery.length > 0) await runDeliveryCheck(source.delivery);
+}
+
+/** The host an address leads to, unless it is the one this page came from. */
+function otherHost(url: string): string | undefined {
+  if (!URL.canParse(url)) return undefined; // relative: next to the page
+  const { origin, host: name } = new URL(url);
+  return origin === globalThis.location?.origin ? undefined : name;
 }
 
 /**

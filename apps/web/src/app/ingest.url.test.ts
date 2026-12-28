@@ -41,7 +41,7 @@ class FakeWorker {
 }
 
 let fetchResult: FetchDocumentResult;
-const fetchedWith: { url?: string; headers?: Record<string, string> } = {};
+const fetchedWith: { url?: string; headers?: Record<string, string>; loading?: number } = {};
 const secrets = new Map<string, string>();
 
 /** The host the page's fetch reaches: it resolves against the page, as webHost does. */
@@ -53,6 +53,7 @@ const fakeHost: HostAdapter = {
   async fetchDocument(url, headers) {
     fetchedWith.url = url;
     fetchedWith.headers = headers;
+    fetchedWith.loading = useAppStore.getState().parsing.active;
     return fetchResult;
   },
   readPref: () => null,
@@ -107,6 +108,55 @@ describe('ingestUrl through the host adapter', () => {
     const ws = useAppStore.getState().ws;
     expect(ws.documents.size).toBe(1);
     expect(ws.documents.get(result.documentId!)?.source.fileName).toBe('minimal.spdx');
+  });
+
+  it('counts as loading from the request on, not only while it is parsed', async () => {
+    const loading = () => useAppStore.getState().parsing.active;
+    fetchResult = { ok: false, status: 404, statusText: 'Not Found' };
+    await ingestUrl('https://registry.example.org/gone.spdx');
+    expect([fetchedWith.loading, loading()]).toEqual([1, 0]);
+    const bytes = new TextEncoder().encode(loadFixture('minimal.spdx'));
+    fetchResult = { ok: true, bytes: bytes.buffer as ArrayBuffer };
+    await ingestUrl('https://registry.example.org/minimal.spdx');
+    expect([fetchedWith.loading, loading()]).toEqual([1, 0]);
+  });
+
+  it('says that a download broke off, and stops counting it as loading', async () => {
+    fetchResult = { ok: false, interrupted: true };
+    const result = await ingestUrl('https://registry.example.org/big.spdx');
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('broke off');
+    expect(result.message).not.toContain('CORS');
+    expect(useAppStore.getState().parsing.active).toBe(0);
+  });
+
+  it('ends the loading count when the host itself fails', async () => {
+    const fetchDocument = fakeHost.fetchDocument;
+    fakeHost.fetchDocument = () => Promise.reject(new TypeError('terminated'));
+    try {
+      const result = await ingestUrl('https://registry.example.org/big.spdx');
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain('broke off');
+      expect(useAppStore.getState().parsing.active).toBe(0);
+    } finally {
+      fakeHost.fetchDocument = fetchDocument;
+    }
+  });
+
+  it('names an SBOM, not SPDX alone, when the fetched file does not parse', async () => {
+    fetchResult = { ok: true, bytes: new TextEncoder().encode('no document').buffer as ArrayBuffer };
+    const result = await ingestUrl('https://registry.example.org/notes.txt');
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('SBOM');
+    expect(result.message).not.toContain('SPDX');
+  });
+
+  it('keeps a file name whose % is no escape', async () => {
+    const bytes = new TextEncoder().encode(loadFixture('minimal.spdx'));
+    fetchResult = { ok: true, bytes: bytes.buffer as ArrayBuffer };
+    const result = await ingestUrl('https://registry.example.org/coverage-100%.spdx');
+    expect(result.ok).toBe(true);
+    expect(useAppStore.getState().ws.documents.get(result.documentId!)?.source.fileName).toBe('coverage-100%.spdx');
   });
 
   it('returns the existing document id for duplicate content', async () => {

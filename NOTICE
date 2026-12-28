@@ -36,6 +36,22 @@ schema from https://github.com/CycloneDX/specification), Copyright OWASP
 Foundation and CycloneDX contributors, licensed under the Apache License 2.0.
 Algorithm family and elliptic curve names only; no ratings.
 
+This product includes the licence categories of the ScanCode LicenseDB
+(https://scancode-licensedb.aboutcode.org/), Copyright (c) nexB Inc. and
+others, licensed under the Creative Commons Attribution License 4.0
+(CC-BY-4.0). ScanCode is a trademark of nexB Inc. One category per SPDX
+License List identifier and exception, read from the LicenseDB index;
+no licence texts. ScanCode says its categories are not legally precise.
+
+This product includes, as demo data and unmodified, the SBOM and the OpenVEX
+document the PHP Group publishes for PHP 8.5.14 for Windows
+(https://downloads.php.net/~windows/releases/archives/). The SBOM is under
+CC0-1.0; the statements of the OpenVEX document come from
+https://github.com/winlibs/winlib-builder, Copyright 2021 The winlibs
+organization, licensed under the MIT License. Its text, the addresses and the
+checksums are in examples/php/README.txt. SBOM Lens is not affiliated with
+the PHP project.
+
 This product includes field documentation paraphrased from the Open
 Component Model specification
 (https://ocm.software, https://github.com/open-component-model/ocm-spec),

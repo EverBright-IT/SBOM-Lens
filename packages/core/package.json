@@ -1,6 +1,6 @@
 {
   "name": "@sbomlens/core",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "description": "Framework-free SBOM model (SPDX, CycloneDX), parsers, cascade resolution, and analysis for SBOM Lens and OCM Lens.",
   "license": "Apache-2.0",
   "private": true,
@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ocm": "./src/ocm.ts",
+    "./yaml": "./src/parse/yaml.ts",
     "./test-fixtures": "./src/test-fixtures.ts"
   },
   "scripts": {
@@ -15,11 +16,14 @@
     "generate:spec-docs": "node scripts/extract-spec-docs.mjs",
     "generate:ocm-fixtures": "node scripts/generate-ocm-fixtures.mjs",
     "generate:license-ids": "node scripts/extract-license-ids.mjs",
-    "generate:crypto-registry": "node scripts/extract-crypto-registry.mjs"
+    "generate:crypto-registry": "node scripts/extract-crypto-registry.mjs",
+    "generate:license-classes": "node scripts/extract-license-classes.mjs"
+  },
+  "dependencies": {
+    "yaml": "^2.9.0"
   },
   "devDependencies": {
     "spdx-exceptions": "2.5.0",
-    "spdx-license-ids": "3.0.23",
-    "yaml": "^2.9.0"
+    "spdx-license-ids": "3.0.23"
   }
 }

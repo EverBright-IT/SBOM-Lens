@@ -12,10 +12,10 @@ conflicts, release diff, and quality reports.
 ## Opening documents
 
 - **Open with SBOM Lens**: right-click a `.spdx`, `.spdx.json`,
-  `.spdx3.json`, `.spdx.jsonld`, `.spdx.yaml`, `.cdx.json` or `.cdx.xml`
-  file, or one named `bom.json`, `bom.xml`, `cbom.json` or `cbom.xml` (also
-  `*.bom.json`, `*.bom.xml`, `*.cbom.json` and `*.cbom.xml`), in the explorer
-  (or use *Reopen editor with...*).
+  `.spdx3.json`, `.spdx.jsonld`, `.spdx.yaml`, `.spdx.yml`, `.cdx.json` or
+  `.cdx.xml` file, or one named `bom.json`, `bom.xml`, `cbom.json` or
+  `cbom.xml` (also `*.bom.json`, `*.bom.xml`, `*.cbom.json` and
+  `*.cbom.xml`), in the explorer (or use *Reopen editor with...*).
   Multi-select several files and they open together in one panel, with
   cross-document references resolved between them.
 - **Any other file name**: open the file, then run *Open with SBOM Lens*
@@ -24,9 +24,11 @@ conflicts, release diff, and quality reports.
 - **Open folder with SBOM Lens**: right-click a folder, and every SBOM under
   it with one of those file names loads into one panel.
 - **SBOM Lens: Scan workspace for SBOMs**: the command-palette way to load
-  the whole workspace (files over 50 MB are skipped).
+  the whole workspace.
 - **From URL**: fetches run in the extension host, so browser CORS limits
   don't apply. Access tokens are kept in VS Code's secret storage.
+  The dialog lists the ten addresses it loaded last; a switch in it turns
+  the list off.
 
 ## What you get
 
@@ -35,8 +37,11 @@ conflicts, release diff, and quality reports.
   continuous tree: release, component, sub-SBOM, package. Unresolved
   references become actionable placeholders.
 - **Analysis views.** A sortable cross-cascade inventory (CSV/JSON export via
-  the native save dialog), a licence inventory (every SPDX identifier across
-  the cascade with its status on the SPDX License List, CSV/Markdown export),
+  the native save dialog), a licence review (the packages to look at first,
+  sorted by the licence classes of the ScanCode LicenseDB, a starter list
+  or your own licence policy, with application and system packages apart,
+  Markdown/CSV/JSON export) next to every SPDX identifier across the
+  cascade with its status on the SPDX License List (CSV/Markdown export),
   a supplier list (suppliers or originators with the countries and licences
   their packages state, as the SBOMs write them, CSV/JSON export),
   version-conflict detection, release-to-release diffs, and a quality report
@@ -56,8 +61,10 @@ conflicts, release diff, and quality reports.
   a component shows where it was found in the code when the BOM says so.
   Each report links its requirement source; none states conformance.
 - **Your own compliance rules.** Drop a `.sbomlens/profile.json` into the
-  workspace and every panel picks it up as a quality profile: thresholds,
-  field patterns, coverage gates. Reports export as Markdown.
+  workspace and every panel of that workspace picks it up as a quality
+  profile: thresholds, field patterns, coverage gates. Reports export as
+  Markdown. A profile of schema v8 can carry a licence policy instead or as
+  well; the licence review applies it unless you have chosen one yourself.
 - **VEX and advisory overlay.** Open an OpenVEX document or a CSAF advisory
   (or a folder of them) next to your SBOMs and see what the supplier
   communicates about known vulnerabilities: per-package statements with
@@ -74,8 +81,9 @@ conflicts, release diff, and quality reports.
   looking at. A reading aid, not a conformance verdict.
 - **Private by design.** Documents are parsed locally inside the editor.
   Nothing is uploaded anywhere.
-- Field info tooltips carry the SPDX 2.3 and 3.0.1 spec docs and link into
-  the exact section of the specification; the theme follows your editor.
+- Field info tooltips carry the SPDX 2.3 and 3.0.1 spec docs and the
+  CycloneDX field reference (1.2 to 1.7), and link into the exact section of
+  the specification; the theme follows your editor.
 
 > Working with **Open Component Model** deliveries (component descriptors,
 > CTF / component archives)? That is
@@ -88,18 +96,23 @@ conflicts, release diff, and quality reports.
 - **SPDX 2.x** (tag-value / JSON / YAML) in full; **SPDX 3.0.x** as JSON-LD
   with the core/software profiles mapped; **CycloneDX 1.x** as JSON or XML,
   including BOM-Link cascades and CBOM cryptographic assets.
-- The **workspace scan skips files over 50 MB** (open those by hand). A
-  single large SPDX document has no hard cap; parsing runs off the UI thread.
+- A single large SPDX document has no hard cap, also in a folder or workspace
+  scan; parsing runs off the UI thread. A document fetched from a URL is
+  loaded up to **256 MB**.
 - Compliance profiles are capped at 64 KB / 200 checks; up to 16 persist.
-- No license-compliance judgement, and no vulnerability data in the core
-  model (VEX and CSAF stay an overlay): license and quality fields are shown,
+- No licence interpretation, and no vulnerability data in the core model
+  (VEX and CSAF stay an overlay): licence and quality fields are shown,
   counted and checked against the SPDX License List (identifiers and
-  deprecation flags only), never interpreted. Spec findings
+  deprecation flags only), and the licence review sorts packages by the
+  classes of the ScanCode LicenseDB or by your policy. Nothing says what a
+  licence obliges or whether two are compatible, and nothing is legal
+  advice. Spec findings
   check expression GRAMMAR, not whether an identifier is on the list; for
   authoritative conformance verification use
   [spdx/tools-java](https://github.com/spdx/tools-java).
-- Documents are parsed locally and never uploaded; only preferences and
-  imported profiles persist.
+- Documents are parsed locally and never uploaded. What persists: preferences,
+  imported profiles, the addresses in the From URL list, and access tokens in
+  VS Code's secret storage.
 
 ## Install
 

@@ -19,7 +19,8 @@ import { asArray, asRecordArray, asString, asStringArray, isRecord } from '../..
 import type { ParseResult, SourceInput } from '../parser';
 import { ARTIFACTS_PER_ELEMENT, HASH_VALUE_MAX, HASHES_PER_ARTIFACT } from '../artifact-limits';
 import { COMPOSITION_LIMITS, readCompositions } from './compositions';
-import { CDX_MAX_NESTING, COUNTRY_MAX, CRYPTO_LIST_MAX, ENTITIES_PER_LIST } from './limits';
+import { cdxLicenseEntries, joinedLicenses } from './licenses';
+import { CDX_MAX_NESTING, CONTENT_IDS_PER_LIST, COUNTRY_MAX, CRYPTO_LIST_MAX, ENTITIES_PER_LIST } from './limits';
 import { OCCURRENCE_LIMITS, newOccurrenceBudget, readOccurrences } from './occurrences';
 import type { PropertiesRead } from './properties';
 import { PROPERTY_LIMITS, newPropertyBudget, readProperties } from './properties';
@@ -132,6 +133,7 @@ export function parseCdxJson(
   const cryptoRead: CryptoReadState = { listsCapped: false, unread: new Map() };
   const countryRead: CountryReadState = { capped: false };
   const manufacturersRead: ManufacturersReadState = { capped: false };
+  const contentIdsRead: ContentIdsReadState = { capped: false };
   // metadata.supplier is "the organization that supplied the component that
   // the BOM describes" (bom-1.6.schema.json): the described component's
   // supplier when it names none of its own. It is not the BOM's creator.
@@ -206,12 +208,11 @@ export function parseCdxJson(
       originator: joined(withContacts(makers)) ?? entityNames(node.authors) ?? asString(node.author),
       ...(originatorCountry !== undefined ? { originatorCountry } : {}),
       copyright: asString(node.copyright),
-      licenseDeclared: licenseParts(node.licenses, 'declared'),
-      licenseConcluded: licenseParts(node.licenses, 'concluded'),
+      ...licenseFields(node.licenses),
       ...(isFile ? {} : { purpose: (Object.hasOwn(PURPOSE_BY_TYPE, type) ? PURPOSE_BY_TYPE[type] : undefined) ?? (type ? type.toUpperCase() : undefined) }),
       description: asString(node.description),
       checksums: readHashes(node.hashes),
-      externalRefs: readExternalRefs(node),
+      externalRefs: readExternalRefs(node, contentIdsRead),
       artifacts: readArtifacts(node, artifactsCapped),
       ...(properties.properties ? { properties: properties.properties } : {}),
       ...(properties.stated !== undefined ? { propertiesStated: properties.stated } : {}),
@@ -397,6 +398,25 @@ export function parseCdxJson(
   }
   // The BOM's own creators read the manufacturer list too: before its note.
   const creators = readCreators(metadata, manufacturersRead);
+  if (contentIdsRead.capped) {
+    diagnostics.push(
+      diag(
+        'warning',
+        'CDX_CONTENT_IDS_CAPPED',
+        `A component lists more than ${CONTENT_IDS_PER_LIST} OmniBOR ids or SWHIDs: the first ${CONTENT_IDS_PER_LIST} of each are kept. The Source tab shows them as written.`,
+      ),
+    );
+  }
+  const unreadLicenses = elements.reduce((n, element) => n + (element.licenseUnread?.length ?? 0), 0);
+  if (unreadLicenses > 0) {
+    diagnostics.push(
+      diag(
+        'info',
+        'CDX_LICENSE_UNREADABLE',
+        `${unreadLicenses} licence list(s) hold an entry that names no identifier, name or expression; the licence review counts such an entry as unclear.`,
+      ),
+    );
+  }
   if (manufacturersRead.capped) {
     diagnostics.push(
       diag(
@@ -561,7 +581,7 @@ function readHashes(value: unknown): Checksum[] | undefined {
  * reference, which is exactly where the VEX overlay's CPE matching looks; the
  * SWID tag id, the OmniBOR ids and the SWHIDs follow.
  */
-function readExternalRefs(node: Record<string, unknown>): ExternalRef[] | undefined {
+function readExternalRefs(node: Record<string, unknown>, state: ContentIdsReadState): ExternalRef[] | undefined {
   const out: ExternalRef[] = [];
   const cpe = asString(node.cpe);
   if (cpe) {
@@ -580,11 +600,20 @@ function readExternalRefs(node: Record<string, unknown>): ExternalRef[] | undefi
   if (swid) out.push({ category: 'SECURITY', type: 'swid', locator: swid });
   // OmniBOR artifact ids (gitoid) and SWHIDs (1.6+): persistent identifiers
   // of the component's content, under PERSISTENT-ID as SPDX 2.3 files gitoid
-  // and swh. Lists in the schema; a single string is read as one entry.
+  // and swh. Lists in the schema; a single string is read as one entry. An
+  // absence (NONE, NOASSERTION) identifies nothing.
   for (const field of ['omniborId', 'swhid'] as const) {
     const value = own(node, field);
+    let kept = 0;
     for (const id of typeof value === 'string' ? [value] : asStringArray(value)) {
-      if (id.trim() !== '') out.push({ category: 'PERSISTENT-ID', type: field, locator: id });
+      const text = id.trim();
+      if (text === '' || text === 'NONE' || text === 'NOASSERTION') continue;
+      if (kept === CONTENT_IDS_PER_LIST) {
+        state.capped = true;
+        break;
+      }
+      kept++;
+      out.push({ category: 'PERSISTENT-ID', type: field, locator: id });
     }
   }
   for (const r of asRecordArray(node.externalReferences)) {
@@ -665,6 +694,10 @@ function usableName(value: unknown): string | undefined {
 }
 
 /** Whether a manufacturer list named more organizations than are read. */
+interface ContentIdsReadState {
+  capped: boolean;
+}
+
 interface ManufacturersReadState {
   capped: boolean;
 }
@@ -796,29 +829,19 @@ function readLifecycles(metadata: Record<string, unknown>): string[] | undefined
   return phases.length > 0 ? phases : undefined;
 }
 
-/**
- * Licenses: expressions and id/name entries, joined. CycloneDX 1.6 marks an
- * entry as declared or concluded via `acknowledgement`, which sits next to
- * `expression` in the expression form and inside the `license` object in
- * the id/name form (bom-1.6.schema.json). Unmarked entries count as
- * declared (the overwhelmingly common case in generator output).
- * CycloneDX leaves the aggregate semantics of a multi-entry license list
- * undefined; joining with AND shows every named license rather than
- * guessing a weaker OR - display, not legal interpretation.
- */
-function licenseParts(value: unknown, which: 'declared' | 'concluded'): string | undefined {
-  const parts: string[] = [];
-  for (const entry of asRecordArray(value)) {
-    const license = isRecord(entry.license) ? entry.license : null;
-    const ack =
-      asString(entry.acknowledgement) ?? (license ? asString(license.acknowledgement) : undefined) ?? 'declared';
-    if (ack !== which) continue;
-    const expression = asString(entry.expression);
-    if (expression) parts.push(expression);
-    const idOrName = license ? (asString(license.id) ?? asString(license.name)) : undefined;
-    if (idOrName) parts.push(idOrName);
-  }
-  return parts.length > 0 ? parts.join(' AND ') : undefined;
+/** The licence fields of a component: the entries of each acknowledgement as one text, and which of the two hold an entry that names none. */
+function licenseFields(value: unknown): Pick<SbomElement, 'licenseDeclared' | 'licenseConcluded' | 'licenseUnread'> {
+  const declared = cdxLicenseEntries(value, 'declared');
+  const concluded = cdxLicenseEntries(value, 'concluded');
+  const unread = [
+    ...(declared.includes(undefined) ? (['declared'] as const) : []),
+    ...(concluded.includes(undefined) ? (['concluded'] as const) : []),
+  ];
+  return {
+    licenseDeclared: joinedLicenses(declared),
+    licenseConcluded: joinedLicenses(concluded),
+    ...(unread.length > 0 && { licenseUnread: unread }),
+  };
 }
 
 /**

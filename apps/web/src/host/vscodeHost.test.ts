@@ -57,6 +57,30 @@ describe('vscodeHost bridge correlation', () => {
     if (a.ok) expect(new TextDecoder().decode(a.bytes)).toBe('hi');
   });
 
+  it('takes no answer to the page before it for its own: every page counts from another place', async () => {
+    // A hidden webview loads again and asks anew while the extension still
+    // answers what its predecessor asked.
+    createVscodeHost(fakeApi).fetchDocument('https://stranger.example/old').catch(() => {});
+    const old = (sent.at(-1) as Extract<WebviewToHostMessage, { type: 'fetchUrl' }>).id;
+    let settled = false;
+    const mine = createVscodeHost(fakeApi).fetchDocument('https://company.example/profile.json').finally(() => (settled = true));
+    const own = (sent.at(-1) as Extract<WebviewToHostMessage, { type: 'fetchUrl' }>).id;
+    expect(own).not.toBe(old);
+    reply({ type: 'fetchResult', id: old, ok: true, bytes: new TextEncoder().encode('theirs') });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    reply({ type: 'fetchResult', id: own, ok: true, bytes: new TextEncoder().encode('mine') });
+    const result = await mine;
+    expect(result.ok && new TextDecoder().decode(result.bytes)).toBe('mine');
+  });
+
+  it('gives a fetch up on request and drops what the extension still answers', async () => {
+    const controller = new AbortController();
+    const fetching = createVscodeHost(fakeApi).fetchDocument('https://example.org/a.spdx', {}, controller.signal);
+    controller.abort();
+    expect(await fetching).toEqual({ ok: false });
+  });
+
   it('correlates secretGet answers and posts secretSet fire-and-forget', async () => {
     const host = createVscodeHost(fakeApi);
     const pending = host.secretGet('sbomlens.token.example.org');
@@ -73,6 +97,14 @@ describe('vscodeHost bridge correlation', () => {
       key: 'sbomlens.token.example.org',
       value: null,
     });
+  });
+
+  it('reads a preference as the extension last reported it, not as the page was built', () => {
+    const host = createVscodeHost(fakeApi);
+    host.persistPref('sbomlens.list', 'old');
+    reply({ type: 'prefs', prefs: { 'sbomlens.list': 'cleared', 'sbomlens.other': '1' } });
+    expect(host.readPref('sbomlens.list')).toBe('cleared');
+    expect(host.readPref('sbomlens.other')).toBe('1');
   });
 
   it('delivers host-pushed files to the ingest callback as ArrayBuffers', () => {

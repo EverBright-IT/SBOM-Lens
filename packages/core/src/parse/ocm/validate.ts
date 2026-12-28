@@ -130,7 +130,8 @@ function validateDuplicates(cd: CdShape, warn: Warn): void {
       const extra = isRecord(item.extraIdentity)
         ? Object.entries(item.extraIdentity)
             .filter((e): e is [string, string] => typeof e[1] === 'string')
-            .sort(([a], [b]) => a.localeCompare(b))
+            // Any fixed order will do; a language's would call two spellings of a letter one key.
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([k, v]) => `${k}=${v}`)
             .join(',')
         : '';

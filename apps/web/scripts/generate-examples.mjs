@@ -392,3 +392,18 @@ for (const [fixture, example] of [
   writeFileSync(new URL(`cdx/${example}`, outDir), bytes);
   console.log(`cdx/${example}  (${bytes.length} bytes, copied from core fixtures)`);
 }
+
+// --- Licence review demo: core fixtures double as examples -------------------
+// Two image SBOMs (SPDX 2.3 and CycloneDX 1.6) with application and system
+// packages, and the ACME licence policy (profile schema v8) the catalog
+// offers in the Licenses view. Bytes are owned by packages/core.
+mkdirSync(new URL('licenses/', outDir), { recursive: true });
+for (const [fixture, example] of [
+  ['licenses/acme-shop-image.spdx.json', 'licenses/acme-shop-image.spdx.json'],
+  ['licenses/acme-api-image.cdx.json', 'licenses/acme-api-image.cdx.json'],
+  ['licenses/acme-licence-policy.json', 'acme-licence-policy.sbomlens-profile.json'],
+]) {
+  const bytes = readFileSync(new URL(`../../../packages/core/fixtures/${fixture}`, import.meta.url));
+  writeFileSync(new URL(example, outDir), bytes);
+  console.log(`${example}  (${bytes.length} bytes, copied from core fixtures)`);
+}
